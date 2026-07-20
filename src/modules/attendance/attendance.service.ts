@@ -4511,7 +4511,21 @@ const resolveAttendanceLeaveDisplayCode = (input: {
   return `${mapAttendanceLeaveTypeToReportCode(input.leaveType)}/HLOP`;
 };
 
-const getAttendanceReportAttendancePayableValue = (code: string) => {
+const getAttendanceReportAttendancePayableValue = (input: string | {
+  code: string;
+  isLateMarkPenalty?: boolean;
+  lateMarkPenaltyMode?: 'lop' | 'lop_half_day' | null;
+}) => {
+  const normalizedInput = typeof input === 'string' ? { code: input } : input;
+
+  if (normalizedInput.code === 'P / LM') {
+    return normalizedInput.isLateMarkPenalty && normalizedInput.lateMarkPenaltyMode === 'lop_half_day'
+      ? 0.5
+      : 0;
+  }
+
+  const code = normalizedInput.code;
+
   if (code === 'P') {
     return 1;
   }
@@ -4521,6 +4535,36 @@ const getAttendanceReportAttendancePayableValue = (code: string) => {
   }
 
   return 0;
+};
+
+const getAttendanceReportAbsentValue = (code: string) => (code === 'A' ? 1 : 0);
+
+const getAttendanceReportHalfDayValue = (code: string) =>
+  code === 'HD' || code.startsWith('HD/') ? 1 : 0;
+
+const getAttendanceReportLopValue = (input: {
+  code: string;
+  isLateMarkPenalty?: boolean;
+  lateMarkPenaltyMode?: 'lop' | 'lop_half_day' | null;
+}) => {
+  if (input.code === 'P / LM') {
+    return input.isLateMarkPenalty && input.lateMarkPenaltyMode === 'lop_half_day' ? 0.5 : 1;
+  }
+
+  if (input.code.includes('HLOP')) {
+    return 0.5;
+  }
+
+  if (input.code === 'HD') {
+    return 0.5;
+  }
+
+  if (input.code.startsWith('HD/')) {
+    const leaveCode = input.code.split('/')[1] ?? '';
+    return leaveCode === 'PL' || leaveCode === 'SL' || leaveCode === 'CL' ? 0 : 0.5;
+  }
+
+  return input.code === 'LOP' || input.code.endsWith('/LOP') ? 1 : 0;
 };
 
 const combineAttendanceAndLeaveDisplayCode = (attendanceCode: string, leaveCode?: string) => {
@@ -4553,6 +4597,8 @@ type AttendanceReportFrozenSummary = {
   payableDays: number;
   lopDays: number;
   halfDayDays: number;
+  halfDayCount: number;
+  lateMarkHalfDayLopDays: number;
   paidLeaveDays: number;
   presentDays: number;
   presentAdjustedLeaves: number;
@@ -4574,6 +4620,8 @@ type AttendanceReportPayrollFreezeRow = AttendanceReportFrozenSummary & {
     payableDays: number;
     lopDays: number;
     halfDayDays: number;
+    halfDayCount: number;
+    lateMarkHalfDayLopDays: number;
     paidLeaveDays: number;
     presentDays: number;
     absentDays: number;
@@ -4679,6 +4727,8 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
         payableDays: summary.payableDays,
         lopDays: summary.lopDays,
         halfDayDays: summary.halfDayDays,
+        halfDayCount: summary.halfDayCount ?? Math.round(summary.halfDayDays * 2),
+        lateMarkHalfDayLopDays: summary.lateMarkHalfDayLopDays ?? 0,
         paidLeaveDays: summary.paidLeaveDays,
         presentDays: summary.presentDays,
         presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
@@ -4695,6 +4745,8 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
           payableDays: summary.payableDays,
           lopDays: summary.lopDays,
           halfDayDays: summary.halfDayDays,
+          halfDayCount: summary.halfDayCount ?? Math.round(summary.halfDayDays * 2),
+          lateMarkHalfDayLopDays: summary.lateMarkHalfDayLopDays ?? 0,
           paidLeaveDays: summary.paidLeaveDays,
           presentDays: summary.presentDays,
           absentDays: summary.absentDays,
@@ -4937,9 +4989,7 @@ export const getTenantMonthlyAttendanceReportData = async (
       )?.code;
       const code = report
         ? isLateMarkPenalty
-          ? report.lateMarkPenaltyMode === 'lop_half_day'
-            ? 'HLOP'
-            : 'LOP'
+          ? 'P / LM'
           : report.attendanceState === 'on_leave'
             ? approvedLeaveCode ?? attendanceCode
             : combineAttendanceAndLeaveDisplayCode(attendanceCode, approvedLeaveCode)
@@ -4960,18 +5010,38 @@ export const getTenantMonthlyAttendanceReportData = async (
         lateMarkSequenceNumber,
         isLateLogin: report?.isLateMark ?? false,
         isLateMarkPenalty,
+        lateMarkPenaltyMode: report?.lateMarkPenaltyMode ?? null,
         isLongBreak:
           (report?.totalBreakMinutes ?? 0) > ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
       };
     });
     const workingDays = cells.filter((cell) => cell.code !== 'WO' && cell.code !== 'NH').length;
     const attendancePayableDays = cells.reduce(
-      (total, cell) => total + getAttendanceReportAttendancePayableValue(cell.code),
+      (total, cell) =>
+        total +
+        getAttendanceReportAttendancePayableValue({
+          code: cell.code,
+          isLateMarkPenalty: cell.isLateMarkPenalty,
+          lateMarkPenaltyMode: cell.lateMarkPenaltyMode
+        }),
       0
     );
     const paidLeaveDays = Number((paidLeaveDaysByEmployee.get(employee.employeeId) ?? 0).toFixed(2));
     const presentAdjustedLeaves = Number((attendancePayableDays + paidLeaveDays).toFixed(2));
-    const lop = Math.max(0, Number((workingDays - presentAdjustedLeaves).toFixed(2)));
+    const attendanceSummaryBreakdown = cells.reduce(
+      (summary, cell) => ({
+        absent: summary.absent + getAttendanceReportAbsentValue(cell.code),
+        halfDay: summary.halfDay + getAttendanceReportHalfDayValue(cell.code),
+        lop:
+          summary.lop +
+          getAttendanceReportLopValue({
+            code: cell.code,
+            isLateMarkPenalty: cell.isLateMarkPenalty,
+            lateMarkPenaltyMode: cell.lateMarkPenaltyMode
+          })
+      }),
+      { absent: 0, halfDay: 0, lop: 0 }
+    );
 
     return {
       ...employee,
@@ -4979,11 +5049,49 @@ export const getTenantMonthlyAttendanceReportData = async (
       summary: {
         workingDays,
         presentAdjustedLeaves,
-        lop,
+        absent: Number(attendanceSummaryBreakdown.absent.toFixed(2)),
+        halfDay: Number(attendanceSummaryBreakdown.halfDay.toFixed(2)),
+        lop: Number(attendanceSummaryBreakdown.lop.toFixed(2)),
         lateMarkCount
       }
     };
   });
+  const liveRowByEmployeeId = new Map(rows.map((row) => [row.employeeId, row]));
+  const payrollFreezeForDisplay = payrollFreeze
+    ? {
+        ...payrollFreeze,
+        rows: payrollFreeze.rows.map((row) => {
+          const liveRow = liveRowByEmployeeId.get(row.employeeId);
+          if (!liveRow) {
+            return row;
+          }
+
+          const regularHalfDayCount = liveRow.cells.filter(
+            (cell) => cell.code === 'HD' || cell.code.startsWith('HD/')
+          ).length;
+          const lateMarkHalfDayLopDays = Number(
+            liveRow.cells
+              .filter(
+                (cell) =>
+                  cell.isLateMarkPenalty && cell.lateMarkPenaltyMode === 'lop_half_day'
+              )
+              .reduce((total) => total + 0.5, 0)
+              .toFixed(2)
+          );
+
+          return {
+            ...row,
+            halfDayCount: regularHalfDayCount,
+            lateMarkHalfDayLopDays,
+            summary: {
+              ...row.summary,
+              halfDayCount: regularHalfDayCount,
+              lateMarkHalfDayLopDays
+            }
+          };
+        })
+      }
+    : null;
 
   return {
     filters: {
@@ -5055,7 +5163,7 @@ export const getTenantMonthlyAttendanceReportData = async (
         'Late warning uses each employee work schedule grace minutes. The configured count itself is penalized, then every next matching cycle.',
       breakWarningMinutes: ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
     },
-    payrollFreeze
+    payrollFreeze: payrollFreezeForDisplay
   };
 };
 
@@ -6602,5 +6710,6 @@ export const attendanceUtils = {
   getConfiguredBreakAllowanceMinutes,
   getCreditedAttendanceMinutes,
   combineAttendanceAndLeaveDisplayCode,
-  getAttendanceReportAttendancePayableValue
+  getAttendanceReportAttendancePayableValue,
+  getAttendanceReportLopValue
 };

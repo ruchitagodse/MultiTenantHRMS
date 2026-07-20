@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import {
   getPayrollPeriodNextAction,
@@ -297,7 +298,13 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
                     disabled={pending}
                     className="btn-primary"
                   >
-                    {selectedPeriod ? `Open ${selectedMonthLabel}` : `Create ${selectedMonthLabel} payroll period`}
+                    {pending
+                      ? selectedPeriod
+                        ? 'Opening...'
+                        : 'Creating...'
+                      : selectedPeriod
+                        ? `Open ${selectedMonthLabel}`
+                        : `Create ${selectedMonthLabel} payroll period`}
                   </button>
                 </div>
               </div>
@@ -366,7 +373,7 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
         <ConfirmModal
           open={Boolean(pendingDeletePeriod)}
           title="Confirm payroll month deletion"
-          confirmLabel="Delete month"
+          confirmLabel={pending ? 'Deleting...' : 'Delete month'}
           confirmButtonClassName="btn-primary"
           pending={pending}
           message={
@@ -391,6 +398,16 @@ export function PayrollWorkspace({ initialPeriods }: { initialPeriods?: PayrollP
           }}
         />
       ) : null}
+      <ActionFeedbackModal
+        open={Boolean(statusMessage || error)}
+        kind={error ? 'error' : 'success'}
+        title={error ? 'Payroll action failed' : 'Payroll action completed'}
+        message={error ?? statusMessage ?? ''}
+        onClose={() => {
+          setStatusMessage(null);
+          setError(null);
+        }}
+      />
     </div>
   );
 }

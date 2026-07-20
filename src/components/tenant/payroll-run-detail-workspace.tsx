@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { Fragment, useState, useTransition } from 'react';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
 import {
   getPayrollRunNextAction,
   getPayrollRunStatusLabel
@@ -1024,7 +1025,7 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
           open={Boolean(pendingAction)}
           title={getActionConfirmation().title}
           message={getActionConfirmation().message}
-          confirmLabel={getActionConfirmation().confirmLabel}
+          confirmLabel={pending ? 'Processing...' : getActionConfirmation().confirmLabel}
           pending={pending}
           onConfirm={confirmPendingAction}
           onCancel={() => {
@@ -1032,6 +1033,16 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
           }}
         />
       ) : null}
+      <ActionFeedbackModal
+        open={Boolean(statusMessage || error)}
+        kind={error ? 'error' : 'success'}
+        title={error ? 'Payroll action failed' : 'Payroll action completed'}
+        message={error ?? statusMessage ?? ''}
+        onClose={() => {
+          setStatusMessage(null);
+          setError(null);
+        }}
+      />
     </div>
   );
 }

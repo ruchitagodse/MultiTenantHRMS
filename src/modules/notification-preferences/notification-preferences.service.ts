@@ -9,37 +9,50 @@ const preferenceCategories = [
     category: 'announcements',
     label: 'Announcements',
     description: 'Tenant-wide messages and broadcasts from admins.',
-    emailSupported: false
+    emailSupported: false,
+    inAppDefaultEnabled: true
   },
   {
     category: 'onboarding',
     label: 'Onboarding',
     description: 'Onboarding journey updates and lifecycle notices.',
-    emailSupported: true
+    emailSupported: true,
+    inAppDefaultEnabled: true
   },
   {
     category: 'leave_management',
     label: 'Leave management',
     description: 'Leave submissions, approvals, declines, and next-reviewer updates.',
-    emailSupported: true
+    emailSupported: true,
+    inAppDefaultEnabled: true
   },
   {
     category: 'attendance',
     label: 'Attendance',
     description: 'Attendance reminders, break alerts, and checkout follow-ups.',
-    emailSupported: false
+    emailSupported: false,
+    inAppDefaultEnabled: true
   },
   {
     category: 'helpdesk',
     label: 'Helpdesk',
     description: 'Ticket creation, replies, status, priority, and closure updates.',
-    emailSupported: true
+    emailSupported: true,
+    inAppDefaultEnabled: true
   },
   {
     category: 'asset_management',
     label: 'Asset management',
     description: 'Asset allocations, replacements, and returns for employees.',
-    emailSupported: true
+    emailSupported: true,
+    inAppDefaultEnabled: true
+  },
+  {
+    category: 'payroll',
+    label: 'Payroll',
+    description: 'In-app notices when finalized payslips become available to employees.',
+    emailSupported: false,
+    inAppDefaultEnabled: false
   }
 ] as const;
 
@@ -49,7 +62,8 @@ const preferenceCategorySchema = z.enum([
   preferenceCategories[2].category,
   preferenceCategories[3].category,
   preferenceCategories[4].category,
-  preferenceCategories[5].category
+  preferenceCategories[5].category,
+  preferenceCategories[6].category
 ]);
 type NotificationChannel = 'in_app' | 'email';
 const upsertNotificationPreferencesSchema = z.object({
@@ -96,7 +110,8 @@ export const listNotificationPreferences = async (
 
   return preferenceCategories.map((preference) => ({
     ...preference,
-    inAppEnabled: storedByCategory.get(preference.category)?.inAppEnabled ?? true,
+    inAppEnabled:
+      storedByCategory.get(preference.category)?.inAppEnabled ?? preference.inAppDefaultEnabled ?? true,
     emailEnabled: preference.emailSupported
       ? (storedByCategory.get(preference.category)?.emailEnabled ?? true)
       : false

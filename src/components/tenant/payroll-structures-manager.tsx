@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import { SectionCard } from '@/components/ui/workspace-primitives';
+import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
 
 type SalaryComponent = {
   id: string;
@@ -558,6 +559,7 @@ export function PayrollStructuresManager({
     previewSalaryAmount > 0 ? Number((previewSalaryAmount - selectedPreviewTotal).toFixed(2)) : null;
 
   return (
+    <>
     <SectionCard
       title="Salary Structure Master"
       description="Map reusable salary components into structures with amount or percentage values."
@@ -707,7 +709,7 @@ export function PayrollStructuresManager({
                     openEditDrawer(structure);
                   }}
                 >
-                  Edit
+                  {pending ? 'Processing...' : 'Edit'}
                 </button>
                 <button
                   type="button"
@@ -717,7 +719,7 @@ export function PayrollStructuresManager({
                     remove(structure);
                   }}
                 >
-                  Delete
+                  {pending ? 'Deleting...' : 'Delete'}
                 </button>
               </div>
             </div>
@@ -855,7 +857,7 @@ export function PayrollStructuresManager({
                           removeComponent(component.id);
                         }}
                       >
-                        Remove
+                        {pending ? 'Removing...' : 'Remove'}
                       </button>
                     </div>
                     <div className="flex min-w-0 items-center gap-2">
@@ -993,7 +995,7 @@ export function PayrollStructuresManager({
                             addComponent(component.id);
                           }}
                         >
-                          Add
+                          {pending ? 'Adding...' : 'Add'}
                         </button>
                       </div>
                     ))
@@ -1033,5 +1035,16 @@ export function PayrollStructuresManager({
         </>
       ) : null}
     </SectionCard>
+    <ActionFeedbackModal
+      open={Boolean(statusMessage || error)}
+      kind={error ? 'error' : 'success'}
+      title={error ? 'Payroll structure action failed' : 'Payroll structure action completed'}
+      message={error ?? statusMessage ?? ''}
+      onClose={() => {
+        setStatusMessage(null);
+        setError(null);
+      }}
+    />
+    </>
   );
 }

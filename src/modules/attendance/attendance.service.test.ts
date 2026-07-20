@@ -974,5 +974,22 @@ describe('attendanceUtils', () => {
     expect(attendanceUtils.combineAttendanceAndLeaveDisplayCode('HD', 'PL')).toBe('HD/PL');
     expect(attendanceUtils.getAttendanceReportAttendancePayableValue('HD/CL')).toBe(0.5);
     expect(attendanceUtils.getAttendanceReportAttendancePayableValue('P/CL')).toBe(0);
+    expect(
+      attendanceUtils.getAttendanceReportAttendancePayableValue({
+        code: 'P / LM',
+        isLateMarkPenalty: true,
+        lateMarkPenaltyMode: 'lop'
+      })
+    ).toBe(0);
+    expect(
+      attendanceUtils.getAttendanceReportAttendancePayableValue({
+        code: 'P / LM',
+        isLateMarkPenalty: true,
+        lateMarkPenaltyMode: 'lop_half_day'
+      })
+    ).toBe(0.5);
+    expect(attendanceUtils.getAttendanceReportLopValue({ code: 'HD' })).toBe(0.5);
+    expect(attendanceUtils.getAttendanceReportLopValue({ code: 'HD/CL' })).toBe(0);
+    expect(attendanceUtils.getAttendanceReportLopValue({ code: 'HD/HLOP' })).toBe(0.5);
   });
 });

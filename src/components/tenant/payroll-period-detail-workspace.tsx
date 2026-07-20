@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
 import {
   getPayrollPeriodJourney,
   getPayrollPeriodNextAction,
@@ -69,6 +70,8 @@ type PayrollPeriodDetail = {
       name: string;
       componentType: 'earning' | 'deduction';
       inputBehavior: 'per_payroll' | 'employee_recurring' | null;
+      valueMode: 'amount' | 'percent';
+      configuredValue: number;
       savedAmount: number | null;
     }>
   >;
@@ -96,6 +99,9 @@ type AdjustmentDirection = 'earning' | 'deduction';
 type InputSortField = 'employeeName' | 'employeeCode' | 'inputType' | 'direction' | 'amountOrValue';
 type RunSortField = 'createdAt' | 'status' | 'employeeCount';
 type WorkspaceStage = 'attendance' | 'adjustments' | 'preview';
+
+const getPayrollInputLookupKey = (employeeId: string, inputType: string) =>
+  `${employeeId}:${inputType.trim().toLowerCase()}`;
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -157,6 +163,11 @@ export function PayrollPeriodDetailWorkspace({
   const [pendingAction, setPendingAction] = useState<
     'recalculate-attendance' | 'freeze-attendance' | 'freeze-inputs' | 'run' | 'approve' | 'restore' | 'delete' | null
   >(null);
+  const [deleteInputTarget, setDeleteInputTarget] = useState<{
+    employeeName: string;
+    componentName: string;
+    inputType: string;
+  } | null>(null);
   const [pending, startTransition] = useTransition();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [freezeSummaryOpen, setFreezeSummaryOpen] = useState(true);
@@ -177,6 +188,7 @@ export function PayrollPeriodDetailWorkspace({
   const [drawerInputDirection, setDrawerInputDirection] = useState<AdjustmentDirection>('earning');
   const [drawerAmountOrValue, setDrawerAmountOrValue] = useState('');
   const [drawerNotes, setDrawerNotes] = useState('');
+  const drawerAmountInputRef = useRef<HTMLInputElement>(null);
   const [runSearch, setRunSearch] = useState('');
   const [runStatusFilter, setRunStatusFilter] = useState('all');
   const [runSortField, setRunSortField] = useState<RunSortField>('createdAt');
@@ -252,25 +264,14 @@ export function PayrollPeriodDetailWorkspace({
   }, [inputBasedRowsByBehavior.perPayroll, inputBasedRowsByBehavior.recurring]);
 
   const availableAdjustmentCodes = useMemo(
-    () =>
-      (data.variableComponentsByEmployee[drawerEmployeeId] ?? []).filter(
-        (component) => component.componentType === drawerInputDirection
-      ),
-    [data.variableComponentsByEmployee, drawerEmployeeId, drawerInputDirection]
+    () => data.variableComponentsByEmployee[drawerEmployeeId] ?? [],
+    [data.variableComponentsByEmployee, drawerEmployeeId]
   );
 
   const clearDrawerInputFields = () => {
     setDrawerInputType('');
     setDrawerAmountOrValue('');
     setDrawerNotes('');
-  };
-
-  const openDrawer = () => {
-    setDrawerEmployeeId('');
-    setDrawerInputDirection('earning');
-    setDrawerInputBehavior('per_payroll');
-    clearDrawerInputFields();
-    setDrawerOpen(true);
   };
 
   const openDrawerForEmployee = (
@@ -286,7 +287,7 @@ export function PayrollPeriodDetailWorkspace({
     setDrawerInputType(nextComponentCode);
 
     const existingInput = nextComponentCode
-      ? recurringInputLookup.get(`${employeeId}:${nextComponentCode}`) ?? null
+      ? recurringInputLookup.get(getPayrollInputLookupKey(employeeId, nextComponentCode)) ?? null
       : null;
 
     if (existingInput) {
@@ -307,6 +308,16 @@ export function PayrollPeriodDetailWorkspace({
     clearDrawerInputFields();
   };
 
+  const chooseDrawerComponent = (component: (typeof availableAdjustmentCodes)[number]) => {
+    const existingInput = recurringInputLookup.get(getPayrollInputLookupKey(drawerEmployeeId, component.code)) ?? null;
+
+    setDrawerInputDirection(component.componentType);
+    setDrawerInputType(component.code);
+    setDrawerAmountOrValue(existingInput ? String(Math.abs(existingInput.amountOrValue)) : '');
+    setDrawerNotes(existingInput?.notes ?? '');
+    window.setTimeout(() => drawerAmountInputRef.current?.focus(), 0);
+  };
+
   const frozenAttendanceInputs = data.inputs.filter((input) => input.inputType === 'attendance_summary');
   const manualInputs = data.inputs.filter((input) => input.inputType !== 'attendance_summary');
   const lopWarningInputs = frozenAttendanceInputs.filter((input) => {
@@ -319,12 +330,15 @@ export function PayrollPeriodDetailWorkspace({
   const recurringInputLookup = new Map<string, { amountOrValue: number; notes: string | null }>();
 
   manualInputs.forEach((input) => {
-    recurringInputLookup.set(`${input.employeeId}:${input.inputType}`, {
+    recurringInputLookup.set(getPayrollInputLookupKey(input.employeeId, input.inputType), {
       amountOrValue: input.amountOrValue,
       notes: input.notes
     });
   });
-  const drawerExistingInput = drawerEmployeeId && drawerInputType ? recurringInputLookup.get(`${drawerEmployeeId}:${drawerInputType}`) ?? null : null;
+  const drawerExistingInput =
+    drawerEmployeeId && drawerInputType
+      ? recurringInputLookup.get(getPayrollInputLookupKey(drawerEmployeeId, drawerInputType)) ?? null
+      : null;
 
   useEffect(() => {
     if (!journeyStageInitializedRef.current) {
@@ -843,7 +857,11 @@ export function PayrollPeriodDetailWorkspace({
   const drawerSelectedValue = drawerSelectedComponent?.savedAmount ?? null;
   const drawerSelectedBehavior = drawerSelectedComponent?.inputBehavior ?? null;
   const drawerIsRecurringOnly = drawerInputBehavior === 'employee_recurring' || drawerSelectedBehavior === 'employee_recurring';
-  const drawerPerPayrollLimit = drawerSelectedBehavior === 'per_payroll' ? drawerSelectedValue : null;
+  const drawerPerPayrollLimit =
+    drawerSelectedBehavior === 'per_payroll' && drawerSelectedValue != null && drawerSelectedValue > 0
+      ? drawerSelectedValue
+      : null;
+  const drawerEmployee = employeeOptions.find((employee) => employee.id === drawerEmployeeId) ?? null;
 
   const saveInput = () => {
     setStatusMessage(null);
@@ -897,6 +915,34 @@ export function PayrollPeriodDetailWorkspace({
         load();
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to save payroll input');
+      }
+    });
+  };
+
+  const deleteInput = () => {
+    if (!deleteInputTarget || !drawerEmployeeId || !drawerInputType) {
+      return;
+    }
+
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        await requestJson('/api/tenant/payroll/inputs', {
+          method: 'DELETE',
+          body: JSON.stringify({
+            payrollPeriodId: periodId,
+            employeeId: drawerEmployeeId,
+            inputType: drawerInputType
+          })
+        });
+        setDeleteInputTarget(null);
+        clearDrawerInputFields();
+        setStatusMessage('Payroll adjustment deleted.');
+        load();
+      } catch (deleteError) {
+        setError(deleteError instanceof Error ? deleteError.message : 'Unable to delete payroll adjustment');
       }
     });
   };
@@ -1181,7 +1227,7 @@ export function PayrollPeriodDetailWorkspace({
                     disabled={pending}
                     onClick={stageTwoPrimaryAction.action}
                   >
-                    {stageTwoPrimaryAction.label}
+                    {pending ? 'Processing...' : stageTwoPrimaryAction.label}
                   </button>
                 ) : null}
                 {canRecalculateAttendance ? (
@@ -1229,9 +1275,6 @@ export function PayrollPeriodDetailWorkspace({
               description="Tables below show the employees who have input-based salary components, grouped by whether they run per payroll or stay employee recurring."
               actions={
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className="btn-primary" disabled={pending} onClick={openDrawer}>
-                    Additional payroll inputs
-                  </button>
                   {data.period.status === 'attendance_frozen' ? (
                     <button
                       type="button"
@@ -1241,14 +1284,14 @@ export function PayrollPeriodDetailWorkspace({
                         setPendingAction('freeze-inputs');
                       }}
                     >
-                      Lock adjustments
+                      {pending && pendingAction === null ? 'Locking adjustments...' : 'Lock adjustments'}
                     </button>
                   ) : null}
                 </div>
               }
             >
-              <div className="space-y-4">
-                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+              <div className="flex flex-col space-y-4">
+                <div className="order-2 rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="section-label">Per payroll</p>
@@ -1286,7 +1329,7 @@ export function PayrollPeriodDetailWorkspace({
                                 <th className="px-4 py-3 font-semibold">Employee</th>
                                 <th className="px-4 py-3 font-semibold">Components</th>
                                 <th className="px-4 py-3 font-semibold">Behavior</th>
-                                <th className="px-4 py-3 font-semibold">Mode</th>
+                                <th className="px-4 py-3 font-semibold text-center">Actions</th>
                               </tr>
                             </thead>
                             <tbody>
@@ -1299,7 +1342,7 @@ export function PayrollPeriodDetailWorkspace({
                                 const primaryComponent = row.components[0];
 
                                 return (
-                                  <tr key={`per-payroll-${row.employeeId}`} className="border-t border-[color:var(--border)]">
+                                  <tr key={`per-payroll-${row.employeeId}`} className="border-t   border-[color:var(--border)]">
                                     <td className="px-4 py-4 font-medium text-slate-900">{row.employeeName}</td>
                                     <td className="px-4 py-4 text-[color:var(--text-muted)]">
                                       <div className="space-y-1">
@@ -1311,7 +1354,7 @@ export function PayrollPeriodDetailWorkspace({
                                       <span className="status-pill-brand">Per payroll</span>
                                     </td>
                                     <td className="px-4 py-4">
-                                      <div className="flex flex-wrap gap-2">
+                                      <div className="flex flex-wrap gap-2 justify-center">
                                         {componentTypeLabels.map((label) => (
                                           <span
                                             key={`${row.employeeId}-${label}`}
@@ -1332,7 +1375,7 @@ export function PayrollPeriodDetailWorkspace({
                                             );
                                           }}
                                         >
-                                          Open drawer
+                                          Add/Edit adjustment
                                         </button>
                                       </div>
                                     </td>
@@ -1379,7 +1422,7 @@ export function PayrollPeriodDetailWorkspace({
                   )}
                 </div>
 
-                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+                <div className="order-1 rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
                       <p className="section-label">Employee recurring</p>
@@ -1783,17 +1826,21 @@ export function PayrollPeriodDetailWorkspace({
             className="app-drawer-backdrop"
             onClick={closeDrawer}
           />
-          <aside className="app-drawer-panel" role="dialog" aria-modal="true" aria-label="Additional payroll inputs">
+          <aside className="app-drawer-panel" role="dialog" aria-modal="true" aria-label="Payroll adjustment">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="section-label">{drawerIsRecurringOnly ? 'Employee recurring' : 'Additional payroll inputs'}</p>
+                <p className="section-label">{drawerIsRecurringOnly ? 'Employee recurring' : 'Per payroll adjustment'}</p>
                 <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
-                  {drawerIsRecurringOnly ? 'View recurring value' : 'Add payroll input'}
+                  {drawerIsRecurringOnly
+                    ? 'View recurring value'
+                    : drawerExistingInput
+                      ? 'Edit payroll adjustment'
+                      : 'Add payroll adjustment'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
                   {drawerIsRecurringOnly
                     ? 'This recurring assignment is read only. Review the saved component value here.'
-                    : 'Open a payroll input record from here. The employee starts blank so nothing is preloaded by default.'}
+                    : 'Enter a one-time earning or deduction for this payroll period. It will not change the employee\'s recurring salary assignment.'}
                 </p>
               </div>
               <button type="button" onClick={closeDrawer} className="btn-secondary">
@@ -1889,72 +1936,20 @@ export function PayrollPeriodDetailWorkspace({
                     </div>
                   </div>
                 ) : (
-                  <div className="grid gap-4 md:grid-cols-2">
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Employee
-                      <select
-                        value={drawerEmployeeId}
-                        onChange={(event) => {
-                          setDrawerEmployeeId(event.target.value);
-                          clearDrawerInputFields();
-                        }}
-                        className="control-input"
-                      >
-                        <option value="">Select employee</option>
-                        {employeeOptions.map((employee) => (
-                          <option key={employee.id} value={employee.id}>
-                            {employee.displayName}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                      Adjustment type
-                      <select
-                        value={drawerInputDirection}
-                        onChange={(event) => {
-                          setDrawerInputDirection(event.target.value as AdjustmentDirection);
-                          clearDrawerInputFields();
-                        }}
-                        className="control-input"
-                      >
-                        <option value="earning">Earning / addition</option>
-                        <option value="deduction">Deduction / recovery</option>
-                      </select>
-                    </label>
-
-                    <>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Amount
-                        <input
-                          value={drawerAmountOrValue}
-                          onChange={(event) => {
-                            setDrawerAmountOrValue(event.target.value.replace(/[^0-9]/g, ''));
-                          }}
-                          className="control-input"
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          placeholder={drawerInputDirection === 'deduction' ? 'e.g. 2500' : 'e.g. 5000'}
-                        />
-                        {drawerPerPayrollLimit != null ? (
-                          <span className="text-xs text-[color:var(--text-muted)]">
-                            Maximum allowed: {formatNumber(drawerPerPayrollLimit)}
-                          </span>
-                        ) : null}
-                      </label>
-                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                        Notes
-                        <input
-                          value={drawerNotes}
-                          onChange={(event) => {
-                            setDrawerNotes(event.target.value);
-                          }}
-                          className="control-input"
-                        />
-                      </label>
-                    </>
-                  </div>
+                  <>
+                    <div className="mb-4 rounded-2xl border border-violet-200 bg-violet-50 px-4 py-3 text-sm text-violet-950">
+                      <p className="font-semibold">
+                        {drawerExistingInput ? 'Updating' : 'Adding'} a one-time adjustment
+                      </p>
+                      <p className="mt-1">
+                        {drawerEmployee?.displayName ?? drawerEmployeeId}
+                        {drawerSelectedComponent ? ` → ${drawerSelectedComponent.name}` : ' → Select a component'}
+                        {drawerSelectedComponent
+                          ? ` (${drawerSelectedComponent.componentType === 'earning' ? 'Earning' : 'Deduction'})`
+                          : ''}
+                      </p>
+                    </div>
+                  </>
                 )
               ) : null}
 
@@ -1965,7 +1960,7 @@ export function PayrollPeriodDetailWorkspace({
                       <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-900">
                         <p className="font-semibold">Existing value loaded</p>
                         <p className="mt-1 text-sm">
-                          This payroll component already has a saved value. The amount field is capped by that value.
+                          The saved one-time amount is loaded below. Saving will replace it for this payroll period.
                         </p>
                       </div>
                     ) : null}
@@ -1976,8 +1971,9 @@ export function PayrollPeriodDetailWorkspace({
                           <div>
                             <p className="section-label">Per payroll</p>
                             <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
-                              Adjust the value for this payroll period only. If a set value exists, the entry cannot
-                              exceed it.
+                              Select the component to adjust. Its earning or deduction type is applied automatically.
+                              Configured value comes from the salary structure; payroll input is specific to this
+                              payroll period.
                             </p>
                           </div>
                           <p className="text-sm text-[color:var(--text-muted)]">
@@ -1990,21 +1986,25 @@ export function PayrollPeriodDetailWorkspace({
                             No per payroll components are available for this employee yet.
                           </div>
                         ) : (
-                          <div className="table-shell mt-4 overflow-x-auto rounded-2xl border border-[color:var(--border)] bg-white">
+                          <>
+                            <div className="table-shell mt-4 overflow-x-auto rounded-2xl border border-[color:var(--border)] bg-white">
                             <table className="min-w-full text-sm">
                               <thead className="bg-slate-50 text-left text-slate-600">
                                 <tr>
                                   <th className="px-4 py-3 font-semibold">Code</th>
                                   <th className="px-4 py-3 font-semibold">Name</th>
-                                  <th className="px-4 py-3 font-semibold">Set value</th>
+                                  <th className="px-4 py-3 font-semibold">Type</th>
+                                  <th className="px-4 py-3 font-semibold">Configured value</th>
+                                  <th className="px-4 py-3 font-semibold">Payroll input</th>
                                   <th className="px-4 py-3 font-semibold">Action</th>
                                 </tr>
                               </thead>
                               <tbody>
                                 {drawerPerPayrollComponents.map((component) => {
                                   const isSelected = drawerInputType === component.code;
-                                  const existingValue = recurringInputLookup.get(`${drawerEmployeeId}:${component.code}`);
-                                  const displayValue = existingValue?.amountOrValue ?? component.savedAmount;
+                                  const existingValue = recurringInputLookup.get(
+                                    getPayrollInputLookupKey(drawerEmployeeId, component.code)
+                                  );
 
                                   return (
                                     <tr
@@ -2013,19 +2013,34 @@ export function PayrollPeriodDetailWorkspace({
                                     >
                                       <td className="px-4 py-3 font-semibold text-slate-900">{component.code}</td>
                                       <td className="px-4 py-3 text-slate-700">{component.name}</td>
+                                      <td className="px-4 py-3">
+                                        <span
+                                          className={
+                                            component.componentType === 'earning'
+                                              ? 'status-pill-success'
+                                              : 'status-pill-neutral'
+                                          }
+                                        >
+                                          {component.componentType === 'earning' ? 'Earning' : 'Deduction'}
+                                        </span>
+                                      </td>
                                       <td className="px-4 py-3 text-slate-700">
-                                        {displayValue != null ? displayValue.toFixed(2) : 'Not set'}
+                                        {component.valueMode === 'percent'
+                                          ? `${component.configuredValue.toFixed(2)}% (${component.savedAmount?.toFixed(2) ?? '0.00'})`
+                                          : component.configuredValue.toFixed(2)}
+                                      </td>
+                                      <td className="px-4 py-3 text-slate-700">
+                                        {existingValue ? Math.abs(existingValue.amountOrValue).toFixed(2) : 'Not entered'}
                                       </td>
                                       <td className="px-4 py-3">
                                         <button
                                           type="button"
                                           className={isSelected ? 'btn-primary' : 'btn-secondary'}
                                           onClick={() => {
-                                            setDrawerInputDirection(component.componentType);
-                                            setDrawerInputType(component.code);
+                                            chooseDrawerComponent(component);
                                           }}
                                         >
-                                          {isSelected ? 'Selected' : 'Use'}
+                                          {isSelected ? 'Editing value' : 'Enter value'}
                                         </button>
                                       </td>
                                     </tr>
@@ -2033,7 +2048,80 @@ export function PayrollPeriodDetailWorkspace({
                                 })}
                               </tbody>
                             </table>
-                          </div>
+                            </div>
+                            {drawerSelectedComponent ? (
+                              <div className="mt-4 rounded-2xl border border-violet-200 bg-violet-50/60 p-4">
+                                <div className="flex flex-wrap items-start justify-between gap-3">
+                                  <div>
+                                    <p className="section-label">Enter adjustment value</p>
+                                    <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                                      {drawerSelectedComponent.name} ·{' '}
+                                      {drawerSelectedComponent.componentType === 'earning' ? 'Earning' : 'Deduction'}
+                                    </p>
+                                  </div>
+                                  {drawerPerPayrollLimit != null ? (
+                                    <p className="text-sm text-[color:var(--text-muted)]">
+                                      Maximum: {formatNumber(drawerPerPayrollLimit)}
+                                    </p>
+                                  ) : null}
+                                </div>
+                                <div className="mt-4 grid gap-4 md:grid-cols-2">
+                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                    Amount for this payroll
+                                    <input
+                                      ref={drawerAmountInputRef}
+                                      value={drawerAmountOrValue}
+                                      onChange={(event) => {
+                                        setDrawerAmountOrValue(event.target.value.replace(/[^0-9]/g, ''));
+                                      }}
+                                      className="control-input"
+                                      type="text"
+                                      inputMode="numeric"
+                                      pattern="[0-9]*"
+                                      placeholder="e.g. 5000"
+                                    />
+                                  </label>
+                                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                                    Notes (optional)
+                                    <input
+                                      value={drawerNotes}
+                                      onChange={(event) => {
+                                        setDrawerNotes(event.target.value);
+                                      }}
+                                      className="control-input"
+                                      placeholder="Add a reason or reference"
+                                    />
+                                  </label>
+                                </div>
+                                <div className="mt-4 flex flex-wrap gap-3">
+                                  <button
+                                    type="button"
+                                    onClick={saveInput}
+                                    disabled={!drawerAmountOrValue || pending}
+                                    className="btn-primary"
+                                  >
+                                    {pending ? 'Saving...' : drawerExistingInput ? 'Update adjustment' : 'Save adjustment'}
+                                  </button>
+                                  {drawerExistingInput ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDeleteInputTarget({
+                                          employeeName: drawerEmployee?.displayName ?? drawerEmployeeId,
+                                          componentName: drawerSelectedComponent.name,
+                                          inputType: drawerInputType
+                                        });
+                                      }}
+                                      disabled={pending}
+                                      className="btn-secondary text-rose-700"
+                                    >
+                                      Delete adjustment
+                                    </button>
+                                  ) : null}
+                                </div>
+                              </div>
+                            ) : null}
+                          </>
                         )}
                       </div>
                     ) : null}
@@ -2047,23 +2135,13 @@ export function PayrollPeriodDetailWorkspace({
 
               {!drawerIsRecurringOnly ? (
                 <p className="text-sm leading-7 text-[color:var(--text-muted)]">
-                  Use the salary component code for structure-linked variable pay, for example `CR`, and enter positive
-                  amounts only. Deduction examples: salary recovery, advance recovery, loan deduction, penalty deduction,
-                  and other payroll deductions.
+                  Select an employee and component, then enter a positive amount. The selected component determines
+                  whether the adjustment is an earning or deduction. A deduction is recorded automatically with the
+                  correct payroll sign.
                 </p>
               ) : null}
 
               <div className="flex flex-wrap gap-3">
-                {!drawerIsRecurringOnly ? (
-                  <button
-                    type="button"
-                    onClick={saveInput}
-                    disabled={!drawerEmployeeId || !drawerInputType.trim() || !drawerAmountOrValue || pending}
-                    className="btn-primary"
-                  >
-                    {drawerExistingInput ? 'Update adjustment' : 'Save adjustment'}
-                  </button>
-                ) : null}
                 <button type="button" onClick={closeDrawer} className="btn-secondary" disabled={pending}>
                   Close
                 </button>
@@ -2327,7 +2405,7 @@ export function PayrollPeriodDetailWorkspace({
           open={Boolean(pendingAction)}
           title={getActionConfirmation().title}
           message={getActionConfirmation().message}
-          confirmLabel={getActionConfirmation().confirmLabel}
+          confirmLabel={pending ? 'Processing...' : getActionConfirmation().confirmLabel}
           confirmButtonClassName={getActionConfirmation().confirmButtonClassName}
           pending={pending}
           onConfirm={confirmPendingAction}
@@ -2336,6 +2414,35 @@ export function PayrollPeriodDetailWorkspace({
           }}
         />
       ) : null}
+      {deleteInputTarget ? (
+        <ConfirmModal
+          open
+          title="Delete payroll adjustment?"
+          message={
+            <p>
+              This will remove the saved <strong>{deleteInputTarget.componentName}</strong> adjustment for{' '}
+              <strong>{deleteInputTarget.employeeName}</strong> from this payroll period.
+            </p>
+          }
+          confirmLabel={pending ? 'Deleting...' : 'Delete adjustment'}
+          confirmButtonClassName="btn-secondary text-rose-700"
+          pending={pending}
+          onConfirm={deleteInput}
+          onCancel={() => {
+            setDeleteInputTarget(null);
+          }}
+        />
+      ) : null}
+      <ActionFeedbackModal
+        open={Boolean(statusMessage || error)}
+        kind={error ? 'error' : 'success'}
+        title={error ? 'Payroll action failed' : 'Payroll action completed'}
+        message={error ?? statusMessage ?? ''}
+        onClose={() => {
+          setStatusMessage(null);
+          setError(null);
+        }}
+      />
     </div>
   );
 }

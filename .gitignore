@@ -9,6 +9,7 @@ dist
 .turbo
 *.log
 prisma/dev.db
+outputs/
 data
 db-sync
 tsconfig.tsbuildinfo
@@ -23,3 +24,4 @@ public/sw.js
 public/workbox-*.js
 tsconfig.tsbuildinfo
 *.env
+

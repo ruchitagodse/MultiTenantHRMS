@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useTransition } from 'react';
 import { SectionCard } from '@/components/ui/workspace-primitives';
+import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
 
 type SalaryComponent = {
   id: string;
@@ -272,6 +273,7 @@ export function PayrollComponentsManager({
   };
 
   return (
+    <>
     <SectionCard
       title="Salary Component Master"
       description="Configure reusable earning and deduction components for payroll structures."
@@ -481,7 +483,7 @@ export function PayrollComponentsManager({
                         openEditDrawer(component);
                       }}
                     >
-                      Edit
+                      {pending ? 'Processing...' : 'Edit'}
                     </button>
                     <button
                       type="button"
@@ -491,7 +493,7 @@ export function PayrollComponentsManager({
                         remove(component);
                       }}
                     >
-                      Delete
+                      {pending ? 'Deleting...' : 'Delete'}
                     </button>
                   </div>
                 </div>
@@ -685,5 +687,16 @@ export function PayrollComponentsManager({
         </>
       ) : null}
     </SectionCard>
+    <ActionFeedbackModal
+      open={Boolean(statusMessage || error)}
+      kind={error ? 'error' : 'success'}
+      title={error ? 'Payroll component action failed' : 'Payroll component action completed'}
+      message={error ?? statusMessage ?? ''}
+      onClose={() => {
+        setStatusMessage(null);
+        setError(null);
+      }}
+    />
+    </>
   );
 }

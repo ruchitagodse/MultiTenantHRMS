@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import { prisma } from '@/shared/db/prisma';
+import { notifyEvent } from '@/modules/notifications';
 import {
   ConflictError,
   ForbiddenError,
@@ -40,6 +41,8 @@ type FrozenAttendanceSummary = {
   joiningAdjustmentDays: number;
   exitAdjustmentDays: number;
   halfDayDays: number;
+  halfDayCount: number;
+  lateMarkHalfDayLopDays: number;
   paidLeaveDays: number;
   presentDays: number;
   absentDays: number;
@@ -230,6 +233,13 @@ const createPayrollInputSchema = z.object({
   inputType: z.string().trim().min(2).max(60),
   amountOrValue: z.coerce.number(),
   notes: z.string().trim().max(4000).optional().nullable()
+});
+
+const deletePayrollInputSchema = z.object({
+  tenantId: z.string().min(1),
+  payrollPeriodId: z.string().min(1),
+  employeeId: z.string().min(1),
+  inputType: z.string().trim().min(2).max(60)
 });
 
 const formatPayrollPeriod = (period: {
@@ -515,6 +525,8 @@ const parseFrozenAttendanceSummaryNotes = (notes: string | null) => {
       joiningAdjustmentDays?: number;
       exitAdjustmentDays?: number;
       halfDayDays: number;
+      halfDayCount?: number;
+      lateMarkHalfDayLopDays?: number;
       paidLeaveDays: number;
       presentDays: number;
       absentDays: number;
@@ -526,6 +538,8 @@ const parseFrozenAttendanceSummaryNotes = (notes: string | null) => {
     return {
       ...parsed,
       halfDayDays: parsed.halfDayDays,
+      halfDayCount: parsed.halfDayCount ?? Math.round(parsed.halfDayDays * 2),
+      lateMarkHalfDayLopDays: parsed.lateMarkHalfDayLopDays ?? 0,
       lateMarkCount: parsed.lateMarkCount ?? 0
     };
   } catch {
@@ -916,9 +930,12 @@ const calculateFrozenAttendanceSummary = (input: {
   holidayDays: number;
   lateMarkCount: number;
   periodLabel: string;
+  lateMarkHalfDayLopDays?: number;
 }): FrozenAttendanceSummary => {
   const roundedPresentDays = Number(input.presentDays.toFixed(2));
   const roundedHalfDayDays = Number(input.halfDayDays.toFixed(2));
+  const roundedHalfDayCount = Math.round(roundedHalfDayDays * 2);
+  const roundedLateMarkHalfDayLopDays = Number((input.lateMarkHalfDayLopDays ?? 0).toFixed(2));
   const roundedPaidLeaveDays = Number(input.paidLeaveDays.toFixed(2));
   const roundedHolidayDays = Number(input.holidayDays.toFixed(2));
   const roundedJoiningAdjustmentDays = Number((input.joiningAdjustmentDays ?? 0).toFixed(2));
@@ -928,7 +945,10 @@ const calculateFrozenAttendanceSummary = (input: {
     Number(
       Math.min(
         input.workingDays,
-        roundedPresentDays + roundedHalfDayDays + roundedPaidLeaveDays
+        roundedPresentDays +
+          roundedHalfDayDays +
+          roundedLateMarkHalfDayLopDays +
+          roundedPaidLeaveDays
       ).toFixed(2)
     )
   );
@@ -962,11 +982,13 @@ const calculateFrozenAttendanceSummary = (input: {
     joiningAdjustmentDays: roundedJoiningAdjustmentDays,
     exitAdjustmentDays: roundedExitAdjustmentDays,
     halfDayDays: roundedHalfDayDays,
+    halfDayCount: roundedHalfDayCount,
+    lateMarkHalfDayLopDays: roundedLateMarkHalfDayLopDays,
     paidLeaveDays: roundedPaidLeaveDays,
     presentDays: roundedPresentDays,
     absentDays,
     lateMarkCount: input.lateMarkCount,
-    notes: `Frozen from attendance, approved leave, holidays, and resolved work schedule off-days for ${input.periodLabel}. Half-day and short-day attendance are weighted at 0.5, matching the attendance report. Unpaid absences, join-date adjustments, and exit-date adjustments are frozen before payroll calculation.`
+    notes: `Frozen from attendance, approved leave, holidays, and resolved work schedule off-days for ${input.periodLabel}. Regular half-day and short-day attendance are weighted at 0.5 for payroll and tracked separately from half-day late-mark LOP penalties. Unpaid absences, join-date adjustments, and exit-date adjustments are frozen before payroll calculation.`
   };
 };
 
@@ -1108,6 +1130,7 @@ const getPayrollAttendanceDayBreakdown = (
     return {
       presentDays: 1,
       halfDayDays: 0,
+      lateMarkHalfDayLopDays: 0,
       dayResult: classification.dayResult
     };
   }
@@ -1116,6 +1139,7 @@ const getPayrollAttendanceDayBreakdown = (
     return {
       presentDays: 0,
       halfDayDays: 0.5,
+      lateMarkHalfDayLopDays: 0,
       dayResult: classification.dayResult
     };
   }
@@ -1123,6 +1147,7 @@ const getPayrollAttendanceDayBreakdown = (
   return {
     presentDays: 0,
     halfDayDays: 0,
+    lateMarkHalfDayLopDays: 0,
     dayResult: classification.dayResult
   };
 };
@@ -1130,6 +1155,7 @@ const getPayrollAttendanceDayBreakdown = (
 type PayrollAttendanceBreakdown = {
   presentDays: number;
   halfDayDays: number;
+  lateMarkHalfDayLopDays: number;
   lateMarkCount: number;
 };
 
@@ -1409,6 +1435,7 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
               return {
                 presentDays: total.presentDays + 1,
                 halfDayDays: total.halfDayDays,
+                lateMarkHalfDayLopDays: total.lateMarkHalfDayLopDays,
                 lateMarkCount: total.lateMarkCount
               };
             }
@@ -1462,34 +1489,41 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
               ? lateMarkPolicy.penaltyMode === 'lop_half_day'
                 ? {
                     presentDays: 0,
-                    halfDayDays: 0.5,
+                    halfDayDays: 0,
+                    lateMarkHalfDayLopDays: 0.5,
                     lateMarkCount: nextLateMarkCount
                   }
                 : {
                     presentDays: 0,
                     halfDayDays: 0,
+                    lateMarkHalfDayLopDays: 0,
                     lateMarkCount: nextLateMarkCount
                   }
               : breakdown;
             return {
               presentDays: total.presentDays + adjustedBreakdown.presentDays,
               halfDayDays: total.halfDayDays + adjustedBreakdown.halfDayDays,
+              lateMarkHalfDayLopDays:
+                total.lateMarkHalfDayLopDays + adjustedBreakdown.lateMarkHalfDayLopDays,
               lateMarkCount: nextLateMarkCount
             };
           },
           {
             presentDays: 0,
             halfDayDays: 0,
+            lateMarkHalfDayLopDays: 0,
             lateMarkCount: 0
           }
         )
       : {
           presentDays: Array.from(attendanceKeys).filter((dateKey) => effectiveWorkingDateKeys.has(dateKey)).length,
           halfDayDays: 0,
+          lateMarkHalfDayLopDays: 0,
           lateMarkCount: 0
         };
     const presentDays = Number(attendanceBreakdown.presentDays.toFixed(2));
     const halfDayDays = Number(attendanceBreakdown.halfDayDays.toFixed(2));
+    const lateMarkHalfDayLopDays = Number(attendanceBreakdown.lateMarkHalfDayLopDays.toFixed(2));
     const lateMarkCount = attendanceBreakdown.lateMarkCount;
 
     let paidLeaveDays = 0;
@@ -1526,6 +1560,7 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
       paidLeaveDays,
       holidayDays,
       lateMarkCount,
+      lateMarkHalfDayLopDays,
       periodLabel: period.periodLabel
     });
   });
@@ -2842,6 +2877,8 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
         name: string;
         componentType: 'earning' | 'deduction';
         inputBehavior: 'per_payroll' | 'employee_recurring' | null;
+        valueMode: 'amount' | 'percent';
+        configuredValue: number;
         savedAmount: number | null;
       }>
     >
@@ -2875,6 +2912,8 @@ export const getPayrollPeriodDetail = async (periodId: string, session: TenantSc
           name: component.salaryComponent.name,
           componentType: component.salaryComponent.componentType,
           inputBehavior,
+          valueMode: component.valueMode,
+          configuredValue: component.amountOrPercent.toNumber(),
           savedAmount: savedAmount == null || !Number.isFinite(savedAmount) ? null : Number(savedAmount.toFixed(2))
         };
         });
@@ -3289,6 +3328,39 @@ export const capturePayrollInput = async (
       });
 
   return formatPayrollInput(payrollInput);
+};
+
+export const deletePayrollInput = async (
+  input: z.input<typeof deletePayrollInputSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = deletePayrollInputSchema.parse(input);
+  ensureTenantScope(parsed.tenantId, session);
+
+  const period = await getPayrollPeriodOrThrow(parsed.payrollPeriodId, parsed.tenantId);
+  ensurePeriodMutable(period.status);
+
+  const inputType = normalizeCode(parsed.inputType).toLowerCase();
+  const existingPayrollInput = await prisma.payrollInput.findFirst({
+    where: {
+      tenantId: parsed.tenantId,
+      payrollPeriodId: parsed.payrollPeriodId,
+      employeeId: parsed.employeeId,
+      inputType
+    }
+  });
+
+  if (!existingPayrollInput) {
+    throw new NotFoundError('Payroll input');
+  }
+
+  await prisma.payrollInput.delete({
+    where: {
+      id: existingPayrollInput.id
+    }
+  });
+
+  return { deleted: true };
 };
 
 export const runPayrollCalculation = async (periodId: string, session: TenantScopedSession) => {
@@ -3834,15 +3906,20 @@ export const finalizePayrollRun = async (runId: string, session: TenantScopedSes
         });
       }
 
-    await tx.payrollRun.update({
+    const finalizedRun = await tx.payrollRun.updateMany({
       where: {
-        id: run.id
+        id: run.id,
+        status: 'reviewed'
       },
       data: {
         status: 'finalized',
         finalizedByMembershipId: session.membershipId
       }
     });
+
+    if (finalizedRun.count !== 1) {
+      throw new ConflictError('Payroll run is already being finalized or has already been finalized');
+    }
 
     await tx.payrollPeriod.update({
       where: {
@@ -3857,6 +3934,26 @@ export const finalizePayrollRun = async (runId: string, session: TenantScopedSes
     {
       timeout: 20000
     }
+  );
+
+  await Promise.all(
+    finalizedPayslipArtifacts.map((artifact) =>
+      notifyEvent({
+        tenantId: session.tenantId,
+        eventType: 'payroll.payslip_published',
+        actorMembershipId: session.membershipId,
+        recipientEmployeeIds: [artifact.employeeId],
+        entityType: 'payslip',
+        entityId: artifact.employeeId,
+        title: 'Payslip available',
+        message: `${period.periodLabel} payslip is now available to view.`,
+        actionUrl: '/ess/profile?tab=payslips',
+        metadata: {
+          payrollPeriodId: period.id,
+          employeeId: artifact.employeeId
+        }
+      })
+    )
   );
 
   logAuditEvent('payroll run finalized', {
