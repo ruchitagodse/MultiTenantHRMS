@@ -966,7 +966,9 @@ export const runTenantAccrualRefresh = async (
 
   for (const employee of employees) {
     await prisma.$transaction((tx) =>
-      refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employee.id, asOfDate, policy)
+      refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employee.id, asOfDate, policy, {
+        allowHistoricalBackfill: true
+      })
     );
   }
 

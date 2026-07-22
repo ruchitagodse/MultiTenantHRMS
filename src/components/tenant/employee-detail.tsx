@@ -5175,7 +5175,7 @@ function LeaveTab({
                     </tr>
                   </thead>
                   <tbody className="bg-white">
-                    {ledgerTableRows.map((row, index) => (
+                    {[...ledgerTableRows].reverse().map((row, index) => (
                       <tr
                         key={row.id}
                         className={index % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'}
