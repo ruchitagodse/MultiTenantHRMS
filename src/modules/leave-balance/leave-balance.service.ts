@@ -583,19 +583,13 @@ const ensureCarryForwardLedgerEntry = async (
     }
   });
 
-  const previousClosing = previousSnapshot
-    ? toNumber(previousSnapshot.availablePaid)
-    : aggregateDecimal(
-        await tx.leaveBalanceLedger.findMany({
-          where: {
-            tenantId: context.tenantId,
-            employeeId: context.employeeId,
-            bucketId: context.bucketId,
-            leaveYear: previousYear
-          }
-        }),
-        (row) => row.amount
-      );
+  // Carry-forward is calculated only from an existing prior-year closing
+  // snapshot. Do not rebuild a deleted historical year from ledger rows.
+  if (!previousSnapshot) {
+    return existingCarryForward ?? null;
+  }
+
+  const previousClosing = toNumber(previousSnapshot.availablePaid);
 
   const carryForwardAmount = bucket.carryForwardEnabled
     ? Math.max(
@@ -658,7 +652,8 @@ const ensureBucketAccruals = async (
   },
   policy: LeaveBalancePolicy,
   bucket: LeaveBucketConfig,
-  asOfDate: Date
+  asOfDate: Date,
+  options: { allowHistoricalBackfill?: boolean } = {}
 ) => {
   if (!policy.accrualEnabled || bucket.creditFrequency === 'none' || bucket.creditCount <= 0) {
     return;
@@ -711,7 +706,8 @@ const ensureBucketAccruals = async (
       }
     });
 
-    if (!existingRun) {
+    const isHistoricalPosting = postingDate < asOfDate;
+    if (!existingRun && (!isHistoricalPosting || options.allowHistoricalBackfill)) {
       const currentLedger = await tx.leaveBalanceLedger.findMany({
         where: {
           tenantId: context.tenantId,
@@ -777,7 +773,8 @@ const refreshEmployeeLeaveBucketBalanceSnapshot = async (
   employeeId: string,
   asOfDate: Date,
   policy: LeaveBalancePolicy,
-  bucket: LeaveBucketConfig
+  bucket: LeaveBucketConfig,
+  options: { allowHistoricalBackfill?: boolean } = {}
 ): Promise<LeaveBucketBalanceSummary> => {
   const employee = await getEmployeeForAccounting(tx, tenantId, employeeId);
   const leaveYear = getPolicyLeaveYear(asOfDate, policy);
@@ -804,7 +801,8 @@ const refreshEmployeeLeaveBucketBalanceSnapshot = async (
     employee,
     policy,
     bucket,
-    asOfDate
+    asOfDate,
+    options
   );
 
   const [ledgerEntries, allocations] = await Promise.all([
@@ -954,7 +952,8 @@ export const refreshEmployeeLeaveBalanceSnapshot = async (
   tenantId: string,
   employeeId: string,
   asOfDate: Date,
-  policy: LeaveBalancePolicy
+  policy: LeaveBalancePolicy,
+  options: { allowHistoricalBackfill?: boolean } = {}
 ) => {
   await ensureEmployeeLeaveBucketHistory(tx, tenantId, employeeId);
   const { buckets } = await ensureTenantLeaveBuckets(tx, tenantId);
@@ -967,7 +966,8 @@ export const refreshEmployeeLeaveBalanceSnapshot = async (
         employeeId,
         asOfDate,
         policy,
-        formatLeaveBucketConfig(bucket as Parameters<typeof formatLeaveBucketConfig>[0])
+        formatLeaveBucketConfig(bucket as Parameters<typeof formatLeaveBucketConfig>[0]),
+        options
       )
     )
   );

@@ -432,7 +432,8 @@ export function LeaveManager({
   const filteredRequests = useMemo(() => {
     const search = appliedFilters.search.trim().toLowerCase();
 
-    return leaveRequests.filter((request) => {
+    return leaveRequests
+      .filter((request) => {
       const matchesSearch =
         !search ||
         request.employee?.displayName.toLowerCase().includes(search) ||
@@ -448,7 +449,20 @@ export function LeaveManager({
         !appliedFilters.leaveType || request.leaveType === appliedFilters.leaveType;
 
       return matchesSearch && matchesStatus && matchesLeaveType;
-    });
+      })
+      .sort((left, right) => {
+        const byStartDate = right.startDateKey.localeCompare(left.startDateKey);
+        if (byStartDate !== 0) {
+          return byStartDate;
+        }
+
+        const byEndDate = right.endDateKey.localeCompare(left.endDateKey);
+        if (byEndDate !== 0) {
+          return byEndDate;
+        }
+
+        return right.createdAt.localeCompare(left.createdAt);
+      });
   }, [appliedFilters, leaveRequests]);
 
   const filteredCreateEmployees = useMemo(() => {
@@ -793,12 +807,14 @@ export function LeaveManager({
           </div>
 
           <div className="table-shell">
-            <div className="table-grid-header lg:grid-cols-[1.5fr_0.9fr_1fr_1fr_1fr_0.6fr]">
+            <div className="table-grid-header lg:grid-cols-[1.35fr_0.8fr_0.95fr_1fr_1fr_0.85fr_0.9fr_0.8fr]">
               <span>Employee</span>
               <span>Code</span>
               <span>Applied</span>
               <span>Start date</span>
               <span>End date</span>
+              <span>Total leave</span>
+              <span>Final status</span>
               <span>View</span>
             </div>
 
@@ -810,7 +826,7 @@ export function LeaveManager({
               filteredRequests.map((request) => (
                 <div
                   key={request.id}
-                  className="table-grid-row items-center lg:grid-cols-[1.5fr_0.9fr_1fr_1fr_1fr_0.6fr]"
+                  className="table-grid-row items-center lg:grid-cols-[1.35fr_0.8fr_0.95fr_1fr_1fr_0.85fr_0.9fr_0.8fr]"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900">
@@ -834,6 +850,16 @@ export function LeaveManager({
 
                   <div className="text-sm text-slate-700">
                     {formatDisplayDate(request.endDateKey, '--', dateDisplaySettings)}
+                  </div>
+
+                  <div className="text-sm font-semibold text-slate-700">
+                    {request.accounting.totalDays}
+                  </div>
+
+                  <div>
+                    <span className={getStatusClassName(request.status)}>
+                      {request.status}
+                    </span>
                   </div>
 
                   <div>
