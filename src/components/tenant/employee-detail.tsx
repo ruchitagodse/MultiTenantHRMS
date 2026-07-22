@@ -742,8 +742,9 @@ type SettingsForm = {
 };
 
 type ScheduleOverrideForm = {
-  workScheduleId: string;
-  effectiveFrom: string;
+    workScheduleId: string;
+    effectiveFrom: string;
+    effectiveTo: string;
 };
 
 type DocumentForm = {
@@ -1231,7 +1232,8 @@ export function EmployeeDetail({
   const [workSchedules, setWorkSchedules] = useState<WorkScheduleOption[]>([]);
   const [scheduleForm, setScheduleForm] = useState<ScheduleOverrideForm>({
     workScheduleId: '',
-    effectiveFrom: new Date().toISOString().slice(0, 10)
+    effectiveFrom: new Date().toISOString().slice(0, 10),
+    effectiveTo: ''
   });
   const [documentCategories, setDocumentCategories] = useState<EmployeeDocumentCategory[]>([]);
   const [documents, setDocuments] = useState<EmployeeDocument[]>([]);
@@ -1427,7 +1429,8 @@ export function EmployeeDetail({
           );
           setScheduleForm({
             workScheduleId: scheduleResponse.resolvedWorkSchedule?.workSchedule.id ?? '',
-            effectiveFrom: new Date().toISOString().slice(0, 10)
+            effectiveFrom: new Date().toISOString().slice(0, 10),
+            effectiveTo: ''
           });
         } else {
           const querySuffix =
