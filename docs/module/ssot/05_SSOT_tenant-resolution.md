@@ -11,7 +11,7 @@ This module resolves tenant context from the incoming request and enforces tenan
 It owns:
 - subdomain parsing
 - tenant lookup by subdomain
-- inactive/unknown tenant rejection
+- unknown, suspended, and non-onboarding draft tenant rejection
 - request-scoped tenant context creation
 
 It does not own:
@@ -23,17 +23,21 @@ It does not own:
 - Primary routing model is subdomain-first.
 - Tenant is resolved from the request host.
 - Unknown tenant -> request rejected before tenant-scoped business logic.
-- Inactive tenant -> request rejected before tenant-scoped business logic.
+- Suspended tenant -> request rejected before tenant-scoped business logic.
+- Draft tenants are supported for onboarding flows only.
+- Draft access is limited to the tenant's onboarding administrator; regular tenant-scoped access still requires an active tenant.
 - Platform-admin routes may bypass tenant resolution only on explicitly defined platform surfaces.
+- Local development supports `<subdomain>.localhost`; production hosts must contain exactly one subdomain under `APP_BASE_DOMAIN`.
 
 ## 3. Published Types
 
 ```ts
-export type TenantStatus = 'active' | 'inactive' | 'suspended';
+export type TenantStatus = 'draft' | 'active' | 'suspended';
 
 export type ResolvedTenant = {
   tenantId: string;
   slug: string;
+  subdomain: string;
   name: string;
   status: TenantStatus;
 };
@@ -44,6 +48,7 @@ export type ResolvedTenant = {
 Required exported behaviors:
 - `extractSubdomain(hostname)`
 - `resolveTenantByHost(hostname)`
+- `getTenantById(tenantId)`
 - `assertTenantAccess(resolvedTenant)`
 - `getTenantContextFromRequest(request)`
 
@@ -55,7 +60,8 @@ Rules:
 
 ### Tenant-scoped routes
 - require valid resolved tenant
-- require active tenant
+- require active tenant unless the route explicitly opts into draft onboarding behavior
+- suspended tenants remain forbidden in all tenant-scoped flows
 
 ### Public routes
 - may render without tenant-scoped session
@@ -67,21 +73,26 @@ Rules:
 
 ## 6. Caching Rules
 - tenant lookup may be cached in Redis
-- cached entries must be invalidated or short-lived enough to respect status changes
+- cache key is based on normalized tenant subdomain
+- cached entries use a short 60-second TTL so status changes are eventually respected
+- cached entries must be treated as untrusted input and validated before use
 - cache must never become a second source of truth
 
 ## 7. Failure Cases
 - malformed host -> reject safely
 - unknown tenant -> not found
-- inactive/suspended tenant -> forbidden
+- suspended tenant -> forbidden
+- draft tenant outside an approved onboarding flow -> forbidden
 - cache miss -> fall back to Postgres lookup
 
 ## 8. Tests Required
 - valid tenant host resolves correct tenant
 - unknown host is rejected
-- inactive tenant is rejected
+- suspended tenant is rejected
+- draft tenant is available only to its onboarding flow
 - platform-admin routes bypass tenant requirement correctly
 - resolved tenant cannot be overridden by request body or query
+- Redis cache hit, cache miss, cache failure, and Postgres fallback behave safely
 
 ## 9. SSOT Rule
 Tenant resolution middleware and helpers must follow this precedence and contract exactly.
