@@ -744,7 +744,6 @@ type SettingsForm = {
 type ScheduleOverrideForm = {
   workScheduleId: string;
   effectiveFrom: string;
-  effectiveTo: string;
 };
 
 type DocumentForm = {
@@ -1232,8 +1231,7 @@ export function EmployeeDetail({
   const [workSchedules, setWorkSchedules] = useState<WorkScheduleOption[]>([]);
   const [scheduleForm, setScheduleForm] = useState<ScheduleOverrideForm>({
     workScheduleId: '',
-    effectiveFrom: new Date().toISOString().slice(0, 10),
-    effectiveTo: ''
+    effectiveFrom: new Date().toISOString().slice(0, 10)
   });
   const [documentCategories, setDocumentCategories] = useState<EmployeeDocumentCategory[]>([]);
   const [documents, setDocuments] = useState<EmployeeDocument[]>([]);
@@ -1429,14 +1427,7 @@ export function EmployeeDetail({
           );
           setScheduleForm({
             workScheduleId: scheduleResponse.resolvedWorkSchedule?.workSchedule.id ?? '',
-            effectiveFrom:
-              scheduleResponse.resolvedWorkSchedule?.source === 'employee'
-                ? scheduleResponse.resolvedWorkSchedule.effectiveFrom.slice(0, 10)
-                : new Date().toISOString().slice(0, 10),
-            effectiveTo:
-              scheduleResponse.resolvedWorkSchedule?.source === 'employee'
-                ? (scheduleResponse.resolvedWorkSchedule.effectiveTo?.slice(0, 10) ?? '')
-                : ''
+            effectiveFrom: new Date().toISOString().slice(0, 10)
           });
         } else {
           const querySuffix =
@@ -1952,28 +1943,11 @@ export function EmployeeDetail({
                 method: 'PATCH',
                 body: JSON.stringify({
                   action: 'end',
-                  effectiveTo:
-                    scheduleForm.effectiveTo || new Date().toISOString().slice(0, 10)
+                  effectiveTo: scheduleForm.effectiveFrom
                 })
               }
             );
             setStatusMessage('Employee schedule override ended.');
-          } else if (
-            resolvedWorkSchedule?.source === 'employee' &&
-            resolvedWorkSchedule.assignmentId
-          ) {
-            await requestJson(
-              `/api/tenant/work-schedule-assignments/${resolvedWorkSchedule.assignmentId}`,
-              {
-                method: 'PATCH',
-                body: JSON.stringify({
-                  workScheduleId: scheduleForm.workScheduleId,
-                  effectiveFrom: scheduleForm.effectiveFrom,
-                  effectiveTo: scheduleForm.effectiveTo || null
-                })
-              }
-            );
-            setStatusMessage('Employee schedule override updated.');
           } else {
             await requestJson('/api/tenant/work-schedule-assignments', {
               method: 'POST',
@@ -1981,8 +1955,7 @@ export function EmployeeDetail({
                 workScheduleId: scheduleForm.workScheduleId,
                 assigneeType: 'employee',
                 assigneeId: employeeId,
-                effectiveFrom: scheduleForm.effectiveFrom,
-                effectiveTo: scheduleForm.effectiveTo || null
+                effectiveFrom: scheduleForm.effectiveFrom
               })
             });
             setStatusMessage('Employee schedule override created.');
@@ -2008,7 +1981,6 @@ export function EmployeeDetail({
       loadTab,
       resolvedWorkSchedule,
       scheduleForm.effectiveFrom,
-      scheduleForm.effectiveTo,
       scheduleForm.workScheduleId,
       updateTabState
     ]
@@ -6769,7 +6741,7 @@ function ScheduleOverrideTab({
           )}
 
           <fieldset disabled={!isEditing || saving} className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Override schedule
               <select
@@ -6791,15 +6763,6 @@ function ScheduleOverrideTab({
                 type="date"
                 value={form.effectiveFrom}
                 onChange={(event) => { onChange({ effectiveFrom: event.target.value }); }}
-                className="control-input"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Effective to
-              <input
-                type="date"
-                value={form.effectiveTo}
-                onChange={(event) => { onChange({ effectiveTo: event.target.value }); }}
                 className="control-input"
               />
             </label>
