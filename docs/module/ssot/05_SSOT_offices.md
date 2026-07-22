@@ -10,6 +10,7 @@ This module manages tenant-scoped office and location records used for organizat
 
 It owns:
 - office create/update/list/archive operations
+- office restore operations
 - HQ marker and office status
 - office timezone and contact metadata
 - direct office-level work-schedule assignment controls in the settings workspace
@@ -26,11 +27,11 @@ Offices in the first pass support:
 - timezone
 - contact number
 - contact email
-- active/inactive state
+- active/archived state
 - HQ flag
+- office-level work-schedule assignment controls
 
 Later planned scope:
-- address and region metadata
 - employee counts
 - holiday calendar linkage
 - deeper attendance and holiday location-aware rules beyond direct assignment
@@ -60,6 +61,7 @@ Required behaviors:
 - `createOffice(input, ctx)`
 - `updateOffice(input, ctx)`
 - `archiveOffice(officeId, ctx)`
+- `restoreOffice(officeId, tenantId, ctx)`
 - `getOfficeById(officeId, tenantId, ctx)`
 
 HTTP surfaces implemented:
@@ -68,6 +70,8 @@ HTTP surfaces implemented:
 - `GET /api/tenant/offices/[officeId]`
 - `PATCH /api/tenant/offices/[officeId]`
 - `DELETE /api/tenant/offices/[officeId]`
+
+The `PATCH` surface supports an explicit restore action for archived offices.
 
 Tenant admin UI surfaces implemented:
 - `/app/settings/offices`
@@ -78,6 +82,9 @@ Tenant admin UI surfaces implemented:
 - only one office may be marked HQ within a tenant at a time
 - archived offices cannot be assigned in new downstream flows
 - archived offices cannot receive new work-schedule assignments
+- an office with employees assigned cannot be archived until those employees are reassigned
+- restoring an office returns it to active status
+- renaming an office synchronizes legacy employee office-name values while preserving the office relation
 - timezone must be a valid IANA timezone value
 
 ## 6. Failure Cases
@@ -85,6 +92,7 @@ Tenant admin UI surfaces implemented:
 - invalid timezone -> validation error
 - cross-tenant office lookup -> not found
 - assigning work schedule to archived office -> conflict
+- archiving an office with assigned employees -> conflict
 - unauthorized management attempt -> forbidden
 
 ## 7. Audit Requirements
@@ -92,7 +100,8 @@ Audit events required for:
 - office created
 - office updated
 - office archived
-- HQ office changed
+- HQ office changes are included in the office-updated audit event
+- office restored
 
 ## 8. Dependency Notes
 - employees should later consume office selection from this module

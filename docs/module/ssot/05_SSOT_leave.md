@@ -1,5 +1,5 @@
 # SSOT - leave Module
-## Status: Implemented (Core Flows)
+## Status: Implemented and Extended; durable audit integration pending
 
 **Module:** `leave`  
 **Project:** UJustGrow  
@@ -26,7 +26,7 @@ It does not own:
 ## 2. Locked v1 Rules
 - employees can submit leave requests
 - tenant admins can approve or decline leave requests
-- workflow status values are `pending`, `approved`, `declined`
+- workflow status values are `pending`, `approved`, `declined`, and `cancelled`
 - leave date logic uses tenant default timezone
 - holiday interactions use precedence `department -> tenant -> none`
 - overlapping leave requests for the same employee are not allowed when an existing request is `pending` or `approved`
@@ -41,7 +41,7 @@ It does not own:
 - if `accrual_starts_after_probation` is enabled, monthly accrual must not begin until the employee has an `actualConfirmationDate`
 - if first-eligible-month accrual slabs are configured, they apply only to the employee's first eligible accrual month and all later months use the standard monthly accrual rate
 - tenant-admin leave balance views must not auto-run accrual as a side effect of opening the page
-- tenant admin can run accrual manually for a specific employee from that employee's leave ledger view
+- tenant admin can run a manual accrual refresh for all eligible employees from the leave-settings accrual-run flow
 - leave request duration can be fractional in half-day increments when the employee chooses a half-day option during request submission
 - a single-day request can be marked as full day or half day
 - a multi-day request can be marked as all full days, first-day half-day, or last-day half-day
@@ -57,12 +57,15 @@ It does not own:
 - tenant-admin leave creation on behalf of an employee may use backdated dates when explicitly marked as a backdated entry
 - tenant-admin backdated entries evaluate sandwich and advance-notice rules against the selected applied date, and the stored created_at mirrors that applied date for the tenant-recorded entry
 - ESS users must still be blocked from submitting backdated leave
+- pending or approved requests may be cancelled by the employee, an authorized manager, or HR/admin according to cancellation authority rules
+- cancelling an approved request releases its balance movement through the leave ledger
 
 ## 3. Data Ownership
 
 Primary tables:
 - `leave_policy_settings`
 - `leave_types`
+- `leave_buckets`
 - `leave_requests`
 
 Minimum `leave_policy_settings` fields:
@@ -114,8 +117,10 @@ Minimum `leave_requests` fields:
 - `tenant_id`
 - `employee_id`
 - `leave_type`
+- `leave_type_id` nullable link to the configured leave type
 - `start_date`
 - `end_date`
+- `half_day_placement`
 - `reason`
 - `created_by_membership_id`
 - `is_backdated`
@@ -125,6 +130,10 @@ Minimum `leave_requests` fields:
 - `review_reason`
 - `reviewed_by_membership_id`
 - `reviewed_at`
+- `cancelled_at`
+- `cancelled_by_membership_id`
+- `cancel_reason`
+- `cancel_source`
 - `created_at`
 - `updated_at`
 
@@ -132,6 +141,7 @@ Supported status values:
 - `pending`
 - `approved`
 - `declined`
+- `cancelled`
 
 Minimum leave accounting tables:
 - `leave_balance_snapshots`
@@ -139,6 +149,22 @@ Minimum leave accounting tables:
 - `leave_request_allocations`
 - `leave_accrual_runs`
 - `leave_policy_accrual_slabs`
+
+Minimum `leave_buckets` fields:
+- `id`
+- `tenant_id`
+- `name`
+- `code`
+- `status`
+- `credit_frequency`
+- `credit_timing`
+- `credit_count`
+- `carry_forward_enabled`
+- `carry_forward_limit`
+- `yearly_balance_cap`
+- `is_default`
+- `created_at`
+- `updated_at`
 
 Minimum leave accounting fields:
 - snapshot must store opening balance, carry-forward, accrued, reserved, consumed, released, corrections, and available paid balance
@@ -159,12 +185,13 @@ Required behaviors:
 - `previewEmployeeLeaveRequest(input, ctx)` must accept the same half-day placement selector as submission
 - `listEmployeeLeaveRequests(employeeId, ctx)`
 - `listTenantLeaveRequests(filters, ctx)`
-- `approveLeaveRequest(requestId, input, ctx)`
-- `declineLeaveRequest(requestId, input, ctx)`
+- `reviewLeaveRequest(requestId, input, ctx)` for tenant-admin approval or decline
+- `reviewManagerApprovalRequest(requestId, input, ctx)` for direct-manager approval or decline
+- `cancelLeaveRequest(input, ctx)`
 - `getLeaveRequestById(requestId, ctx)`
 - `setEmployeeOpeningBalance(input, ctx)`
 - `getEmployeeLeaveLedgerView(employeeId, ctx)`
-- `runEmployeeAccrual(employeeId, ctx)`
+- `runTenantAccrualRefresh(tenantId, ctx, asOfDate)` for tenant-admin manual accrual refresh
 
 Settings surfaces implemented:
 - `/app/settings/leave`
@@ -202,6 +229,7 @@ Implemented tenant-admin leave ledger surfaces:
 - leave request calculation must eventually consume leave policy settings rather than hardcoded tenant rules
 - employees may submit leave only for themselves in standard flows
 - tenant admins may submit leave on behalf of an employee from `/app/leave`
+- tenant admins may manually refresh accrual for all eligible employees in a tenant from the leave-settings accrual-run flow
 - tenant admin may review leave only within their tenant
 - leave dates are business dates in tenant default timezone
 - start date must be on or before end date
@@ -211,6 +239,7 @@ Implemented tenant-admin leave ledger surfaces:
 - approved/declined requests remain stored and queryable; they do not disappear from history
 - leave classification in reporting must account for holiday precedence supplied by holidays module
 - successful review actions must trigger notification workflow through notifications module contract
+- successful cancellation must release the associated balance movement and trigger the cancellation notification workflow
 - leave notification delivery channels are resolved through `notification-preferences` category `leave_management`
 - leave channel configuration can enable or disable optional email-capable delivery while respecting mandatory in-app rules declared in notifications contracts
 - opening balance may be entered manually by tenant admin on the employee leave ledger view for go-live or migration scenarios
@@ -223,7 +252,7 @@ Implemented tenant-admin leave ledger surfaces:
 - the recurring accrual-year boundary is configured by month/day on leave policy settings and defaults to `January 1`
 - first-eligible-month accrual slabs, when present, must validate as continuous from day `1` through month end without gaps
 - first-eligible-month accrual slabs affect only the first eligible accrual month; they must not replace the standard monthly accrual amount for later months
-- manual accrual from the tenant-admin employee leave tab runs for that particular employee only
+- the tenant-admin manual accrual refresh processes eligible employees for the tenant and records the processed employee count
 - tenant-admin employee leave ledger reads must use stored balance state and must not auto-recalculate accrual on page load
 - request submission and preview must accept a half-day placement selector and translate it into numeric accounting without forcing users to type decimal values manually
 - leave request preview must return the computed accounting split so ESS can warn when the request will spill into Loss of Pay
@@ -244,11 +273,16 @@ Implemented tenant-admin leave ledger surfaces:
 - unauthorized approval attempt -> forbidden
 - approving already reviewed request -> conflict
 - declining already reviewed request -> conflict
+- cancelling a request that is not pending or approved -> conflict
+- cancelling started leave by an unauthorized actor -> conflict/forbidden
 
 ## 7. Audit Requirements
 Audit events required for:
 - leave request reviewed
 - leave request status changed
+- leave request cancelled
+
+The current implementation emits leave audit events through application logging. These events must be routed through the durable shared audit writer before this requirement is considered complete.
 
 ## 8. Tests Required
 - employee can submit valid leave request
@@ -267,11 +301,12 @@ Audit events required for:
 - actual confirmation date is required before accrual begins when probation gating is enabled
 - missing actual confirmation date prevents automatic accrual
 - first-eligible-month accrual slab configuration validates continuous ranges and month-end coverage
-- manual employee accrual run recalculates only the selected employee and updates stored ledger/snapshot state
+- manual tenant accrual refresh updates stored ledger/snapshot state for each processed eligible employee
 - cancelled approved leave rolls back the taken amount
 - half-day leave can be submitted as a numeric half-day selection and is stored as a fractional leave amount
 - multi-day fractional leave uses first-day half-day or last-day half-day placement
 - current-year leave import rejects past-year rows
+- cancelled leave releases the associated balance movement and remains visible in request history
 
 ## 9. SSOT Rule
 Leave code must preserve the review workflow and tenant/employee scoping exactly as defined here.

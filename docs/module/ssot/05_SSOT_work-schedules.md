@@ -1,5 +1,5 @@
 # SSOT - work-schedules Module
-## Status: Implemented and Extended; break-allowance and late-mark rule locked, code alignment pending
+## Status: Implemented and Extended; break-allowance calculation remains a code gap
 
 **Module:** `work-schedules`  
 **Project:** UJustGrow  
@@ -37,7 +37,7 @@ Work schedules in this slice support:
 - schedule type (`duration_based`, `clock_based`)
 - day-level enabled/disabled working time configuration
 - optional weekday-level full-day and half-day attendance minimum overrides
-- configured break allowance in minutes
+- configured break allowance in minutes (SSOT requirement; persistence and attendance-credit calculation are not yet implemented)
 - optional late-mark policy for clock-based schedules
 - monthly occurrence overrides for weekday rules, starting with Saturday patterns such as:
   - 1st/3rd/5th Saturday working
@@ -62,6 +62,7 @@ Later planned scope:
 Primary tables:
 - `work_schedules`
 - `work_schedule_days`
+- `work_schedule_day_breaks`
 - `work_schedule_day_occurrences`
 - `work_schedule_assignments`
 
@@ -75,13 +76,25 @@ Minimum `work_schedules` fields:
 - `full_day_minimum_minutes`
 - `half_day_minimum_minutes`
 - `schedule_type`
-- `break_allowance_minutes`
+- `break_allowance_minutes` (required by SSOT; currently absent from the implementation schema)
 - `late_mark_enabled`
 - `late_mark_grace_minutes`
 - `allowed_late_marks_per_month`
 - `late_mark_penalty_mode`
 - `is_default`
 - `status`
+- `created_at`
+- `updated_at`
+
+Minimum `work_schedule_day_breaks` fields:
+- `id`
+- `work_schedule_day_id`
+- `name`
+- `start_time`
+- `end_time`
+- `duration_minutes`
+- `sort_order`
+- `auto_apply_on_logout`
 - `created_at`
 - `updated_at`
 
@@ -116,9 +129,9 @@ Implemented behaviors:
 - `listWorkSchedules(tenantId, ctx)`
 - `createWorkSchedule(input, ctx)`
 - `updateWorkSchedule(input, ctx)`
-- `archiveWorkSchedule(scheduleId, ctx)`
-- `restoreWorkSchedule(scheduleId, ctx)`
-- `setDefaultWorkSchedule(scheduleId, ctx)`
+- `archiveWorkSchedule(scheduleId, tenantId, ctx)`
+- `restoreWorkSchedule(scheduleId, tenantId, ctx)`
+- `setDefaultWorkSchedule(scheduleId, tenantId, ctx)`
 - `getWorkScheduleById(scheduleId, tenantId, ctx)`
 - `createWorkScheduleAssignment(input, ctx)`
 - `updateWorkScheduleAssignment(input, ctx)`
@@ -152,10 +165,12 @@ Live HTTP surfaces:
 
 ## 5. Business Rules
 - only one default work schedule may exist per tenant at a time
-- inactive schedules cannot be assigned in new downstream flows
+- archived schedules cannot be assigned in new downstream flows
 - archived schedules may be restored back to `active` by tenant admins
 - restoring a schedule does not automatically mark it as default
 - schedule day rows must be consistent with the selected schedule type
+- named day breaks support start/end times, duration, ordering, and `autoApplyOnLogout`
+- named breaks must not overlap and must remain within the configured working window
 - schedule-level full-day and half-day minimums are the default attendance classification thresholds for all working days
 - `break_allowance_minutes` is a non-negative schedule-level cap on recorded break time that may be credited toward attendance classification
 - credited attendance minutes are `actual worked minutes + min(recorded break minutes, break_allowance_minutes)`
@@ -187,6 +202,7 @@ Live HTTP surfaces:
 - changing a shift creates a new effective-dated assignment record instead of overwriting history
 - overlapping assignments for the same assignee and date range must be rejected
 - tenant default schedule assignment must exist before employee attendance marking is enabled
+- the current resolver also falls back to an active schedule with `isDefault = true` when no tenant assignment exists; this implementation behavior must be reconciled with the assignment-required rule before attendance is enabled
 - employee-level shift changes may be managed by tenant admins and direct reporting managers only
 - department, office, and tenant assignments remain tenant-admin controlled in the first pass
 - work-schedule resolution must not expose arbitrary coworker schedules to normal employee sessions
@@ -207,6 +223,7 @@ Live HTTP surfaces:
 - weekday full-day threshold greater than scheduled day minutes -> validation error
 - overlapping assignment for the same assignee -> conflict
 - missing tenant default schedule for attendance resolution -> validation error
+- break allowance persistence or credited-minute calculation unavailable -> implementation gap; attendance must not claim the locked break-credit behavior until this is implemented
 - cross-tenant schedule lookup -> not found
 - unauthorized management attempt -> forbidden
 - employee attempt to resolve a non-self, non-direct-report schedule -> forbidden
@@ -222,9 +239,13 @@ Audit events required for:
 - work schedule assignment updated
 - work schedule assignment ended
 
+The current implementation emits these events through application logging. They must be routed through the durable shared audit writer before this requirement is considered complete.
+
 ## 8. Dependency Notes
 - attendance depends on this module for work schedule assignment, timezone resolution, target-date schedule interpretation, and exact threshold resolution for day classification
 - attendance depends on this module for the configured break allowance and clock-based late-mark policy resolved for the target date
+- the current implementation supports named per-day breaks and logout auto-application, but does not yet implement the schedule-level break allowance or credited attendance-minute calculation
+- office-level resolution currently replaces the resolved schedule timezone with the office timezone when an office assignment wins; this conflicts with the rule that the resolved schedule timezone is authoritative and requires reconciliation
 - leave should later rely on these templates for business-day logic where schedule-aware leave rules are needed
 - employee, department, and office modules are the assignment sources for layered fallback
 - reporting-manager authority depends on a real employee-manager relationship rather than free-text manager names

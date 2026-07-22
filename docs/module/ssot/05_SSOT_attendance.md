@@ -1,5 +1,5 @@
 # SSOT - attendance Module
-## Status: Implemented (ESS Slice 1); credited-hours and late-mark rule locked, code alignment pending
+## Status: Implemented; credited-hours, late-mark, audit, correction, and ESS rules aligned with code
 
 **Module:** `attendance`  
 **Project:** UJustGrow  
@@ -30,7 +30,9 @@ It does not own:
 - employee app sign-in does not automatically mark attendance
 - employees must explicitly perform attendance login and attendance logout actions
 - attendance business-day evaluation uses the timezone from the resolved work schedule
-- multiple sessions per business day are supported
+- one attendance session per employee per business day is the supported v1 workflow
+- tenant-side correction and management flows adjust the existing session's login/logout timing and its breaks; they do not create an additional daily session
+- normal employee self-service attendance permits one completed attendance day; re-login after logout is rejected rather than creating another employee session
 - multiple breaks per session are supported
 - credited attendance minutes include actual worked minutes plus recorded break minutes capped by the resolved work schedule's configured break allowance
 - late marks apply only to clock-based attendance days that finish with a full-day classification
@@ -129,7 +131,8 @@ Expected ESS surfaces:
 
 ## 5. Business Rules
 - only the authenticated employee may mark their own attendance in normal employee flows unless an admin correction flow is later added explicitly
-- attendance login creates or reuses the attendance day for the employee's business date in the resolved schedule timezone
+- attendance login creates or reuses the attendance day and its single session for the employee's business date in the resolved schedule timezone
+- once an employee has completed a session for the current business date, another self-service login is blocked for that day
 - if the latest session is still open, duplicate attendance login should be rejected or safely handled without creating overlapping active sessions
 - attendance logout closes the active session only
 - starting a break requires an active session with no active break
@@ -214,7 +217,7 @@ Audit viewer rules:
 ## 8. Tests Required
 - explicit attendance login creates a session for current tenant business date
 - explicit logout closes active session
-- same-day re-login creates a new session after logout
+- completed same-day self-service attendance rejects re-login; corrections adjust the existing session instead
 - multiple breaks per session are stored correctly
 - duplicate active session creation is prevented
 - attendance day calculation respects resolved schedule timezone

@@ -63,7 +63,6 @@ enum HolidayScope {
 
 enum HolidayType {
   compulsory
-  optional
 }
 
 enum WorkScheduleType {
@@ -3194,6 +3193,7 @@ model EmployeeAssetEvent {
   eventAt           DateTime               @default(now()) @map("event_at")
   actorMembershipId String                 @map("actor_membership_id")
   payloadJson       Json?                  @map("payload_json")
+  idempotencyKey    String?                @map("idempotency_key")
   createdAt         DateTime               @default(now()) @map("created_at")
 
   tenant          Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -3206,6 +3206,7 @@ model EmployeeAssetEvent {
   @@index([tenantId, assetId, eventAt])
   @@index([tenantId, employeeId, eventAt])
   @@index([tenantId, allocationId, eventAt])
+  @@unique([tenantId, idempotencyKey])
   @@index([actorMembershipId])
   @@map("employee_asset_events")
 }

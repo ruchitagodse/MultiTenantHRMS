@@ -78,6 +78,8 @@ export function AssetCategoryMasterManager({
   const [counterNextValue, setCounterNextValue] = useState('1');
   const [counterPadding, setCounterPadding] = useState('4');
   const [description, setDescription] = useState('');
+  const [draftSearch, setDraftSearch] = useState('');
+  const [search, setSearch] = useState('');
   const [archiveTarget, setArchiveTarget] = useState<AssetCategory | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,8 +88,12 @@ export function AssetCategoryMasterManager({
   const loadCategories = useCallback(() => {
     startTransition(async () => {
       try {
+        const query = new URLSearchParams({ includeArchived: '1' });
+        if (search.trim()) {
+          query.set('search', search.trim());
+        }
         const response = await requestJson<{ assetCategories: AssetCategory[] }>(
-          '/api/tenant/asset-categories?includeArchived=1'
+          `/api/tenant/asset-categories?${query.toString()}`
         );
         setCategories(response.assetCategories);
         setLoaded(true);
@@ -95,13 +101,12 @@ export function AssetCategoryMasterManager({
         setError(loadError instanceof Error ? loadError.message : 'Unable to load categories');
       }
     });
-  }, [startTransition]);
+  }, [search, startTransition]);
 
   useEffect(() => {
-    if (!loaded) {
-      loadCategories();
-    }
-  }, [loaded, loadCategories]);
+    const timer = window.setTimeout(loadCategories, 250);
+    return () => window.clearTimeout(timer);
+  }, [loadCategories]);
 
   const resetForm = () => {
     setEditingCategoryId(null);
@@ -333,6 +338,40 @@ export function AssetCategoryMasterManager({
           </div>
         }
       >
+        <div className="space-y-5">
+          <div className="filter-bar">
+            <label className="space-y-1">
+              <FormLabel>Search</FormLabel>
+              <input
+                id="asset-category-search"
+                type="search"
+                value={draftSearch}
+                onChange={(event) => setDraftSearch(event.target.value)}
+                placeholder="Search categories"
+                className="control-input"
+              />
+            </label>
+          </div>
+          <div className="flex flex-wrap gap-3 pb-4">
+            <button
+              type="button"
+              onClick={() => setSearch(draftSearch.trim())}
+              className="btn-primary"
+            >
+              Apply filters
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDraftSearch('');
+                setSearch('');
+              }}
+              className="btn-secondary"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
         {archivedReadOnlyCount > 0 ? (
           <div className="mb-4 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
             Warning: {archivedReadOnlyCount} archived asset category

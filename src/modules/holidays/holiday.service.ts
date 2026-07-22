@@ -23,7 +23,7 @@ const createHolidaySchema = z.object({
     .max(120, 'Holiday name must be 120 characters or fewer'),
   holidayDate: z.string().trim().min(10, 'Holiday date is required'),
   scope: z.nativeEnum(HolidayScope),
-  holidayType: z.nativeEnum(HolidayType),
+  holidayType: z.literal(HolidayType.compulsory),
   departmentId: z.string().trim().optional().nullable()
 });
 
@@ -38,7 +38,7 @@ const updateHolidaySchema = z.object({
     .optional(),
   holidayDate: z.string().trim().min(10, 'Holiday date is required').optional(),
   scope: z.nativeEnum(HolidayScope).optional(),
-  holidayType: z.nativeEnum(HolidayType).optional(),
+  holidayType: z.literal(HolidayType.compulsory).optional(),
   departmentId: z.string().trim().optional().nullable()
 });
 
@@ -267,7 +267,6 @@ export const createHoliday = async (
   input: z.input<typeof createHolidaySchema>,
   ctx: HolidayContext
 ) => {
-  // Note: The holiday type box is hidden in the frontend, and by default, all new/updated holidays are set to compulsory.
   ensureHolidayAdmin(ctx);
   ensureTenantScope(input.tenantId, ctx);
 
@@ -293,7 +292,6 @@ export const createHoliday = async (
       name: normalizedName,
       holidayDate,
       scope: parsedInput.scope,
-      // holidayType: parsedInput.holidayType,
       holidayType: HolidayType.compulsory,
       departmentId: department?.id ?? null
     },
@@ -320,7 +318,6 @@ export const updateHoliday = async (
   input: z.input<typeof updateHolidaySchema>,
   ctx: HolidayContext
 ) => {
-  // Note: The holiday type box is hidden in the frontend, and by default, all new/updated holidays are set to compulsory.
   ensureHolidayAdmin(ctx);
   ensureTenantScope(input.tenantId, ctx);
 
@@ -337,7 +334,6 @@ export const updateHoliday = async (
   }
 
   const scope = parsedInput.scope ?? existingHoliday.scope;
-  // const holidayType = parsedInput.holidayType ?? existingHoliday.holidayType;
   const holidayType = HolidayType.compulsory;
   const normalizedName =
     parsedInput.name === undefined ? existingHoliday.name : normalizeName(parsedInput.name);

@@ -1,5 +1,5 @@
 # SSOT - asset-category-master Module
-## Status: In Progress (Implemented Locally, Live Backfill Pending)
+## Status: Implemented and Extended; live backfill and hardening pending
 
 **Module:** `asset-category-master`  
 **Project:** UJustGrow  
@@ -38,6 +38,7 @@ Tenant/admin behavior:
 - tenant admin can define counter padding such as `4` for values like `0001`
 - tenant admin can keep categories tenant-scoped
 - tenant admin can archive categories so they are not selectable for new assets
+- tenant admin can search categories by name or code from the category-master table
 
 Explicitly deferred unless later approved:
 - category-specific approval workflows
@@ -89,7 +90,7 @@ Minimum downstream asset rules:
 ## 4. Interface Contracts
 
 Required behaviors:
-- `listAssetCategories(tenantId, filters, ctx)`
+- `listAssetCategories(tenantId, { search, includeArchived }, ctx)`
 - `getAssetCategoryById(categoryId, tenantId, ctx)`
 - `createAssetCategory(input, ctx)`
 - `updateAssetCategory(input, ctx)`
@@ -105,7 +106,7 @@ Required tenant API surfaces:
 - `PATCH /api/tenant/asset-categories/[categoryId]`
 - `DELETE /api/tenant/asset-categories/[categoryId]`
 - `POST /api/tenant/asset-categories/[categoryId]/restore`
-- optional `GET /api/tenant/asset-categories/[categoryId]/preview-code`
+- `GET /api/tenant/asset-categories/[categoryId]/preview-code` (implemented; returns a non-consuming preview for active categories)
 
 Required UI surfaces:
 - settings entry labeled `Asset Category Master` under tenant settings
@@ -116,6 +117,10 @@ Required UI surfaces:
   - next counter value
   - active/archived status
   - row actions
+- category-master filters use the Asset Master filter treatment:
+  - case-insensitive search by category name or category code
+  - explicit `Apply filters` action
+  - explicit `Reset` action
 - category create/edit form with at least:
   - category name
   - category code
@@ -144,6 +149,7 @@ Downstream integration contract:
 - archived categories must not be selectable for new assets
 - archived categories may remain visible on historical asset records
 - duplicate category creation by case-only variation must be rejected
+- category list search must remain tenant-scoped and must not change archived-category eligibility for new asset creation
 - generated asset identifiers should remain immutable after asset creation unless a dedicated admin correction flow is explicitly approved
 - category rename or category code update must not silently rewrite historical asset identifiers already issued
 - existing legacy assets may retain free-text category values and manual codes during migration
@@ -159,6 +165,7 @@ Downstream integration contract:
 - restore of non-archived category -> validation error
 - downstream attempt to use archived category for new asset creation -> conflict/validation error
 - concurrent generation collision due to missing transaction -> prohibited by implementation
+- category search without tenant scope -> forbidden/not found
 
 ## 7. Audit Requirements
 Audit events required for:
@@ -194,6 +201,9 @@ Asset-category-master code must own canonical category identity and category-dri
   - optional future placeholders: `{year}`, `{month}`, `{tenantCode}`
 - generate identifiers during asset create transaction, not at category selection time
 - current implementation uses `asset_tag` as the canonical user-facing identifier and mirrors the generated value into `asset_code` for compatibility with legacy reads, imports, and exports
+- current implementation exposes category search by name/code through the Asset Category Master filter bar and preserves the existing archived-category view
+- current implementation exposes the optional identifier preview API without advancing the category counter
+- database-level case-insensitive uniqueness, legacy backfill completion, and durable category audit coverage remain hardening gaps
 - do not silently rewrite historical asset identifiers during category backfill
 - recommended migration path:
   - Phase 1: introduce `asset_categories` and nullable `assets.asset_category_id`

@@ -1,5 +1,5 @@
 # SSOT - memberships-users Module
-## Status: Implemented
+## Status: Implemented; durable audit integration pending
 
 **Module:** `memberships-users`  
 **Project:** UJustGrow  
@@ -56,9 +56,11 @@ Minimum `memberships` fields:
 - `updated_at`
 
 Supported roles in v1:
-- `platform_admin`
-- `tenant_admin`
-- `employee`
+- `platform_admin` (platform-level membership/context only)
+- `tenant_admin` (tenant membership)
+- `employee` (tenant membership linked to an HR employee)
+
+Tenant membership create and role-update flows support only `tenant_admin` and `employee`; platform-admin access is managed through the platform-admin context and must not be created through tenant membership APIs.
 
 Membership status minimums:
 - `active`
@@ -71,9 +73,11 @@ Required behaviors:
 - `findOrCreateUserFromIdentity(identity)`
 - `getUserByFirebaseUid(firebaseUid)`
 - `getMembershipForUserInTenant(userId, tenantId)`
+- `listMemberships(tenantId, ctx)`
 - `createMembership(input, ctx)`
 - `updateMembershipRole(input, ctx)`
-- `disableMembership(membershipId, ctx)`
+- `disableMembership(membershipId, tenantId, ctx)`
+- `provisionTenantAccess(input, ctx)`
 
 HTTP surfaces implemented:
 - `GET /api/tenant/memberships`
@@ -101,6 +105,7 @@ Tenant admin UI surfaces implemented:
 - `Email and Password` creates or updates the Firebase user immediately
 - `Google` and `Microsoft` act as pre-approved provider methods that are claimed on first sign-in with the matching email
 - provider sign-in must not create tenant access unless the email is already approved in the tenant employee records
+- employee access provisioning may create or reactivate the Firebase identity and tenant membership, then link the membership to the employee record
 
 ## 6. Failure Cases
 - duplicate active membership conflict where uniqueness rules apply
@@ -113,6 +118,8 @@ Audit events required for:
 - membership created
 - membership role changed
 - membership disabled
+
+The current implementation emits membership events through application logging. These events must be routed through the durable shared audit writer before this requirement is considered complete.
 
 ## 8. Tests Required
 - user record can be resolved from Firebase identity
@@ -127,6 +134,7 @@ Identity and membership code must preserve the separation of `users`, `membershi
 ## 10. Implementation Notes
 - v1 implementation resolves user identity from Firebase Admin using the provided email before creating tenant access
 - new memberships are created or reactivated as `active`
+- `provisionTenantAccess` is the employee-workflow access path and reactivates a previously disabled membership when access is enabled again
 - self-disable is blocked for tenant admins to avoid accidental tenant lockout
 - `Users and access` acts as the secondary control surface; the primary v1 provisioning flow should originate from employee creation or employee edit
 - membership records should be visibly linkable back to employee records where present

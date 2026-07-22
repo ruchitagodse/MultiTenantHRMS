@@ -1,9 +1,6 @@
 # SSOT - holidays Module
 ## Status: Implemented
 
-> [!NOTE]
-> The holiday type selection box is hidden in the frontend. By default, all new and updated holiday records are automatically set to `compulsory`.
-
 **Module:** `holidays`  
 **Project:** UJustGrow  
 **Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_departments.md`, `04_PRD.md`
@@ -24,7 +21,7 @@ It does not own:
 
 ## 2. Locked v1 Rules
 - v1 supports both tenant-wide and department-specific holidays.
-- v1 also distinguishes holiday type with `compulsory` and `optional` records.
+- v1 supports only `compulsory` holidays; optional holidays are not part of the active product contract.
 - tenant-wide holiday setup is the default/base setup.
 - holiday business-date evaluation uses tenant default timezone.
 - holiday precedence is `department -> tenant -> none`.
@@ -51,7 +48,6 @@ Supported scope values:
 
 Supported holiday type values:
 - `compulsory`
-- `optional`
 
 ## 4. Interface Contracts
 
@@ -77,7 +73,7 @@ Tenant admin UI surfaces implemented:
 ## 5. Business Rules
 - only tenant admin may manage holiday records in v1
 - tenant-wide holidays apply to all employees in tenant unless a department-specific rule applies for the employee
-- compulsory holidays represent enforced closures, while optional holidays remain visible in the calendar and may be treated differently by downstream flows
+- all holiday records represent enforced closures and use the `compulsory` type
 - department-specific holiday requires a valid active department
 - holiday evaluation must use the tenant default timezone when converting timestamps to business dates
 - if multiple records conflict on same date and scope, validation should prevent ambiguous duplicates where practical

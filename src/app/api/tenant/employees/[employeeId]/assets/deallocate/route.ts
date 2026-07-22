@@ -17,6 +17,7 @@ type RouteParams = {
 
 type DeallocateBody = {
   allocationId?: string;
+  idempotencyKey?: string | null;
   returnDate?: string | null;
   notes?: string | null;
   nextAssetStatus?: 'available' | 'under_maintenance';
@@ -42,6 +43,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           typeof formData.get('allocationId') === 'string'
             ? (formData.get('allocationId') as string)
             : undefined,
+        idempotencyKey:
+          request.headers.get('Idempotency-Key') ??
+          (typeof formData.get('idempotencyKey') === 'string'
+            ? (formData.get('idempotencyKey') as string)
+            : null),
         returnDate:
           typeof formData.get('returnDate') === 'string'
             ? (formData.get('returnDate') as string)
@@ -67,6 +73,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         tenantId: tenant.tenantId,
         employeeId,
         allocationId: body.allocationId ?? '',
+        idempotencyKey: body.idempotencyKey ?? request.headers.get('Idempotency-Key'),
         returnDate: body.returnDate ?? null,
         notes: body.notes ?? null,
         nextAssetStatus: body.nextAssetStatus ?? 'available',

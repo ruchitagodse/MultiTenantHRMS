@@ -94,7 +94,6 @@ Visible employee status values in v1:
 - `active`
 - `onboarding`
 - `probation`
-- `on_leave`
 
 Underlying employment status minimums:
 - `active`
@@ -111,7 +110,7 @@ Required behaviors:
 - `updateEmployee(input, ctx)`
 - `assignDepartment(employeeId, departmentId, ctx)`
 - `changeEmploymentStatus(employeeId, status, ctx)`
-- `assignManager(employeeId, managerEmployeeId, ctx)`
+- manager assignment through `createEmployee(input, ctx)` and `updateEmployee(input, ctx)` using `managerEmployeeId`
 - `resolveWorkScheduleForEmployee(employeeId, targetDate, ctx)`
 
 Required list-facing filters:
@@ -196,6 +195,8 @@ Audit events required for:
 - department changed
 - employment status changed
 
+The current implementation emits employee audit events through application logging. These events must be routed through the durable shared audit writer before this requirement is considered complete.
+
 ## 8. Tests Required
 - tenant admin can create employee
 - employee is linked to correct tenant and membership
@@ -232,6 +233,7 @@ Employee HR record code must follow this contract and remain distinct from ident
 - manager hierarchy begins in this slice with a real `manager_employee_id` relation so schedule-assignment authority does not depend on free-text manager names
 - the same `manager_employee_id` relation is reused to derive manager-enhanced ESS navigation and dashboard capability without creating a separate manager membership role in v1
 - employee detail tabs implemented in this pass are intentionally split by module ownership so the hub can stay thin while the source-of-truth contracts remain isolated
+- the implemented employee detail hub also includes profile photo, statutory, banking, health, exit, payroll, payslip, asset, document, and schedule-override surfaces; these remain module-owned extensions of the employee record
 - employee `Documents` tab lifecycle extensions added later must preserve the existing records and flows while layering on edit, replace, archive, attachment management, and history-only access for archived versions
 - employee `Documents` tab attachment extensions must keep the parent document as the primary record while allowing multiple attachment rows, legacy backfill, and read-only archive history
 - `Payroll` on the employee detail page is an active employee-admin surface, not a placeholder, and must stay aligned with the payroll module SSOT
