@@ -742,9 +742,9 @@ type SettingsForm = {
 };
 
 type ScheduleOverrideForm = {
-  workScheduleId: string;
-  effectiveFrom: string;
-  effectiveTo: string;
+    workScheduleId: string;
+    effectiveFrom: string;
+    effectiveTo: string;
 };
 
 type DocumentForm = {
