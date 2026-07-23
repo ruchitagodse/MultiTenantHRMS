@@ -72,7 +72,7 @@ const protectedReasonTerms = [
 ];
 
 const rejectProtectedReasonLanguage = (value: Record<string, unknown>) => {
-  const text = `${String(value.category ?? '')} ${String(value.value ?? '')}`.toLowerCase();
+  const text = `${value.category as string ?? ''} ${value.value as string ?? ''}`.toLowerCase();
   const blockedTerm = protectedReasonTerms.find((term) => text.includes(term));
 
   if (blockedTerm) {
@@ -604,7 +604,7 @@ const toJsonValue = (item: unknown): Prisma.InputJsonValue | null => {
     ) as Prisma.InputJsonObject;
   }
 
-  return String(item);
+  return String(item as string | number | boolean | symbol);
 };
 
 const formatMasterValue = (value: Record<string, unknown>) =>

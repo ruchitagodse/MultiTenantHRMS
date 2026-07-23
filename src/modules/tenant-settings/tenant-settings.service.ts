@@ -51,7 +51,7 @@ type TenantSettingsLike = {
   defaultTimezone: string;
   dateFormat: string;
   timeFormat: string;
-  hireNotificationSettings: unknown | null;
+  hireNotificationSettings: unknown;
   onboardingCompleted: boolean;
 };
 

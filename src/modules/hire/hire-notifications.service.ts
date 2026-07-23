@@ -486,8 +486,17 @@ export const buildActivityNotification = async (activity: HireActivityRow) => {
       if (req) {
         details = `\n\n--- Requisition Details ---\nRequisition Code: ${req.requisitionCode}\nPosition Title: ${req.positionTitle}\nClient: ${req.client.name}\nPayroll: ${req.payrollRelationship.replaceAll('_', ' ')}\nPositions: ${req.numberOfPositions}\nTarget Joining: ${req.targetJoiningDate ? getBusinessDate(req.targetJoiningDate) : 'Not specified'}`;
       }
-    } else if (activity.entityType === 'hire_candidate_submission' && (prisma as any).hireCandidateSubmission) {
-      const sub = await (prisma as any).hireCandidateSubmission.findFirst({
+    } else if (activity.entityType === 'hire_candidate_submission' && (prisma as unknown as Record<string, unknown>).hireCandidateSubmission) {
+      const sub = await ((prisma as unknown as Record<string, unknown>).hireCandidateSubmission as {
+        findFirst: (args: unknown) => Promise<{
+          status: string;
+          remarks: string | null;
+          candidateRequisition?: {
+            candidate: { fullName: string };
+            requisition: { positionTitle: string; requisitionCode: string; client: { name: string } };
+          };
+        } | null>;
+      }).findFirst({
         where: { id: activity.entityId, tenantId: activity.tenantId },
         include: {
           candidateRequisition: {
@@ -519,8 +528,17 @@ export const buildActivityNotification = async (activity: HireActivityRow) => {
         const { candidate, requisition } = round.candidateRequisition;
         details = `\n\n--- Interview Details ---\nCandidate Name: ${candidate.fullName}\nPosition: ${requisition.positionTitle} (${requisition.requisitionCode})\nClient: ${requisition.client.name}\nRound Name: ${round.roundType.name} (Seq ${round.sequence})\nConductor: ${round.conductor}\nStatus: ${round.status}`;
       }
-    } else if (activity.entityType === 'hire_selection' && (prisma as any).hireSelection) {
-      const sel = await (prisma as any).hireSelection.findFirst({
+    } else if (activity.entityType === 'hire_selection' && (prisma as unknown as Record<string, unknown>).hireSelection) {
+      const sel = await ((prisma as unknown as Record<string, unknown>).hireSelection as {
+        findFirst: (args: unknown) => Promise<{
+          decision: string;
+          remarks: string | null;
+          candidateRequisition?: {
+            candidate: { fullName: string };
+            requisition: { positionTitle: string; requisitionCode: string; client: { name: string } };
+          };
+        } | null>;
+      }).findFirst({
         where: { id: activity.entityId, tenantId: activity.tenantId },
         include: {
           candidateRequisition: {
@@ -692,7 +710,7 @@ export const buildActivityNotification = async (activity: HireActivityRow) => {
       return {
         notificationType,
         title: 'Interview scheduled',
-        message: `Interview round ${String(metadata.sequence ?? '')} is scheduled.`,
+        message: `Interview round ${String(metadata.sequence as string | number ?? '')} is scheduled.`,
         actionUrl: '/app/hire/candidates',
         metadata
       };
@@ -725,7 +743,7 @@ export const buildActivityNotification = async (activity: HireActivityRow) => {
             : activity.eventType === 'hire_selection_approved'
               ? 'Selection approved'
               : 'Selection not approved',
-        message: `Candidate selection is now ${String(metadata.decision ?? '').replaceAll('_', ' ') || 'updated'}.`,
+        message: `Candidate selection is now ${(metadata.decision as string ?? '').replaceAll('_', ' ') || 'updated'}.`,
         actionUrl: '/app/hire/candidates',
         metadata
       };

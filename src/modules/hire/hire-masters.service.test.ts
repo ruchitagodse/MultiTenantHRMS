@@ -50,10 +50,10 @@ describe('hireMastersUtils', () => {
 
   it('rejects protected attribute language in reason masters', () => {
     expect(() =>
-      hireMastersUtils.rejectProtectedReasonLanguage({
+      { hireMastersUtils.rejectProtectedReasonLanguage({
         category: 'Availability',
         value: 'Pregnancy related availability'
-      })
+      }); }
     ).toThrow(ValidationError);
   });
 

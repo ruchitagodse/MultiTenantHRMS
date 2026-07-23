@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
-import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type Option = { id: string; name: string };
 type LocationOption = { id: string; label: string };
@@ -367,15 +367,7 @@ const requirementOriginLabel = (requisition: Requisition) => {
   return `${requisition.sourceRequirement.id.slice(-6).toUpperCase()} / ${requisition.sourceRequirement.title}`;
 };
 
-const formatShortDate = (value: string | null | undefined) => {
-  if (!value) {
-    return '-';
-  }
-  const date = new Date(value);
-  return Number.isNaN(date.getTime())
-    ? '-'
-    : new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
-};
+
 
 const formatMoney = (value: string | null | undefined) => {
   if (!value) {
@@ -680,10 +672,7 @@ export function HireRequisitionsManager() {
     return formatDisplayDate(value, '-', tenantDateTimeSettings);
   };
 
-  const formatDateTime = (value: string | null | undefined) => {
-    if (!value) return '-';
-    return formatDisplayDateTime(value, '-', tenantDateTimeSettings);
-  };
+
 
   const [referenceData, setReferenceData] = useState<ReferenceData>({
     clients: [],
@@ -698,6 +687,7 @@ export function HireRequisitionsManager() {
   const [editingRequisitionId, setEditingRequisitionId] = useState<string | null>(null);
   const [viewRequisitionId, setViewRequisitionId] = useState<string | null>(null);
   const [viewTab, setViewTab] = useState<'overview' | 'requirement' | 'rounds' | 'candidates' | 'commercial' | 'audit'>('overview');
+  const [activeMainTab, setActiveMainTab] = useState<'requisitions' | 'intake'>('requisitions');
   const [filters, setFilters] = useState(emptyFilters);
   const [showConvertedRequirements, setShowConvertedRequirements] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -798,6 +788,16 @@ export function HireRequisitionsManager() {
   };
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const query = params.get('search');
+      if (query) {
+        setFilters((current) => ({
+          ...current,
+          search: query
+        }));
+      }
+    }
     loadData(true);
   }, []);
 
@@ -1098,293 +1098,319 @@ export function HireRequisitionsManager() {
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      <SectionCard
-        title="Intake queue"
-        description="Pending department needs and client requirements before they become requisitions."
-        actions={
-          convertedRequirementCount > 0 ? (
-            <button
-              type="button"
-              onClick={() => setShowConvertedRequirements((current) => !current)}
-              className="btn-secondary"
-            >
-              {showConvertedRequirements ? 'Hide converted' : `Show converted (${convertedRequirementCount})`}
-            </button>
-          ) : null
-        }
-      >
-        <div className="table-shell">
-          <div className="table-grid-header lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.9fr)_8rem_13rem]">
-            <span>Requirement</span>
-            <span>Origin</span>
-            <span>Status</span>
-            <span>Next</span>
-          </div>
-          {requirements.length === 0 ? (
-            <div className="px-5 py-8 text-sm text-[color:var(--text-muted)]">
-              No requirement intake records yet.
-            </div>
-          ) : visibleRequirements.length === 0 ? (
-            <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-8 text-sm text-[color:var(--text-muted)]">
-              <span>No pending intake. Converted requirements are available from their requisition details.</span>
-              {convertedRequirementCount > 0 ? (
-                <button type="button" onClick={() => setShowConvertedRequirements(true)} className="btn-secondary">
-                  Show converted
-                </button>
-              ) : null}
-            </div>
-          ) : (
-            visibleRequirements.slice(0, 8).map((requirement) => {
-              const linkedRequisition = requirement.requisition
-                ? requisitions.find((item) => item.id === requirement.requisition?.id)
-                : null;
+      <div className="flex border-b border-[color:var(--border-soft)] mb-6 gap-6" role="tablist" aria-label="Requisitions tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMainTab === 'requisitions'}
+          onClick={() => { setActiveMainTab('requisitions'); }}
+          className={`tab-button ${activeMainTab === 'requisitions' ? 'tab-button-active' : ''}`}
+        >
+          Requisition List
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeMainTab === 'intake'}
+          onClick={() => { setActiveMainTab('intake'); }}
+          className={`tab-button ${activeMainTab === 'intake' ? 'tab-button-active' : ''}`}
+        >
+          Intake Queue
+        </button>
+      </div>
 
-              return (
-              <div key={requirement.id} className="table-grid-row lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.9fr)_8rem_13rem]">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900">{requirement.title}</p>
-                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    Requirement ID {requirement.id.slice(-8).toUpperCase()} / Created {formatShortDate(requirement.createdAt)}
-                  </p>
-                  {requirement.requisition ? (
-                    <p className="mt-1 text-xs font-semibold text-slate-600">
-                      Linked requisition {requirement.requisition.requisitionCode}
+      {activeMainTab === 'intake' ? (
+        <SectionCard
+          title="Intake queue"
+          actions={
+            convertedRequirementCount > 0 ? (
+              <button
+                type="button"
+                onClick={() => { setShowConvertedRequirements((current) => !current); }}
+                className="btn-secondary"
+              >
+                {showConvertedRequirements ? 'Hide converted' : `Show converted (${convertedRequirementCount})`}
+              </button>
+            ) : null
+          }
+        >
+          <div className="table-shell">
+            <div className="table-grid-header lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.9fr)_8rem_13rem]">
+              <span>Requirement</span>
+              <span>Origin</span>
+              <span>Status</span>
+              <span>Next</span>
+            </div>
+            {requirements.length === 0 ? (
+              <div className="px-5 py-8 text-sm text-[color:var(--text-muted)]">
+                No requirement intake records yet.
+              </div>
+            ) : visibleRequirements.length === 0 ? (
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-8 text-sm text-[color:var(--text-muted)]">
+                <span>No pending intake. Converted requirements are available from their requisition details.</span>
+                {convertedRequirementCount > 0 ? (
+                  <button type="button" onClick={() => { setShowConvertedRequirements(true); }} className="btn-secondary">
+                    Show converted
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              visibleRequirements.slice(0, 8).map((requirement) => {
+                const linkedRequisition = requirement.requisition
+                  ? requisitions.find((item) => item.id === requirement.requisition?.id)
+                  : null;
+
+                return (
+                <div key={requirement.id} className="table-grid-row lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.9fr)_8rem_13rem]">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">{requirement.title}</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Requirement ID {requirement.id.slice(-8).toUpperCase()} / Created {formatShortDate(requirement.createdAt)}
                     </p>
-                  ) : null}
-                  {requirement.kind === 'external_client_requirement' && requirement.requestPayload.commercialModel ? (
-                    <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                      {[String(requirement.requestPayload.commercialModel), requirement.requestPayload.budgetOrRateMonthlyInr ? `rate ${requirement.requestPayload.budgetOrRateMonthlyInr}` : null]
-                        .filter(Boolean)
-                        .join(' / ')}
+                    {requirement.requisition ? (
+                      <p className="mt-1 text-xs font-semibold text-slate-600">
+                        Linked requisition {requirement.requisition.requisitionCode}
+                      </p>
+                    ) : null}
+                    {requirement.kind === 'external_client_requirement' && requirement.requestPayload.commercialModel ? (
+                      <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                        {[
+                          requirement.requestPayload.commercialModel as string,
+                          requirement.requestPayload.budgetOrRateMonthlyInr ? `rate ${String(requirement.requestPayload.budgetOrRateMonthlyInr as string | number)}` : null
+                        ]
+                          .filter(Boolean)
+                          .join(' / ')}
+                      </p>
+                    ) : null}
+                    {requirement.approvals.length > 0 ? (
+                      <div className="mt-2 flex flex-wrap gap-1.5">
+                        {requirement.approvals.map((approval) => (
+                          <span
+                            key={approval.id}
+                            className={
+                              approval.status === 'approved'
+                                ? 'rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700'
+                                : approval.status === 'rejected'
+                                  ? 'rounded-full bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-700'
+                                  : 'rounded-full bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600'
+                            }
+                          >
+                            {approval.stepOrder}. {approval.approverRole}: {approval.status}
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-800">
+                      {requirement.kind === 'internal_department_need' ? 'Department need' : 'Client requirement'}
                     </p>
-                  ) : null}
-                  {requirement.approvals.length > 0 ? (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {requirement.approvals.map((approval) => (
-                        <span
-                          key={approval.id}
-                          className={
-                            approval.status === 'approved'
-                              ? 'rounded-full bg-emerald-50 px-2 py-1 text-[11px] font-semibold text-emerald-700'
-                              : approval.status === 'rejected'
-                                ? 'rounded-full bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-700'
-                                : 'rounded-full bg-slate-100 px-2 py-1 text-[11px] font-semibold text-slate-600'
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      {requirement.client?.name ?? 'Internal'}
+                    </p>
+                  </div>
+                  <div>
+                    <span className={requirement.status === 'converted' ? 'status-pill-success' : 'status-pill-neutral'}>
+                      {statusLabel(requirement.status)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {requirement.status === 'submitted' && requirement.kind === 'internal_department_need' ? (
+                      <button type="button" onClick={() => { decideRequirement(requirement, 'approve'); }} disabled={loading} className="btn-secondary !px-3 !py-2">
+                        Approve next
+                      </button>
+                    ) : null}
+                    {requirement.status === 'submitted' && requirement.kind === 'external_client_requirement' ? (
+                      <button type="button" onClick={() => { decideRequirement(requirement, 'accept'); }} disabled={loading} className="btn-secondary !px-3 !py-2">
+                        Accept
+                      </button>
+                    ) : null}
+                    {requirement.status === 'submitted' ? (
+                      <button type="button" onClick={() => { decideRequirement(requirement, 'reject'); }} disabled={loading} className="btn-accent !px-3 !py-2">
+                        Reject
+                      </button>
+                    ) : null}
+                    {requirement.status === 'converted' && requirement.requisition ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!linkedRequisition) {
+                            return;
                           }
-                        >
-                          {approval.stepOrder}. {approval.approverRole}: {approval.status}
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
+                          setViewRequisitionId(linkedRequisition.id);
+                          setViewTab('requirement');
+                        }}
+                        disabled={!linkedRequisition}
+                        className="btn-secondary !px-3 !py-2"
+                      >
+                        Open requisition
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-slate-800">
-                    {requirement.kind === 'internal_department_need' ? 'Department need' : 'Client requirement'}
-                  </p>
-                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    {requirement.client?.name ?? 'Internal'}
-                  </p>
-                </div>
-                <div>
-                  <span className={requirement.status === 'converted' ? 'status-pill-success' : 'status-pill-neutral'}>
-                    {statusLabel(requirement.status)}
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {requirement.status === 'submitted' && requirement.kind === 'internal_department_need' ? (
-                    <button type="button" onClick={() => decideRequirement(requirement, 'approve')} disabled={loading} className="btn-secondary !px-3 !py-2">
-                      Approve next
-                    </button>
-                  ) : null}
-                  {requirement.status === 'submitted' && requirement.kind === 'external_client_requirement' ? (
-                    <button type="button" onClick={() => decideRequirement(requirement, 'accept')} disabled={loading} className="btn-secondary !px-3 !py-2">
-                      Accept
-                    </button>
-                  ) : null}
-                  {requirement.status === 'submitted' ? (
-                    <button type="button" onClick={() => decideRequirement(requirement, 'reject')} disabled={loading} className="btn-accent !px-3 !py-2">
-                      Reject
-                    </button>
-                  ) : null}
-                  {requirement.status === 'converted' && requirement.requisition ? (
+                );
+              })
+            )}
+          </div>
+        </SectionCard>
+      ) : null}
+
+      {activeMainTab === 'requisitions' ? (
+        <SectionCard
+          title="Requisition list"
+          actions={
+            <div className="flex flex-wrap gap-3">
+              <button type="button" onClick={() => { loadData(true); }} disabled={loading || pending} className="btn-secondary inline-flex items-center gap-2">
+                {loading && !drawerOpen ? <InlineSpinner /> : null}
+                Refresh
+              </button>
+              <button type="button" onClick={openCreate} disabled={loading || pending} className="btn-primary">
+                Add requisition
+              </button>
+            </div>
+          }
+        >
+          <div className="filter-bar">
+            <input
+              value={filters.search}
+              onChange={(event) => { setFilters({ ...filters, search: event.target.value }); }}
+              className="control-input min-w-[16rem]"
+              placeholder="Search requisition, position, client"
+            />
+            <input
+              value={filters.requirementId}
+              onChange={(event) => { setFilters({ ...filters, requirementId: event.target.value }); }}
+              className="control-input min-w-[12rem]"
+              placeholder="Requirement ID"
+            />
+            <select value={filters.hiringStream} onChange={(event) => { setFilters({ ...filters, hiringStream: event.target.value }); }} className="control-input min-w-[10rem]">
+              <option value="">All streams</option>
+              <option value="internal">Internal</option>
+              <option value="external">External</option>
+            </select>
+            <select value={filters.jobType} onChange={(event) => { setFilters({ ...filters, jobType: event.target.value }); }} className="control-input min-w-[12rem]">
+              <option value="">All job types</option>
+              <option value="Internal permanent">Internal permanent</option>
+              <option value="Permanent placement">Permanent placement</option>
+              <option value="Contract staffing">Contract staffing</option>
+              <option value="Contract to hire">Contract to hire</option>
+              <option value="Managed resource">Managed resource</option>
+            </select>
+            <select value={filters.payrollRelationship} onChange={(event) => { setFilters({ ...filters, payrollRelationship: event.target.value }); }} className="control-input min-w-[12rem]">
+              <option value="">All payroll</option>
+              {payrollOptions.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+            <select value={filters.status} onChange={(event) => { setFilters({ ...filters, status: event.target.value }); }} className="control-input min-w-[10rem]">
+              <option value="">All statuses</option>
+              <option value="draft">Draft</option>
+              <option value="pending_approval">Pending approval</option>
+              <option value="open">Open</option>
+              <option value="on_hold">On hold</option>
+              <option value="closed">Closed</option>
+              <option value="cancelled">Cancelled</option>
+            </select>
+            <select value={filters.clientId} onChange={(event) => { setFilters({ ...filters, clientId: event.target.value }); }} className="control-input min-w-[12rem]">
+              <option value="">All clients</option>
+              {referenceData.clients.map((client) => (
+                <option key={client.id} value={client.id}>{client.name}</option>
+              ))}
+            </select>
+            <input type="date" value={filters.dateFrom} onChange={(event) => { setFilters({ ...filters, dateFrom: event.target.value }); }} className="control-input min-w-[9rem]" aria-label="Date from" />
+            <input type="date" value={filters.dateTo} onChange={(event) => { setFilters({ ...filters, dateTo: event.target.value }); }} className="control-input min-w-[9rem]" aria-label="Date to" />
+            <button type="button" onClick={() => { setFilters(emptyFilters); }} className="btn-secondary">
+              Reset
+            </button>
+          </div>
+
+          <div className="table-shell mt-5">
+            <div className="table-grid-header lg:grid-cols-[minmax(0,1.35fr)_0.95fr_0.95fr_0.85fr_0.75fr]">
+              <span>Requisition</span>
+              <span>Requirement</span>
+              <span>Job type</span>
+              <span>Status</span>
+              <span>Action</span>
+            </div>
+            {visibleRequisitions.length === 0 ? (
+              <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
+                No requisitions found.
+              </div>
+            ) : (
+              visibleRequisitions.map((requisition) => (
+                <div key={requisition.id} className="table-grid-row items-start lg:grid-cols-[minmax(0,1.35fr)_0.95fr_0.95fr_0.85fr_0.75fr]">
+                  {(() => {
+                    const seatSummary = requisitionSeatSummary(requisition);
+                    return (
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900">
+                      {requisition.requisitionCode} / {requisition.positionTitle}
+                    </p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      {requisition.client.name} ({requisition.client.code}) / {requisition.numberOfPositions} position{requisition.numberOfPositions === 1 ? '' : 's'}
+                    </p>
+                    <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                      Filled {seatSummary.filled} / Remaining {seatSummary.remaining}
+                    </p>
+                    {seatSummary.isOverfilled ? (
+                      <p className="mt-2 inline-flex rounded-full border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">
+                        Overfilled by {seatSummary.overfilledBy}
+                      </p>
+                    ) : null}
+                    <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                      Target {formatShortDate(requisition.targetJoiningDate)} / owner {actorLabel(requisition.accountOwner)}
+                    </p>
+                  </div>
+                    );
+                  })()}
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">{requirementOriginLabel(requisition)}</p>
+                    {requisition.clientReference ? (
+                      <p className="mt-1 text-xs font-semibold text-slate-700">Client Ref: {requisition.clientReference}</p>
+                    ) : null}
+                    <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                      {requisition.sourceRequirement
+                        ? requisition.sourceRequirement.kind === 'internal_department_need'
+                          ? 'Department need'
+                          : 'Client requirement'
+                        : 'No intake record'}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">{jobTypeLabel(requisition)}</p>
+                    <p className="mt-1 text-xs text-slate-700">
+                      {commercialLabel(requisition.payrollRelationship, requisition.commercialModel)} ({payrollLabel(requisition.payrollRelationship)})
+                    </p>
+                    <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                      Category: {statusLabel(requisition.derivedEmployeeCategory)}
+                    </p>
+                  </div>
+                  <div>
+                    <span className={requisition.status === 'open' ? 'status-pill-success' : requisition.status === 'on_hold' ? 'status-pill-warning' : 'status-pill-neutral'}>
+                      {statusLabel(requisition.status)}
+                    </span>
+                    {requisition.holdReason ? (
+                      <p className="mt-2 text-xs text-[color:var(--text-muted)]">{requisition.holdReason}</p>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
                       onClick={() => {
-                        if (!linkedRequisition) {
-                          return;
-                        }
-                        setViewRequisitionId(linkedRequisition.id);
-                        setViewTab('requirement');
+                        setViewRequisitionId(requisition.id);
+                        setViewTab('overview');
                       }}
-                      disabled={!linkedRequisition}
-                      className="btn-secondary !px-3 !py-2"
+                      className="btn-secondary !rounded-full !px-4 !py-2"
                     >
-                      Open requisition
+                      View
                     </button>
-                  ) : null}
+                  </div>
                 </div>
-              </div>
-              );
-            })
-          )}
-        </div>
-      </SectionCard>
-
-      <SectionCard
-        title="Requisition list"
-        description="Requirement-backed requisitions with job type, commercial context, and pipeline status."
-        actions={
-          <div className="flex flex-wrap gap-3">
-            <button type="button" onClick={() => loadData(true)} disabled={loading || pending} className="btn-secondary inline-flex items-center gap-2">
-              {loading && !drawerOpen ? <InlineSpinner /> : null}
-              Refresh
-            </button>
-            <button type="button" onClick={openCreate} disabled={loading || pending} className="btn-primary">
-              Add requisition
-            </button>
+              ))
+            )}
           </div>
-        }
-      >
-        <div className="filter-bar">
-          <input
-            value={filters.search}
-            onChange={(event) => setFilters({ ...filters, search: event.target.value })}
-            className="control-input min-w-[16rem]"
-            placeholder="Search requisition, position, client"
-          />
-          <input
-            value={filters.requirementId}
-            onChange={(event) => setFilters({ ...filters, requirementId: event.target.value })}
-            className="control-input min-w-[12rem]"
-            placeholder="Requirement ID"
-          />
-          <select value={filters.hiringStream} onChange={(event) => setFilters({ ...filters, hiringStream: event.target.value })} className="control-input min-w-[10rem]">
-            <option value="">All streams</option>
-            <option value="internal">Internal</option>
-            <option value="external">External</option>
-          </select>
-          <select value={filters.jobType} onChange={(event) => setFilters({ ...filters, jobType: event.target.value })} className="control-input min-w-[12rem]">
-            <option value="">All job types</option>
-            <option value="Internal permanent">Internal permanent</option>
-            <option value="Permanent placement">Permanent placement</option>
-            <option value="Contract staffing">Contract staffing</option>
-            <option value="Contract to hire">Contract to hire</option>
-            <option value="Managed resource">Managed resource</option>
-          </select>
-          <select value={filters.payrollRelationship} onChange={(event) => setFilters({ ...filters, payrollRelationship: event.target.value })} className="control-input min-w-[12rem]">
-            <option value="">All payroll</option>
-            {payrollOptions.map((option) => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-          <select value={filters.status} onChange={(event) => setFilters({ ...filters, status: event.target.value })} className="control-input min-w-[10rem]">
-            <option value="">All statuses</option>
-            <option value="draft">Draft</option>
-            <option value="pending_approval">Pending approval</option>
-            <option value="open">Open</option>
-            <option value="on_hold">On hold</option>
-            <option value="closed">Closed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-          <select value={filters.clientId} onChange={(event) => setFilters({ ...filters, clientId: event.target.value })} className="control-input min-w-[12rem]">
-            <option value="">All clients</option>
-            {referenceData.clients.map((client) => (
-              <option key={client.id} value={client.id}>{client.name}</option>
-            ))}
-          </select>
-          <input type="date" value={filters.dateFrom} onChange={(event) => setFilters({ ...filters, dateFrom: event.target.value })} className="control-input min-w-[9rem]" aria-label="Date from" />
-          <input type="date" value={filters.dateTo} onChange={(event) => setFilters({ ...filters, dateTo: event.target.value })} className="control-input min-w-[9rem]" aria-label="Date to" />
-          <button type="button" onClick={() => setFilters(emptyFilters)} className="btn-secondary">
-            Reset
-          </button>
-        </div>
-
-        <div className="table-shell mt-5">
-          <div className="table-grid-header lg:grid-cols-[minmax(0,1.35fr)_0.95fr_0.95fr_0.85fr_0.75fr]">
-            <span>Requisition</span>
-            <span>Requirement</span>
-            <span>Job type</span>
-            <span>Status</span>
-            <span>Action</span>
-          </div>
-          {visibleRequisitions.length === 0 ? (
-            <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
-              No requisitions found.
-            </div>
-          ) : (
-            visibleRequisitions.map((requisition) => (
-              <div key={requisition.id} className="table-grid-row items-start lg:grid-cols-[minmax(0,1.35fr)_0.95fr_0.95fr_0.85fr_0.75fr]">
-                {(() => {
-                  const seatSummary = requisitionSeatSummary(requisition);
-                  return (
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-slate-900">
-                    {requisition.requisitionCode} / {requisition.positionTitle}
-                  </p>
-                  <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    {requisition.client.name} ({requisition.client.code}) / {requisition.numberOfPositions} position{requisition.numberOfPositions === 1 ? '' : 's'}
-                  </p>
-                  <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                    Filled {seatSummary.filled} / Remaining {seatSummary.remaining}
-                  </p>
-                  {seatSummary.isOverfilled ? (
-                    <p className="mt-2 inline-flex rounded-full border border-red-200 bg-red-50 px-2 py-1 text-xs font-semibold text-red-700">
-                      Overfilled by {seatSummary.overfilledBy}
-                    </p>
-                  ) : null}
-                  <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                    Target {formatShortDate(requisition.targetJoiningDate)} / owner {actorLabel(requisition.accountOwner)}
-                  </p>
-                </div>
-                  );
-                })()}
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{requirementOriginLabel(requisition)}</p>
-                  {requisition.clientReference ? (
-                    <p className="mt-1 text-xs font-semibold text-slate-700">Client Ref: {requisition.clientReference}</p>
-                  ) : null}
-                  <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                    {requisition.sourceRequirement
-                      ? requisition.sourceRequirement.kind === 'internal_department_need'
-                        ? 'Department need'
-                        : 'Client requirement'
-                      : 'No intake record'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900">{jobTypeLabel(requisition)}</p>
-                  <p className="mt-1 text-xs text-slate-700">
-                    {commercialLabel(requisition.payrollRelationship, requisition.commercialModel)} ({payrollLabel(requisition.payrollRelationship)})
-                  </p>
-                  <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                    Category: {statusLabel(requisition.derivedEmployeeCategory)}
-                  </p>
-                </div>
-                <div>
-                  <span className={requisition.status === 'open' ? 'status-pill-success' : requisition.status === 'on_hold' ? 'status-pill-warning' : 'status-pill-neutral'}>
-                    {statusLabel(requisition.status)}
-                  </span>
-                  {requisition.holdReason ? (
-                    <p className="mt-2 text-xs text-[color:var(--text-muted)]">{requisition.holdReason}</p>
-                  ) : null}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setViewRequisitionId(requisition.id);
-                      setViewTab('overview');
-                    }}
-                    className="btn-secondary !rounded-full !px-4 !py-2"
-                  >
-                    View
-                  </button>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </SectionCard>
+        </SectionCard>
+      ) : null}
 
       {selectedViewRequisition ? (
         <>
@@ -1392,9 +1418,9 @@ export function HireRequisitionsManager() {
             type="button"
             aria-label="Close requisition detail"
             className="app-drawer-backdrop"
-            onClick={() => setViewRequisitionId(null)}
+            onClick={() => { setViewRequisitionId(null); }}
           />
-          <aside className="app-drawer-panel">
+          <aside className="app-drawer-panel max-w-4xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Requisition</p>
@@ -1405,7 +1431,7 @@ export function HireRequisitionsManager() {
                   {selectedViewRequisition.positionTitle} / {selectedViewRequisition.client.name}
                 </p>
               </div>
-              <button type="button" onClick={() => setViewRequisitionId(null)} className="btn-secondary !px-4 !py-2">
+              <button type="button" onClick={() => { setViewRequisitionId(null); }} className="btn-secondary !px-4 !py-2">
                 Close
               </button>
             </div>
@@ -1413,29 +1439,29 @@ export function HireRequisitionsManager() {
             <div className="mt-6 flex flex-wrap gap-2">
               <button
                 type="button"
-                onClick={() => openEdit(selectedViewRequisition)}
+                onClick={() => { openEdit(selectedViewRequisition); }}
                 disabled={loading}
                 className="btn-secondary !px-3 !py-2"
               >
                 Edit requisition
               </button>
               {selectedViewRequisition.status === 'draft' || selectedViewRequisition.status === 'pending_approval' ? (
-                <button type="button" onClick={() => transition(selectedViewRequisition, 'open')} disabled={loading} className="btn-secondary !px-3 !py-2">
+                <button type="button" onClick={() => { transition(selectedViewRequisition, 'open'); }} disabled={loading} className="btn-secondary !px-3 !py-2">
                   Open
                 </button>
               ) : null}
               {selectedViewRequisition.status === 'open' ? (
-                <button type="button" onClick={() => transition(selectedViewRequisition, 'hold')} disabled={loading} className="btn-secondary !px-3 !py-2">
+                <button type="button" onClick={() => { transition(selectedViewRequisition, 'hold'); }} disabled={loading} className="btn-secondary !px-3 !py-2">
                   Hold
                 </button>
               ) : null}
               {selectedViewRequisition.status === 'on_hold' ? (
-                <button type="button" onClick={() => transition(selectedViewRequisition, 'reopen')} disabled={loading} className="btn-secondary !px-3 !py-2">
+                <button type="button" onClick={() => { transition(selectedViewRequisition, 'reopen'); }} disabled={loading} className="btn-secondary !px-3 !py-2">
                   Reopen
                 </button>
               ) : null}
               {selectedViewRequisition.status !== 'closed' && selectedViewRequisition.status !== 'cancelled' ? (
-                <button type="button" onClick={() => transition(selectedViewRequisition, 'close')} disabled={loading} className="btn-accent !px-3 !py-2">
+                <button type="button" onClick={() => { transition(selectedViewRequisition, 'close'); }} disabled={loading} className="btn-accent !px-3 !py-2">
                   Close
                 </button>
               ) : null}
@@ -1453,7 +1479,7 @@ export function HireRequisitionsManager() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setViewTab(key as typeof viewTab)}
+                  onClick={() => { setViewTab(key as typeof viewTab); }}
                   className={
                     viewTab === key
                       ? 'border-b-2 border-red-600 px-3 py-2 text-sm font-semibold text-red-700'
@@ -1692,7 +1718,7 @@ export function HireRequisitionsManager() {
       {drawerOpen ? (
         <>
           <button type="button" aria-label="Close requisition drawer" className="app-drawer-backdrop" onClick={resetForm} />
-          <aside className="app-drawer-panel">
+          <aside className="app-drawer-panel max-w-4xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Requirement</p>
@@ -1707,7 +1733,7 @@ export function HireRequisitionsManager() {
             <div className="mt-8 space-y-5">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 <FormLabel required>Stream</FormLabel>
-                <select value={form.hiringStream} onChange={(event) => setHiringStream(event.target.value)} className="control-input">
+                <select value={form.hiringStream} onChange={(event) => { setHiringStream(event.target.value); }} className="control-input">
                   <option value="external">External</option>
                   <option value="internal">Internal</option>
                 </select>
@@ -1740,13 +1766,13 @@ export function HireRequisitionsManager() {
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 <FormLabel required>Requirement title / position</FormLabel>
-                <input value={form.positionTitle} onChange={(event) => setForm({ ...form, positionTitle: event.target.value })} className="control-input" />
+                <input value={form.positionTitle} onChange={(event) => { setForm({ ...form, positionTitle: event.target.value }); }} className="control-input" />
                 {requisitionFormErrors.positionTitle ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.positionTitle}</span> : null}
               </label>
               {form.hiringStream === 'internal' ? (
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <FormLabel required>Department raising need</FormLabel>
-                  <select value={form.departmentId} onChange={(event) => setForm({ ...form, departmentId: event.target.value })} className="control-input">
+                  <select value={form.departmentId} onChange={(event) => { setForm({ ...form, departmentId: event.target.value }); }} className="control-input">
                     <option value="">Select department</option>
                     {referenceData.internalDepartments.map((department) => (
                       <option key={department.id} value={department.id}>{department.name}</option>
@@ -1775,29 +1801,29 @@ export function HireRequisitionsManager() {
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Min experience years
-                  <input value={form.experienceMinYears} onChange={(event) => setForm({ ...form, experienceMinYears: event.target.value })} className="control-input" type="number" min="0" placeholder="Example: 2" />
+                  <input value={form.experienceMinYears} onChange={(event) => { setForm({ ...form, experienceMinYears: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Example: 2" />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Max experience years
-                  <input value={form.experienceMaxYears} onChange={(event) => setForm({ ...form, experienceMaxYears: event.target.value })} className="control-input" type="number" min="0" placeholder="Example: 6" />
+                  <input value={form.experienceMaxYears} onChange={(event) => { setForm({ ...form, experienceMaxYears: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Example: 6" />
                   {requisitionFormErrors.experienceMaxYears ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.experienceMaxYears}</span> : null}
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <FormLabel required>Open positions</FormLabel>
-                  <input value={form.numberOfPositions} onChange={(event) => setForm({ ...form, numberOfPositions: event.target.value })} className="control-input" type="number" min="1" placeholder="Example: 1" />
+                  <input value={form.numberOfPositions} onChange={(event) => { setForm({ ...form, numberOfPositions: event.target.value }); }} className="control-input" type="number" min="1" placeholder="Example: 1" />
                   {requisitionFormErrors.numberOfPositions ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.numberOfPositions}</span> : null}
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Target joining date
-                  <input value={form.targetJoiningDate} onChange={(event) => setForm({ ...form, targetJoiningDate: event.target.value })} className="control-input" type="date" />
+                  <input value={form.targetJoiningDate} onChange={(event) => { setForm({ ...form, targetJoiningDate: event.target.value }); }} className="control-input" type="date" />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   {budgetLabel(form)}
-                  <input value={form.budgetOrRateMonthlyInr} onChange={(event) => setForm({ ...form, budgetOrRateMonthlyInr: event.target.value })} className="control-input" type="number" min="0" placeholder="Amount in INR" />
+                  <input value={form.budgetOrRateMonthlyInr} onChange={(event) => { setForm({ ...form, budgetOrRateMonthlyInr: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Amount in INR" />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Work model
-                  <select value={form.workModel} onChange={(event) => setForm({ ...form, workModel: event.target.value })} className="control-input">
+                  <select value={form.workModel} onChange={(event) => { setForm({ ...form, workModel: event.target.value }); }} className="control-input">
                     <option value="">Select work model</option>
                     {workModelOptions.map((workModel) => (
                       <option key={workModel} value={workModel}>{workModel}</option>
@@ -1806,7 +1832,7 @@ export function HireRequisitionsManager() {
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Shift
-                  <select value={form.shift} onChange={(event) => setForm({ ...form, shift: event.target.value })} className="control-input">
+                  <select value={form.shift} onChange={(event) => { setForm({ ...form, shift: event.target.value }); }} className="control-input">
                     <option value="">Select shift</option>
                     {shiftOptions.map((shift) => (
                       <option key={shift} value={shift}>{shift}</option>
@@ -1842,7 +1868,7 @@ export function HireRequisitionsManager() {
                   <FormLabel required>Commercial model</FormLabel>
                   <select
                     value={form.commercialModel}
-                    onChange={(event) => setForm(normalizeCommercialTermsForModel(form, event.target.value))}
+                    onChange={(event) => { setForm(normalizeCommercialTermsForModel(form, event.target.value)); }}
                     className="control-input"
                   >
                     {(commercialOptionsByPayroll[form.payrollRelationship] ?? []).map((option) => (
@@ -1868,7 +1894,7 @@ export function HireRequisitionsManager() {
                   <div className="mt-4 grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>Rate basis</FormLabel>
-                      <select value={form.rateBasis} onChange={(event) => setForm({ ...form, rateBasis: event.target.value })} className="control-input">
+                      <select value={form.rateBasis} onChange={(event) => { setForm({ ...form, rateBasis: event.target.value }); }} className="control-input">
                         <option value="">Select rate basis</option>
                         {availableRateBasisOptions.map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
@@ -1878,38 +1904,38 @@ export function HireRequisitionsManager() {
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>{form.commercialModel === 'commission_placement' ? 'Placement fee value' : 'Rate / margin value'}</FormLabel>
-                      <input value={form.rateValue} onChange={(event) => setForm({ ...form, rateValue: event.target.value })} className="control-input" type="number" min="0" placeholder={form.rateBasis === 'percent_annual_ctc' ? 'Example: 8' : 'Amount in INR'} />
+                      <input value={form.rateValue} onChange={(event) => { setForm({ ...form, rateValue: event.target.value }); }} className="control-input" type="number" min="0" placeholder={form.rateBasis === 'percent_annual_ctc' ? 'Example: 8' : 'Amount in INR'} />
                       {requisitionFormErrors.rateValue ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.rateValue}</span> : null}
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Payment terms days
-                      <input value={form.paymentTermsDays} onChange={(event) => setForm({ ...form, paymentTermsDays: event.target.value })} className="control-input" type="number" min="0" placeholder="Example: 30" />
+                      <input value={form.paymentTermsDays} onChange={(event) => { setForm({ ...form, paymentTermsDays: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Example: 30" />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Billing GSTIN
-                      <input value={form.billingGstin} onChange={(event) => setForm({ ...form, billingGstin: event.target.value })} className="control-input" placeholder="GSTIN used for this requisition" />
+                      <input value={form.billingGstin} onChange={(event) => { setForm({ ...form, billingGstin: event.target.value }); }} className="control-input" placeholder="GSTIN used for this requisition" />
                     </label>
                     {form.hiringStream === 'external' ? (
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Client Reference
-                        <input value={form.clientReference} onChange={(event) => setForm({ ...form, clientReference: event.target.value })} className="control-input" placeholder="Client requirement reference code" />
+                        <input value={form.clientReference} onChange={(event) => { setForm({ ...form, clientReference: event.target.value }); }} className="control-input" placeholder="Client requirement reference code" />
                       </label>
                     ) : null}
                     {commercialRules.showReplacement ? (
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Replacement guarantee days
-                        <input value={form.replacementGuaranteeDays} onChange={(event) => setForm({ ...form, replacementGuaranteeDays: event.target.value })} className="control-input" type="number" min="0" placeholder="Example: 90" />
+                        <input value={form.replacementGuaranteeDays} onChange={(event) => { setForm({ ...form, replacementGuaranteeDays: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Example: 90" />
                       </label>
                     ) : null}
                     {commercialRules.showOverhead ? (
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Overhead %
-                        <input value={form.overheadPercent} onChange={(event) => setForm({ ...form, overheadPercent: event.target.value })} className="control-input" type="number" min="0" max="100" placeholder="Example: 12" />
+                        <input value={form.overheadPercent} onChange={(event) => { setForm({ ...form, overheadPercent: event.target.value }); }} className="control-input" type="number" min="0" max="100" placeholder="Example: 12" />
                       </label>
                     ) : null}
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                       Commercial remarks
-                      <textarea value={form.commercialNotes} onChange={(event) => setForm({ ...form, commercialNotes: event.target.value })} className="control-input min-h-24" placeholder="Any requisition-specific billing note" />
+                      <textarea value={form.commercialNotes} onChange={(event) => { setForm({ ...form, commercialNotes: event.target.value }); }} className="control-input min-h-24" placeholder="Any requisition-specific billing note" />
                     </label>
                   </div>
                   {commercialRules.showConversion ? (
@@ -1918,7 +1944,7 @@ export function HireRequisitionsManager() {
                         <input
                           type="checkbox"
                           checked={form.conversionFeeEligible}
-                          onChange={(event) => setForm({ ...form, conversionFeeEligible: event.target.checked })}
+                          onChange={(event) => { setForm({ ...form, conversionFeeEligible: event.target.checked }); }}
                         />
                         Conversion fee eligible
                       </label>
@@ -1926,7 +1952,7 @@ export function HireRequisitionsManager() {
                         <div className="mt-4 grid gap-4 md:grid-cols-2">
                           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                             <FormLabel required>Conversion window basis</FormLabel>
-                            <select value={form.conversionWindowBasis} onChange={(event) => setForm({ ...form, conversionWindowBasis: event.target.value })} className="control-input">
+                            <select value={form.conversionWindowBasis} onChange={(event) => { setForm({ ...form, conversionWindowBasis: event.target.value }); }} className="control-input">
                               <option value="">Select basis</option>
                               <option value="joining_date">Joining date</option>
                               <option value="contract_start">Contract start</option>
@@ -1935,12 +1961,12 @@ export function HireRequisitionsManager() {
                           </label>
                           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                             <FormLabel required>Conversion window days</FormLabel>
-                            <input value={form.conversionWindowDays} onChange={(event) => setForm({ ...form, conversionWindowDays: event.target.value })} className="control-input" type="number" min="0" placeholder="Example: 180" />
+                            <input value={form.conversionWindowDays} onChange={(event) => { setForm({ ...form, conversionWindowDays: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Example: 180" />
                             {requisitionFormErrors.conversionWindowDays ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.conversionWindowDays}</span> : null}
                           </label>
                           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                             <FormLabel required>Conversion fee basis</FormLabel>
-                            <select value={form.conversionFeeBasis} onChange={(event) => setForm({ ...form, conversionFeeBasis: event.target.value })} className="control-input">
+                            <select value={form.conversionFeeBasis} onChange={(event) => { setForm({ ...form, conversionFeeBasis: event.target.value }); }} className="control-input">
                               <option value="">Select basis</option>
                               <option value="percent_annual_ctc">% of annual CTC</option>
                               <option value="flat">Flat fee</option>
@@ -1949,7 +1975,7 @@ export function HireRequisitionsManager() {
                           </label>
                           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                             <FormLabel required>Conversion fee value</FormLabel>
-                            <input value={form.conversionFeeValue} onChange={(event) => setForm({ ...form, conversionFeeValue: event.target.value })} className="control-input" type="number" min="0" placeholder="Fee value" />
+                            <input value={form.conversionFeeValue} onChange={(event) => { setForm({ ...form, conversionFeeValue: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Fee value" />
                             {requisitionFormErrors.conversionFeeValue ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.conversionFeeValue}</span> : null}
                           </label>
                         </div>
@@ -1962,7 +1988,7 @@ export function HireRequisitionsManager() {
                 <>
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Job location / client location
-                    <select value={form.clientLocationId} onChange={(event) => setForm({ ...form, clientLocationId: event.target.value })} className="control-input">
+                    <select value={form.clientLocationId} onChange={(event) => { setForm({ ...form, clientLocationId: event.target.value }); }} className="control-input">
                       <option value="">Select client location</option>
                       {(selectedClient?.locations ?? []).map((location) => (
                         <option key={location.id} value={location.id}>{location.label}</option>
@@ -1976,7 +2002,7 @@ export function HireRequisitionsManager() {
                         <input
                           type="checkbox"
                           checked={spocContactIds.includes(contact.id)}
-                          onChange={(event) => setSpocContactIds((current) => event.target.checked ? [...current, contact.id] : current.filter((id) => id !== contact.id))}
+                          onChange={(event) => { setSpocContactIds((current) => event.target.checked ? [...current, contact.id] : current.filter((id) => id !== contact.id)); }}
                         />
                         {contact.name}{contact.isPrimary ? ' / primary' : ''}
                       </label>
@@ -1992,7 +2018,7 @@ export function HireRequisitionsManager() {
                       <input
                         type="checkbox"
                         checked={skillIds.includes(skill.id)}
-                        onChange={(event) => setSkillIds((current) => event.target.checked ? [...current, skill.id] : current.filter((id) => id !== skill.id))}
+                        onChange={(event) => { setSkillIds((current) => event.target.checked ? [...current, skill.id] : current.filter((id) => id !== skill.id)); }}
                       />
                       {skill.name}
                     </label>
@@ -2004,7 +2030,7 @@ export function HireRequisitionsManager() {
                   <p className="text-sm font-semibold text-slate-700">Round plan</p>
                   <button
                     type="button"
-                    onClick={() => setRoundRows(getClientDefaultRoundRows(form.clientId, form.roleFamilyId))}
+                    onClick={() => { setRoundRows(getClientDefaultRoundRows(form.clientId, form.roleFamilyId)); }}
                     className="btn-secondary !px-3 !py-2"
                   >
                     Use client default
@@ -2035,7 +2061,7 @@ export function HireRequisitionsManager() {
                     }} className="control-input md:col-span-2" placeholder="Optional custom label" />
                   </div>
                 ))}
-                <button type="button" onClick={() => setRoundRows([...roundRows, emptyRound()])} className="btn-secondary">
+                <button type="button" onClick={() => { setRoundRows([...roundRows, emptyRound()]); }} className="btn-secondary">
                   Add round
                 </button>
               </div>

@@ -322,7 +322,7 @@ const parseRoundRows = (value: unknown): RoundConfigRow[] => {
   const rows = value.filter(isRoundConfigRow).map((row) => ({
     roundTypeId: row.roundTypeId,
     conductor: row.conductor,
-    isCustom: Boolean(row.isCustom),
+    isCustom: row.isCustom,
     customLabel: typeof row.customLabel === 'string' ? row.customLabel : ''
   }));
 
@@ -384,7 +384,7 @@ export function HireClientsManager() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingAction, setLoadingAction] = useState<LoadingAction>(null);
-  const [pending, startTransition] = useTransition();
+  const [, startTransition] = useTransition();
 
   const activeCount = clients.filter((client) => client.status === 'active').length;
   const archivedCount = clients.filter((client) => client.status === 'archived').length;
@@ -420,8 +420,18 @@ export function HireClientsManager() {
   };
 
   useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      const query = params.get('search');
+      if (query) {
+        setSearch(query);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
     loadClients(true);
-  }, [includeArchived]);
+  }, [includeArchived, search]);
 
   useEffect(() => {
     startTransition(async () => {
@@ -883,10 +893,9 @@ export function HireClientsManager() {
 
       <SectionCard
         title="Client accounts"
-        description="Client children stay under the client: locations, contacts, billing, and round config."
         actions={
           <div className="flex flex-wrap items-center gap-3">
-            <button type="button" onClick={() => loadClients(true)} disabled={Boolean(loadingAction)} className="btn-secondary inline-flex items-center gap-2">
+            <button type="button" onClick={() => { loadClients(true); }} disabled={Boolean(loadingAction)} className="btn-secondary inline-flex items-center gap-2">
               {loadingAction === 'load' ? <InlineSpinner /> : null}
               Refresh
             </button>
@@ -911,7 +920,7 @@ export function HireClientsManager() {
           />
           <select
             value={clientFilters.clientType}
-            onChange={(event) => setClientFilters({ ...clientFilters, clientType: event.target.value })}
+            onChange={(event) => { setClientFilters({ ...clientFilters, clientType: event.target.value }); }}
             className="control-input min-w-[12rem]"
           >
             <option value="">All client types</option>
@@ -920,7 +929,7 @@ export function HireClientsManager() {
           </select>
           <select
             value={clientFilters.commercialModel}
-            onChange={(event) => setClientFilters({ ...clientFilters, commercialModel: event.target.value })}
+            onChange={(event) => { setClientFilters({ ...clientFilters, commercialModel: event.target.value }); }}
             className="control-input min-w-[13rem]"
           >
             <option value="">All commercial models</option>
@@ -930,7 +939,7 @@ export function HireClientsManager() {
           </select>
           <select
             value={clientFilters.status}
-            onChange={(event) => setClientFilters({ ...clientFilters, status: event.target.value })}
+            onChange={(event) => { setClientFilters({ ...clientFilters, status: event.target.value }); }}
             className="control-input min-w-[10rem]"
           >
             <option value="">All statuses</option>
@@ -955,13 +964,13 @@ export function HireClientsManager() {
               setSearch('');
               setClientFilters(emptyClientFilters);
             }}
-            className="btn-secondary"
+            className="btn-secondary lg:col-start-4"
           >
             Reset
           </button>
         </div>
 
-        <div className="table-shell overflow-x-auto">
+        <div className="table-shell mt-5 overflow-x-auto">
           <div className="table-grid-header lg:grid-cols-[minmax(0,1.2fr)_0.8fr_1fr_0.7fr_7rem]">
             <span>Client</span>
             <span>Type</span>
@@ -998,7 +1007,7 @@ export function HireClientsManager() {
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" onClick={() => openDetail(client)} disabled={Boolean(loadingAction)} className="btn-secondary !px-4 !py-2">
+                  <button type="button" onClick={() => { openDetail(client); }} disabled={Boolean(loadingAction)} className="btn-secondary !px-4 !py-2">
                     View
                   </button>
                 </div>
@@ -1016,13 +1025,13 @@ export function HireClientsManager() {
         confirmButtonClassName="btn-accent"
         pending={loadingAction === 'archive'}
         onConfirm={archiveClient}
-        onCancel={() => setArchiveTarget(null)}
+        onCancel={() => { setArchiveTarget(null); }}
       />
 
       {drawerOpen ? (
         <>
           <button type="button" aria-label="Close client drawer" className="app-drawer-backdrop" onClick={closeDrawer} />
-          <aside className="app-drawer-panel">
+          <aside className="app-drawer-panel max-w-4xl">
             {drawerMode === 'detail' && selectedClient ? (
               <ClientDetailDrawer
                 client={selectedClient}
@@ -1049,8 +1058,8 @@ export function HireClientsManager() {
                 onUpdateContact={updateContact}
                 onSaveBilling={saveBillingConfig}
                 onSaveRoundConfig={saveRoundConfig}
-                onEdit={() => openEdit(selectedClient)}
-                onArchive={() => setArchiveTarget(selectedClient)}
+                onEdit={() => { openEdit(selectedClient); }}
+                onArchive={() => { setArchiveTarget(selectedClient); }}
               />
             ) : (
               <ClientFormDrawer
@@ -1104,21 +1113,21 @@ function ClientFormDrawer({
       <div className="mt-8 space-y-5">
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
           <FormLabel required>Client name</FormLabel>
-          <input value={form.name} onChange={(event) => onFormChange({ ...form, name: event.target.value })} className="control-input" />
+          <input value={form.name} onChange={(event) => { onFormChange({ ...form, name: event.target.value }); }} className="control-input" />
           {nameError ? <span className="text-xs font-semibold text-red-600">{nameError}</span> : null}
         </label>
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
           <FormLabel required>Client code</FormLabel>
-          <input value={form.code} onChange={(event) => onFormChange({ ...form, code: event.target.value })} className="control-input" />
+          <input value={form.code} onChange={(event) => { onFormChange({ ...form, code: event.target.value }); }} className="control-input" />
           {codeError ? <span className="text-xs font-semibold text-red-600">{codeError}</span> : <span className="text-xs text-slate-500">Use a short unique code, for example FLOW-CONV.</span>}
         </label>
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
           GSTIN
-          <input value={form.gstin} onChange={(event) => onFormChange({ ...form, gstin: event.target.value })} className="control-input" />
+          <input value={form.gstin} onChange={(event) => { onFormChange({ ...form, gstin: event.target.value }); }} className="control-input" />
         </label>
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
           Status
-          <select value={form.status} onChange={(event) => onFormChange({ ...form, status: event.target.value as ClientStatus })} className="control-input">
+          <select value={form.status} onChange={(event) => { onFormChange({ ...form, status: event.target.value as ClientStatus }); }} className="control-input">
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
             <option value="archived">Archived</option>
@@ -1195,10 +1204,12 @@ function ClientDetailDrawer({
 }) {
   const [activeTab, setActiveTab] = useState<ClientDetailTab>('overview');
   const [isEditingBilling, setIsEditingBilling] = useState(false);
+  const [prevClientId, setPrevClientId] = useState(client.id);
 
-  useEffect(() => {
+  if (client.id !== prevClientId) {
+    setPrevClientId(client.id);
     setIsEditingBilling(false);
-  }, [client]);
+  }
   const billingRules = getCommercialModelRules(billingForm.defaultCommercialModel);
   const billingRateBasisOptions = getRateBasisOptionsForModel(billingForm.defaultCommercialModel);
   const updateBillingCommercialModel = (defaultCommercialModel: string) => {
@@ -1229,7 +1240,7 @@ function ClientDetailDrawer({
             type="button"
             role="tab"
             aria-selected={activeTab === tab.value}
-            onClick={() => setActiveTab(tab.value)}
+            onClick={() => { setActiveTab(tab.value); }}
             className={`tab-button ${activeTab === tab.value ? 'tab-button-active' : ''}`}
           >
             {tab.label}
@@ -1303,10 +1314,10 @@ function ClientDetailDrawer({
                     <input
                       value={form.label}
                       onChange={(event) =>
-                        setLocationEdits({
+                        { setLocationEdits({
                           ...locationEdits,
                           [location.id]: { ...form, label: event.target.value }
-                        })
+                        }); }
                       }
                       className="control-input"
                       placeholder="Location label"
@@ -1314,19 +1325,19 @@ function ClientDetailDrawer({
                     <input
                       value={form.address}
                       onChange={(event) =>
-                        setLocationEdits({
+                        { setLocationEdits({
                           ...locationEdits,
                           [location.id]: { ...form, address: event.target.value }
-                        })
+                        }); }
                       }
                       className="control-input"
                       placeholder="Address"
                     />
                     <div className="flex gap-2">
-                      <button type="button" onClick={() => onUpdateLocation(location.id)} disabled={loading} className="btn-secondary !px-3 !py-2">
+                      <button type="button" onClick={() => { onUpdateLocation(location.id); }} disabled={loading} className="btn-secondary !px-3 !py-2">
                         Save
                       </button>
-                      <button type="button" onClick={() => onUpdateLocation(location.id, 'inactive')} disabled={loading} className="btn-secondary !px-3 !py-2 text-red-700">
+                      <button type="button" onClick={() => { onUpdateLocation(location.id, 'inactive'); }} disabled={loading} className="btn-secondary !px-3 !py-2 text-red-700">
                         Remove
                       </button>
                     </div>
@@ -1337,12 +1348,12 @@ function ClientDetailDrawer({
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <FormLabel required>Location label</FormLabel>
-              <input value={locationForm.label} onChange={(event) => setLocationForm({ ...locationForm, label: event.target.value })} className="control-input" placeholder="Example: Chennai office" />
+              <input value={locationForm.label} onChange={(event) => { setLocationForm({ ...locationForm, label: event.target.value }); }} className="control-input" placeholder="Example: Chennai office" />
               {!locationForm.label.trim() ? <span className="text-xs font-semibold text-red-600">Location label is required.</span> : null}
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Address
-              <input value={locationForm.address} onChange={(event) => setLocationForm({ ...locationForm, address: event.target.value })} className="control-input" placeholder="Address" />
+              <input value={locationForm.address} onChange={(event) => { setLocationForm({ ...locationForm, address: event.target.value }); }} className="control-input" placeholder="Address" />
             </label>
           </div>
           <button type="button" onClick={onAddLocation} disabled={!canAddLocation} className="btn-secondary inline-flex items-center gap-2">
@@ -1372,10 +1383,10 @@ function ClientDetailDrawer({
                     <input
                       value={form.name}
                       onChange={(event) =>
-                        setContactEdits({
+                        { setContactEdits({
                           ...contactEdits,
                           [contact.id]: { ...form, name: event.target.value }
-                        })
+                        }); }
                       }
                       className="control-input"
                       placeholder="Contact name"
@@ -1383,10 +1394,10 @@ function ClientDetailDrawer({
                     <input
                       value={form.roleTitle}
                       onChange={(event) =>
-                        setContactEdits({
+                        { setContactEdits({
                           ...contactEdits,
                           [contact.id]: { ...form, roleTitle: event.target.value }
-                        })
+                        }); }
                       }
                       className="control-input"
                       placeholder="Role title"
@@ -1394,10 +1405,10 @@ function ClientDetailDrawer({
                     <input
                       value={form.email}
                       onChange={(event) =>
-                        setContactEdits({
+                        { setContactEdits({
                           ...contactEdits,
                           [contact.id]: { ...form, email: event.target.value }
-                        })
+                        }); }
                       }
                       className="control-input"
                       placeholder="Email"
@@ -1405,10 +1416,10 @@ function ClientDetailDrawer({
                     <input
                       value={form.phone}
                       onChange={(event) =>
-                        setContactEdits({
+                        { setContactEdits({
                           ...contactEdits,
                           [contact.id]: { ...form, phone: event.target.value }
-                        })
+                        }); }
                       }
                       className="control-input"
                       placeholder="Phone"
@@ -1420,19 +1431,19 @@ function ClientDetailDrawer({
                         type="checkbox"
                         checked={form.isPrimary}
                         onChange={(event) =>
-                          setContactEdits({
+                          { setContactEdits({
                             ...contactEdits,
                             [contact.id]: { ...form, isPrimary: event.target.checked }
-                          })
+                          }); }
                         }
                         className="h-4 w-4 rounded border-[color:var(--border)]"
                       />
                       Primary SPOC
                     </label>
-                    <button type="button" onClick={() => onUpdateContact(contact.id)} disabled={loading} className="btn-secondary !px-3 !py-2">
+                    <button type="button" onClick={() => { onUpdateContact(contact.id); }} disabled={loading} className="btn-secondary !px-3 !py-2">
                       Save
                     </button>
-                    <button type="button" onClick={() => onUpdateContact(contact.id, 'inactive')} disabled={loading} className="btn-secondary !px-3 !py-2 text-red-700">
+                    <button type="button" onClick={() => { onUpdateContact(contact.id, 'inactive'); }} disabled={loading} className="btn-secondary !px-3 !py-2 text-red-700">
                       Remove
                     </button>
                   </div>
@@ -1442,24 +1453,24 @@ function ClientDetailDrawer({
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <FormLabel required>Contact name</FormLabel>
-              <input value={contactForm.name} onChange={(event) => setContactForm({ ...contactForm, name: event.target.value })} className="control-input" placeholder="Contact name" />
+              <input value={contactForm.name} onChange={(event) => { setContactForm({ ...contactForm, name: event.target.value }); }} className="control-input" placeholder="Contact name" />
               {!contactForm.name.trim() ? <span className="text-xs font-semibold text-red-600">Contact name is required.</span> : null}
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Role title
-              <input value={contactForm.roleTitle} onChange={(event) => setContactForm({ ...contactForm, roleTitle: event.target.value })} className="control-input" placeholder="Role title" />
+              <input value={contactForm.roleTitle} onChange={(event) => { setContactForm({ ...contactForm, roleTitle: event.target.value }); }} className="control-input" placeholder="Role title" />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Email
-              <input value={contactForm.email} onChange={(event) => setContactForm({ ...contactForm, email: event.target.value })} className="control-input" placeholder="Email" />
+              <input value={contactForm.email} onChange={(event) => { setContactForm({ ...contactForm, email: event.target.value }); }} className="control-input" placeholder="Email" />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Phone
-              <input value={contactForm.phone} onChange={(event) => setContactForm({ ...contactForm, phone: event.target.value })} className="control-input" placeholder="Phone" />
+              <input value={contactForm.phone} onChange={(event) => { setContactForm({ ...contactForm, phone: event.target.value }); }} className="control-input" placeholder="Phone" />
             </label>
           </div>
           <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
-            <input type="checkbox" checked={contactForm.isPrimary} onChange={(event) => setContactForm({ ...contactForm, isPrimary: event.target.checked })} className="h-4 w-4 rounded border-[color:var(--border)]" />
+            <input type="checkbox" checked={contactForm.isPrimary} onChange={(event) => { setContactForm({ ...contactForm, isPrimary: event.target.checked }); }} className="h-4 w-4 rounded border-[color:var(--border)]" />
             Primary SPOC
           </label>
           <button type="button" onClick={onAddContact} disabled={!canAddContact} className="btn-secondary inline-flex items-center gap-2">
@@ -1476,7 +1487,7 @@ function ClientDetailDrawer({
               {!isEditingBilling && (
                 <button
                   type="button"
-                  onClick={() => setIsEditingBilling(true)}
+                  onClick={() => { setIsEditingBilling(true); }}
                   className="btn-secondary !px-4 !py-2"
                 >
                   Configure billing
@@ -1597,7 +1608,7 @@ function ClientDetailDrawer({
                 <div className="grid gap-4 md:grid-cols-2">
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Commercial model
-                    <select value={billingForm.defaultCommercialModel} onChange={(event) => updateBillingCommercialModel(event.target.value)} className="control-input">
+                    <select value={billingForm.defaultCommercialModel} onChange={(event) => { updateBillingCommercialModel(event.target.value); }} className="control-input">
                       {commercialModelOptions.map((option) => (
                         <option key={option.value} value={option.value}>{option.label}</option>
                       ))}
@@ -1608,7 +1619,7 @@ function ClientDetailDrawer({
                     <>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Rate basis
-                        <select value={billingForm.defaultRateBasis} onChange={(event) => setBillingForm({ ...billingForm, defaultRateBasis: event.target.value })} className="control-input">
+                        <select value={billingForm.defaultRateBasis} onChange={(event) => { setBillingForm({ ...billingForm, defaultRateBasis: event.target.value }); }} className="control-input">
                           {billingRateBasisOptions.map((option) => (
                             <option key={option.value} value={option.value}>{option.label}</option>
                           ))}
@@ -1616,29 +1627,29 @@ function ClientDetailDrawer({
                       </label>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         {billingRules.rateValueLabel}
-                        <input value={billingForm.defaultRateValue} onChange={(event) => setBillingForm({ ...billingForm, defaultRateValue: event.target.value })} className="control-input" type="number" placeholder={billingRules.rateValuePlaceholder} />
+                        <input value={billingForm.defaultRateValue} onChange={(event) => { setBillingForm({ ...billingForm, defaultRateValue: event.target.value }); }} className="control-input" type="number" placeholder={billingRules.rateValuePlaceholder} />
                       </label>
                     </>
                   ) : null}
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Payment terms days
-                    <input value={billingForm.paymentTermsDays} onChange={(event) => setBillingForm({ ...billingForm, paymentTermsDays: event.target.value })} className="control-input" type="number" placeholder="Payment terms days" />
+                    <input value={billingForm.paymentTermsDays} onChange={(event) => { setBillingForm({ ...billingForm, paymentTermsDays: event.target.value }); }} className="control-input" type="number" placeholder="Payment terms days" />
                   </label>
                   {billingRules.showReplacement ? (
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Replacement guarantee days
-                      <input value={billingForm.replacementGuaranteeDays} onChange={(event) => setBillingForm({ ...billingForm, replacementGuaranteeDays: event.target.value })} className="control-input" type="number" placeholder="Replacement guarantee days" />
+                      <input value={billingForm.replacementGuaranteeDays} onChange={(event) => { setBillingForm({ ...billingForm, replacementGuaranteeDays: event.target.value }); }} className="control-input" type="number" placeholder="Replacement guarantee days" />
                     </label>
                   ) : null}
                   {billingRules.showOverhead ? (
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Overhead percent
-                      <input value={billingForm.overheadPercent} onChange={(event) => setBillingForm({ ...billingForm, overheadPercent: event.target.value })} className="control-input" type="number" placeholder="Overhead %" />
+                      <input value={billingForm.overheadPercent} onChange={(event) => { setBillingForm({ ...billingForm, overheadPercent: event.target.value }); }} className="control-input" type="number" placeholder="Overhead %" />
                     </label>
                   ) : null}
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                     Billing GSTIN
-                    <input value={billingForm.gstin} onChange={(event) => setBillingForm({ ...billingForm, gstin: event.target.value })} className="control-input" placeholder="GSTIN used for hire billing" />
+                    <input value={billingForm.gstin} onChange={(event) => { setBillingForm({ ...billingForm, gstin: event.target.value }); }} className="control-input" placeholder="GSTIN used for hire billing" />
                   </label>
                 </div>
                 {billingRules.showConversion ? (
@@ -1647,7 +1658,7 @@ function ClientDetailDrawer({
                       <input
                         type="checkbox"
                         checked={billingForm.conversionDefaultEligible}
-                        onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultEligible: event.target.checked })}
+                        onChange={(event) => { setBillingForm({ ...billingForm, conversionDefaultEligible: event.target.checked }); }}
                         className="h-4 w-4 rounded border-[color:var(--border)]"
                       />
                       Conversion fee eligible
@@ -1656,7 +1667,7 @@ function ClientDetailDrawer({
                       <div className="mt-4 grid gap-4 md:grid-cols-2">
                         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                           Conversion window basis
-                          <select value={billingForm.conversionDefaultWindowBasis} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultWindowBasis: event.target.value })} className="control-input">
+                          <select value={billingForm.conversionDefaultWindowBasis} onChange={(event) => { setBillingForm({ ...billingForm, conversionDefaultWindowBasis: event.target.value }); }} className="control-input">
                             {conversionWindowOptions.map((option) => (
                               <option key={option.value} value={option.value}>{option.label}</option>
                             ))}
@@ -1664,11 +1675,11 @@ function ClientDetailDrawer({
                         </label>
                         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                           Conversion window days
-                          <input value={billingForm.conversionDefaultWindowDays} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultWindowDays: event.target.value })} className="control-input" type="number" placeholder="Window days" />
+                          <input value={billingForm.conversionDefaultWindowDays} onChange={(event) => { setBillingForm({ ...billingForm, conversionDefaultWindowDays: event.target.value }); }} className="control-input" type="number" placeholder="Window days" />
                         </label>
                         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                           Conversion fee basis
-                          <select value={billingForm.conversionDefaultFeeBasis} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultFeeBasis: event.target.value })} className="control-input">
+                          <select value={billingForm.conversionDefaultFeeBasis} onChange={(event) => { setBillingForm({ ...billingForm, conversionDefaultFeeBasis: event.target.value }); }} className="control-input">
                             {conversionFeeBasisOptions.map((option) => (
                               <option key={option.value} value={option.value}>{option.label}</option>
                             ))}
@@ -1676,7 +1687,7 @@ function ClientDetailDrawer({
                         </label>
                         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                           Conversion fee value
-                          <input value={billingForm.conversionDefaultFeeValue} onChange={(event) => setBillingForm({ ...billingForm, conversionDefaultFeeValue: event.target.value })} className="control-input" type="number" placeholder="Fee value" />
+                          <input value={billingForm.conversionDefaultFeeValue} onChange={(event) => { setBillingForm({ ...billingForm, conversionDefaultFeeValue: event.target.value }); }} className="control-input" type="number" placeholder="Fee value" />
                         </label>
                       </div>
                     ) : null}
@@ -1685,8 +1696,8 @@ function ClientDetailDrawer({
                 <div className="flex gap-3">
                   <button
                     type="button"
-                    onClick={async () => {
-                      await onSaveBilling();
+                    onClick={() => {
+                      onSaveBilling();
                       setIsEditingBilling(false);
                     }}
                     disabled={loading}
@@ -1697,7 +1708,7 @@ function ClientDetailDrawer({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIsEditingBilling(false)}
+                    onClick={() => { setIsEditingBilling(false); }}
                     disabled={loading}
                     className="btn-secondary"
                   >
@@ -1717,7 +1728,7 @@ function ClientDetailDrawer({
             <select
               value={roundConfigForm.roleFamilyId}
               onChange={(event) =>
-                setRoundConfigForm({ ...roundConfigForm, roleFamilyId: event.target.value })
+                { setRoundConfigForm({ ...roundConfigForm, roleFamilyId: event.target.value }); }
               }
               className="control-input"
             >
@@ -1835,7 +1846,7 @@ function ClientDetailDrawer({
           </div>
           <button
             type="button"
-            onClick={() => setRoundRows([...roundRows, emptyRoundRow()])}
+            onClick={() => { setRoundRows([...roundRows, emptyRoundRow()]); }}
             disabled={loading}
             className="btn-secondary"
           >

@@ -314,14 +314,14 @@ export function NotificationPreferencesManager({
                     max={60}
                     value={hireSettings.firstSubmissionSlaDays}
                     onChange={(event) =>
-                      setHireSettings((current) =>
+                      { setHireSettings((current) =>
                         current
                           ? {
                               ...current,
                               firstSubmissionSlaDays: Number(event.target.value || 0)
                             }
                           : current
-                      )
+                      ); }
                     }
                     className="control-input"
                   />
@@ -334,14 +334,14 @@ export function NotificationPreferencesManager({
                     max={90}
                     value={hireSettings.firstSubmissionEscalationDays}
                     onChange={(event) =>
-                      setHireSettings((current) =>
+                      { setHireSettings((current) =>
                         current
                           ? {
                               ...current,
                               firstSubmissionEscalationDays: Number(event.target.value || 0)
                             }
                           : current
-                      )
+                      ); }
                     }
                     className="control-input"
                   />
@@ -351,7 +351,7 @@ export function NotificationPreferencesManager({
                   <input
                     type="text"
                     value={formatDays(hireSettings.offerExpiryReminderDays)}
-                    onChange={(event) => updateReminderDays('offerExpiryReminderDays', event.target.value)}
+                    onChange={(event) => { updateReminderDays('offerExpiryReminderDays', event.target.value); }}
                     className="control-input"
                     placeholder="7, 3, 1"
                   />
@@ -361,7 +361,7 @@ export function NotificationPreferencesManager({
                   <input
                     type="text"
                     value={formatDays(hireSettings.joiningReminderDays)}
-                    onChange={(event) => updateReminderDays('joiningReminderDays', event.target.value)}
+                    onChange={(event) => { updateReminderDays('joiningReminderDays', event.target.value); }}
                     className="control-input"
                     placeholder="7, 3, 1"
                   />
@@ -371,7 +371,7 @@ export function NotificationPreferencesManager({
                   <input
                     type="text"
                     value={formatDays(hireSettings.contractEndReminderDays)}
-                    onChange={(event) => updateReminderDays('contractEndReminderDays', event.target.value)}
+                    onChange={(event) => { updateReminderDays('contractEndReminderDays', event.target.value); }}
                     className="control-input"
                     placeholder="45, 15"
                   />
@@ -382,7 +382,7 @@ export function NotificationPreferencesManager({
                     type="text"
                     value={formatDays(hireSettings.conversionWindowReminderDays)}
                     onChange={(event) =>
-                      updateReminderDays('conversionWindowReminderDays', event.target.value)
+                      { updateReminderDays('conversionWindowReminderDays', event.target.value); }
                     }
                     className="control-input"
                     placeholder="30"
@@ -396,14 +396,14 @@ export function NotificationPreferencesManager({
                     max={120}
                     value={hireSettings.invoiceOverdueEscalationDays}
                     onChange={(event) =>
-                      setHireSettings((current) =>
+                      { setHireSettings((current) =>
                         current
                           ? {
                               ...current,
                               invoiceOverdueEscalationDays: Number(event.target.value || 0)
                             }
                           : current
-                      )
+                      ); }
                     }
                     className="control-input md:max-w-sm"
                   />

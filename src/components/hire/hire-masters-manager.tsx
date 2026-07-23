@@ -117,7 +117,7 @@ const formatValue = (value: unknown): string => {
     return JSON.stringify(value);
   }
 
-  return String(value);
+  return String(value as string | number | boolean);
 };
 
 const visibleValueEntries = (value: HireMasterValue) =>

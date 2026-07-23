@@ -40,6 +40,7 @@ const nullableString = (max = 240) =>
     .nullable()
     .transform((value) => (value?.trim() ? value.trim() : null));
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const onboardingCaseStatusSchema = z.enum([
   'initiated',
   'pre_joining',
@@ -50,6 +51,7 @@ const onboardingCaseStatusSchema = z.enum([
   'withdrawn'
 ]);
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const prejoiningStatusSchema = z.enum([
   'initiated',
   'bgv_in_progress',
@@ -183,50 +185,50 @@ type RequirementLevel = 'mandatory' | 'optional' | 'per_client' | 'n_a';
 const employeeCategoryDocumentMatrix: Record<string, Record<string, RequirementLevel>> = {
   internal_on_roll: {
     Resume: 'optional',
-    Photo: 'mandatory',
+    Photo: 'optional',
     PAN: 'mandatory',
     Aadhaar: 'mandatory',
     Bank: 'mandatory',
-    'Address Proof': 'mandatory',
-    'Education Certificates': 'mandatory',
+    'Address Proof': 'optional',
+    'Education Certificates': 'optional',
     'Experience Certificate': 'optional',
     'Relieving Letter': 'optional',
     Payslips: 'optional',
     'Contract Agreement': 'n_a',
     'Client NDA': 'per_client',
-    'BGV Consent': 'mandatory',
+    'BGV Consent': 'optional',
     Passport: 'optional'
   },
   managed_on_roll: {
     Resume: 'optional',
-    Photo: 'mandatory',
+    Photo: 'optional',
     PAN: 'mandatory',
     Aadhaar: 'mandatory',
     Bank: 'mandatory',
-    'Address Proof': 'mandatory',
-    'Education Certificates': 'mandatory',
+    'Address Proof': 'optional',
+    'Education Certificates': 'optional',
     'Experience Certificate': 'optional',
     'Relieving Letter': 'optional',
     Payslips: 'optional',
     'Contract Agreement': 'optional',
     'Client NDA': 'per_client',
-    'BGV Consent': 'mandatory',
+    'BGV Consent': 'optional',
     Passport: 'optional'
   },
   contractor: {
     Resume: 'optional',
-    Photo: 'mandatory',
+    Photo: 'optional',
     PAN: 'mandatory',
     Aadhaar: 'mandatory',
     Bank: 'mandatory',
-    'Address Proof': 'mandatory',
-    'Education Certificates': 'mandatory',
-    'Experience Certificate': 'mandatory',
-    'Relieving Letter': 'mandatory',
-    Payslips: 'mandatory',
-    'Contract Agreement': 'mandatory',
+    'Address Proof': 'optional',
+    'Education Certificates': 'optional',
+    'Experience Certificate': 'optional',
+    'Relieving Letter': 'optional',
+    Payslips: 'optional',
+    'Contract Agreement': 'optional',
     'Client NDA': 'per_client',
-    'BGV Consent': 'mandatory',
+    'BGV Consent': 'optional',
     Passport: 'optional'
   },
   commission_placement: {
@@ -1829,26 +1831,49 @@ export const recordHireJoining = async (
     let employeeId = onboardingCase.employeeId;
 
     if (!employeeId) {
-      const createdEmployee = await tx.employee.create({
-        data: {
+      const email =
+        payload.clientIssuedEmail ??
+        onboardingCase.candidateRequisition.candidate.email ??
+        `hire.${onboardingCase.candidateRequisition.candidate.id}@placeholder.local`;
+
+      const existingEmployee = await tx.employee.findFirst({
+        where: {
           tenantId,
-          displayName: onboardingCase.candidateRequisition.candidate.fullName,
-          email:
-            payload.clientIssuedEmail ??
-            onboardingCase.candidateRequisition.candidate.email ??
-            `hire.${onboardingCase.candidateRequisition.candidate.id}@placeholder.local`,
-          phone: onboardingCase.candidateRequisition.candidate.phone ?? null,
-          designation: onboardingCase.candidateRequisition.requisition.positionTitle,
-          joiningCompanyName: onboardingCase.candidateRequisition.requisition.client.name,
-          joinDate: joiningDate,
-          employeeStatus: 'onboarding',
-          employmentStatus: 'active',
-          employmentType: resolveEmployeeEmploymentType(onboardingCase.employeeCategory),
-          workMode: resolveEmployeeWorkMode(onboardingCase.candidateRequisition.requisition.workModel)
+          email: {
+            equals: email.trim().toLowerCase(),
+            mode: 'insensitive'
+          }
         }
       });
 
-      employeeId = createdEmployee.id;
+      if (existingEmployee) {
+        employeeId = existingEmployee.id;
+        await tx.employee.update({
+          where: { id: employeeId },
+          data: {
+            employeeStatus: 'onboarding',
+            employmentStatus: 'active'
+          }
+        });
+      } else {
+        const createdEmployee = await tx.employee.create({
+          data: {
+            tenantId,
+            displayName: onboardingCase.candidateRequisition.candidate.fullName,
+            email: email.trim().toLowerCase(),
+            phone: onboardingCase.candidateRequisition.candidate.phone ?? null,
+            designation: onboardingCase.candidateRequisition.requisition.positionTitle,
+            joiningCompanyName: onboardingCase.candidateRequisition.requisition.client.name,
+            joinDate: joiningDate,
+            employeeStatus: 'onboarding',
+            employmentStatus: 'active',
+            employmentType: resolveEmployeeEmploymentType(onboardingCase.employeeCategory),
+            workMode: resolveEmployeeWorkMode(onboardingCase.candidateRequisition.requisition.workModel)
+          }
+        });
+
+        employeeId = createdEmployee.id;
+      }
     }
 
     const joining =

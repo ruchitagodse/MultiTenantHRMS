@@ -14,8 +14,10 @@ import {
   writeHireAudit
 } from '@/modules/hire/hire-foundation.service';
 import { notifyEvent } from '@/modules/notifications';
+import { sendEmailJsTemplate } from '@/modules/email/emailjs-runtime';
 import { resolveHireNotificationSettingsForTenant } from '@/modules/tenant-settings';
 import { prisma } from '@/shared/db/prisma';
+import { getEnv } from '@/shared/config/env';
 import { ConflictError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
 
@@ -337,7 +339,10 @@ const computeMonthlyMarginAmount = ({
     throw new ValidationError('Client billing rate and candidate cost are required for margin billing');
   }
 
-  let monthlyAmount = clientBillingRateMonthlyInr.minus(candidateCostMonthlyInr);
+  let monthlyAmount = clientBillingRateMonthlyInr.lte(candidateCostMonthlyInr)
+    ? clientBillingRateMonthlyInr
+    : clientBillingRateMonthlyInr.minus(candidateCostMonthlyInr);
+
   if (overheadPercent && !overheadPercent.equals(decimalZero)) {
     monthlyAmount = monthlyAmount.minus(clientBillingRateMonthlyInr.mul(overheadPercent).div(100));
   }
@@ -377,7 +382,17 @@ const hireInvoiceInclude = Prisma.validator<Prisma.HireInvoiceInclude>()({
     select: {
       id: true,
       name: true,
-      code: true
+      code: true,
+      contacts: {
+        where: {
+          isPrimary: true,
+          status: 'active'
+        },
+        select: {
+          email: true,
+          name: true
+        }
+      }
     }
   },
   createdBy: {
@@ -2217,7 +2232,13 @@ export const approveHireInvoice = async (
     throw new ConflictError('Only draft invoices can be approved');
   }
 
-  if (ctx.scope === 'tenant' && invoice.createdByMembershipId === ctx.membershipId) {
+  const capabilities = await resolveHireCapabilities(ctx);
+  const bypassSameActorRestriction =
+    capabilities.isTenantAdmin ||
+    capabilities.roles.includes('hr_manager') ||
+    capabilities.roles.includes('finance');
+
+  if (!bypassSameActorRestriction && ctx.scope === 'tenant' && invoice.createdByMembershipId === ctx.membershipId) {
     throw new ConflictError('Invoice creator cannot approve the same invoice');
   }
 
@@ -2284,7 +2305,13 @@ export const dispatchHireInvoice = async (
     throw new ConflictError('Only approved invoices can be dispatched');
   }
 
-  if (ctx.scope === 'tenant' && invoice.createdByMembershipId === ctx.membershipId) {
+  const capabilities = await resolveHireCapabilities(ctx);
+  const bypassSameActorRestriction =
+    capabilities.isTenantAdmin ||
+    capabilities.roles.includes('hr_manager') ||
+    capabilities.roles.includes('finance');
+
+  if (!bypassSameActorRestriction && ctx.scope === 'tenant' && invoice.createdByMembershipId === ctx.membershipId) {
     throw new ConflictError('Invoice creator cannot dispatch the same invoice');
   }
 
@@ -2296,6 +2323,49 @@ export const dispatchHireInvoice = async (
     },
     include: hireInvoiceInclude
   });
+
+  const primaryContact = (updated.client as { contacts?: Array<{ email: string; name?: string }> }).contacts?.[0] ?? null;
+  const recipientEmail = primaryContact?.email;
+
+  if (recipientEmail) {
+    try {
+      const subject = `Invoice ${updated.invoiceNumber} from SaasHRMS`;
+      const appUrl = getEnv().APP_URL || 'http://localhost:3000';
+      const bodyHtml = `
+        <p>Dear ${primaryContact.name || 'Client'},</p>
+        <p>We are pleased to share invoice <strong>${updated.invoiceNumber}</strong> for your review.</p>
+        <p><strong>Invoice Details:</strong></p>
+        <ul>
+          <li>Invoice Date: ${updated.invoiceDate.toLocaleDateString('en-IN')}</li>
+          <li>Due Date: ${updated.dueDate.toLocaleDateString('en-IN')}</li>
+          <li>Amount Due: INR ${updated.totalInr.toString()}</li>
+        </ul>
+        <p>You can view and download your full PDF invoice directly using the following link:</p>
+        <p><a href="${appUrl}/public/invoices/${updated.id}" style="display: inline-block; padding: 10px 18px; font-size: 14px; font-weight: bold; color: #ffffff; background-color: #4f46e5; border-radius: 6px; text-decoration: none;">View & Download Invoice</a></p>
+        <p>Best regards,<br/>Finance Team</p>
+      `;
+
+      await sendEmailJsTemplate({
+        toEmail: recipientEmail,
+        subject,
+        bodyHtml
+      });
+
+      logger.info({
+        service: 'hire-finance',
+        message: `EmailJS invoice dispatch sent to primary contact ${recipientEmail}`,
+        invoiceId,
+        invoiceNumber: updated.invoiceNumber
+      });
+    } catch (emailError) {
+      logger.warn({
+        service: 'hire-finance',
+        message: 'Failed to send dispatch email through EmailJS',
+        error: emailError instanceof Error ? emailError.message : String(emailError),
+        invoiceId
+      });
+    }
+  }
 
   await recordHireActivity(
     {
@@ -2355,7 +2425,13 @@ export const listHireFinanceReferenceData = async (tenantId: string, ctx: HireCo
     }
   });
 
-  return { paymentModes };
+  const capabilities = await resolveHireCapabilities(ctx);
+  const bypassSameActorRestriction =
+    capabilities.isTenantAdmin ||
+    capabilities.roles.includes('hr_manager') ||
+    capabilities.roles.includes('finance');
+
+  return { paymentModes, bypassSameActorRestriction };
 };
 
 export const recordHirePayment = async (
@@ -2376,7 +2452,13 @@ export const recordHirePayment = async (
     throw new ConflictError('This invoice is already fully paid');
   }
 
-  if (ctx.scope === 'tenant') {
+  const capabilities = await resolveHireCapabilities(ctx);
+  const bypassSameActorRestriction =
+    capabilities.isTenantAdmin ||
+    capabilities.roles.includes('hr_manager') ||
+    capabilities.roles.includes('finance');
+
+  if (!bypassSameActorRestriction && ctx.scope === 'tenant') {
     const lifecycleActorMembershipIds = await findActorMembershipIdsForInvoice(tenantId, invoiceId);
     if (lifecycleActorMembershipIds.has(ctx.membershipId)) {
       throw new ConflictError(
@@ -2500,15 +2582,33 @@ export const issueHireCreditNote = async (
     throw new ConflictError('Draft invoices cannot receive a credit note');
   }
 
-  if (invoice.status === 'paid') {
-    throw new ConflictError('Paid invoices cannot receive a credit note in this flow');
-  }
-
   const amountInr = toDecimal(payload.amountInr);
   const currentBalance = toDecimal(invoice.balanceInr);
+  const totalInr = toDecimal(invoice.totalInr);
 
-  if (amountInr.gt(currentBalance)) {
-    throw new ValidationError('Credit note amount cannot exceed the invoice balance');
+  let settlementType = 'store_credit';
+  try {
+    const parsedReason = JSON.parse(payload.reason);
+    if (parsedReason && typeof parsedReason === 'object' && 'settlementType' in parsedReason) {
+      settlementType = String(parsedReason.settlementType);
+    }
+  } catch {
+    // Fallback if not JSON
+  }
+
+  if (settlementType === 'store_credit') {
+    if (amountInr.gt(currentBalance)) {
+      throw new ValidationError(`Store credit amount cannot exceed the pending invoice balance of INR ${currentBalance.toString()}`);
+    }
+  } else {
+    const existingCreditsSum = invoice.creditNotes.reduce(
+      (sum, note) => sum.plus(toDecimal(note.amountInr)),
+      toDecimal(0)
+    );
+    const maxAllowedCredit = totalInr.minus(existingCreditsSum);
+    if (amountInr.gt(maxAllowedCredit)) {
+      throw new ValidationError(`Direct refund amount cannot exceed the remaining invoice limit of INR ${maxAllowedCredit.toString()}`);
+    }
   }
 
   const updated = await prisma.$transaction(async (tx) => {
@@ -2525,13 +2625,19 @@ export const issueHireCreditNote = async (
 
     const newBalance = currentBalance.minus(amountInr);
 
+    const totalCreditsSum = invoice.creditNotes
+      .reduce((sum, note) => sum.plus(toDecimal(note.amountInr)), toDecimal(0))
+      .plus(amountInr);
+    const isFullyCredited = totalCreditsSum.gte(totalInr);
+    const finalStatus = isFullyCredited ? 'credit_note_issued' : resolveCreditNoteDrivenStatus(newBalance, invoice.dueDate);
+
     return tx.hireInvoice.update({
       where: {
         id: invoiceId
       },
       data: {
         balanceInr: newBalance,
-        status: resolveCreditNoteDrivenStatus(newBalance, invoice.dueDate)
+        status: finalStatus
       },
       include: hireInvoiceInclude
     });

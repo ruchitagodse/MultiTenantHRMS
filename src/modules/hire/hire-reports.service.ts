@@ -613,7 +613,11 @@ export const listHirePipelineReports = async (
   const isEss = parsedFilters.scope === 'ess';
 
   let isManager = false;
-  let employee: any = null;
+  let employee: {
+    id: string;
+    departmentId: string | null;
+    directReports: Array<{ id: string; membershipId: string | null }>;
+  } | null = null;
 
   if (ctx.scope === 'tenant') {
     if (isEss) {
@@ -653,7 +657,7 @@ export const listHirePipelineReports = async (
             OR: [
               { createdByMembershipId: ctx.membershipId },
               { accountOwnerMembershipId: ctx.membershipId },
-              { reportingManagerEmployeeId: employee.id },
+              { reportingManagerEmployeeId: employee!.id },
               {
                 candidateLinks: {
                   some: {
@@ -669,10 +673,10 @@ export const listHirePipelineReports = async (
         });
         scopedRequisitionIds = ownedRequisitions.map((requisition) => requisition.id);
       } else if (accessProfile.scopeMode === 'ess_team') {
-        const teamEmployeeIds = [employee.id, ...employee.directReports.map((dr: any) => dr.id)];
+        const teamEmployeeIds = [employee!.id, ...employee!.directReports.map((dr: { id: string }) => dr.id)];
         const teamMembershipIds = [
           ctx.membershipId,
-          ...employee.directReports.filter((dr: any) => dr.membershipId).map((dr: any) => dr.membershipId as string)
+          ...employee!.directReports.filter((dr: { membershipId: string | null }) => dr.membershipId).map((dr: { membershipId: string | null }) => dr.membershipId as string)
         ];
         const ownedRequisitions = await prisma.hireRequisition.findMany({
           where: {
@@ -681,7 +685,7 @@ export const listHirePipelineReports = async (
               { createdByMembershipId: { in: teamMembershipIds } },
               { accountOwnerMembershipId: { in: teamMembershipIds } },
               { reportingManagerEmployeeId: { in: teamEmployeeIds } },
-              ...(employee.departmentId ? [{ departmentId: employee.departmentId }] : []),
+              ...(employee!.departmentId ? [{ departmentId: employee!.departmentId }] : []),
               {
                 candidateLinks: {
                   some: {
@@ -971,7 +975,6 @@ export const listHirePipelineReports = async (
 
   const allScreenings = allLinks.flatMap((link) => link.screenings);
   const allInterviewRounds = allLinks.flatMap((link) => link.interviewRounds);
-  const allOffers = allLinks.flatMap((link) => link.offers);
 
   const rejectionReasonMap = new Map<string, { label: string; category: string | null; count: number }>();
   const addReason = (reason: { value?: string | null; category?: string | null } | null | undefined) => {

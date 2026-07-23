@@ -90,7 +90,7 @@ const formatValue = (value: unknown): string => {
     return JSON.stringify(value);
   }
 
-  return String(value);
+  return String(value as string | number | boolean);
 };
 
 const valueToKeyValueLines = (value: unknown) => {
@@ -184,7 +184,7 @@ const buildInitialFormValues = (
         return [field.key, valueToCsvLines(rawValue)];
       }
 
-      return [field.key, String(rawValue)];
+      return [field.key, String(rawValue as string | number | boolean)];
     })
   );
 

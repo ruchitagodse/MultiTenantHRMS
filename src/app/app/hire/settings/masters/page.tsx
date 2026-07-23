@@ -1,5 +1,4 @@
 import { HireMastersManagerV2 } from '@/components/hire/hire-masters-manager-v2';
-import { PageHeader } from '@/components/ui/workspace-primitives';
 import { listHireMasterRegistry } from '@/modules/hire';
 
 export default function HireMastersPage() {
@@ -7,11 +6,6 @@ export default function HireMastersPage() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        label="Hire settings"
-        title="Hire masters"
-        subtitle="Manage Hire-specific configuration lists independently from core HR setup."
-      />
       <HireMastersManagerV2 registry={registry} />
     </div>
   );

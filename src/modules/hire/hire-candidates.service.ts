@@ -481,7 +481,17 @@ const findCandidateOrThrow = async (tenantId: string, candidateId: string) => {
               conversionClause: true,
               contractTerm: true,
               skills: { include: { skill: true } },
-              client: { select: { id: true, name: true, code: true } }
+              rounds: { orderBy: { sequence: 'asc' }, include: { roundType: true } },
+              client: {
+                select: {
+                  id: true,
+                  name: true,
+                  code: true,
+                  roundConfigs: {
+                    where: { status: 'active' }
+                  }
+                }
+              }
             }
           },
           sourceChannel: true,
@@ -906,7 +916,17 @@ export const listHireCandidates = async (
               conversionClause: true,
               contractTerm: true,
               skills: { include: { skill: true } },
-                  client: { select: { id: true, name: true, code: true } }
+              rounds: { orderBy: { sequence: 'asc' }, include: { roundType: true } },
+              client: {
+                select: {
+                  id: true,
+                  name: true,
+                  code: true,
+                  roundConfigs: {
+                    where: { status: 'active' }
+                  }
+                }
+              }
                 }
               },
               sourceChannel: true,

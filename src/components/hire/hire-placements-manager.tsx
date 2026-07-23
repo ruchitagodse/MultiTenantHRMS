@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
-import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
+import { formatDisplayDate } from '@/shared/config/date-display';
+import Link from 'next/link';
 
 type Placement = {
   id: string;
@@ -87,20 +88,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 
 const statusLabel = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ') : '-');
 
-const formatShortDate = (value: string | null | undefined) => {
-  if (!value) {
-    return '-';
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '-';
-  }
-  return new Intl.DateTimeFormat('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  }).format(date);
-};
+
 
 export function HirePlacementsManager() {
   const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
@@ -142,6 +130,15 @@ export function HirePlacementsManager() {
 
   useEffect(() => {
     void loadData();
+
+    const handlePopState = () => {
+      void loadData();
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
   }, []);
 
   const activeCount = useMemo(
@@ -162,12 +159,6 @@ export function HirePlacementsManager() {
 
   return (
     <div className="space-y-6">
-      <PageHeader
-        label="Hire"
-        title="Placements"
-        subtitle="See everyone who has joined through Hire, including placement model, payroll relationship, contract coverage, and offboarding state."
-      />
-
       <div className="grid gap-4 md:grid-cols-3">
         <StatCard label="Active placements" value={activeCount} hint="Joined and still active in the Hire placement lifecycle." tone="success" />
         <StatCard label="Contract-backed" value={contractorCount} hint="Placements that should flow through contract, conversion, and offboarding operations." />
@@ -175,16 +166,14 @@ export function HirePlacementsManager() {
       </div>
 
       <SectionCard
-        label="Hire"
         title="Placement book"
-        description="A joined-offer view across commission, internal managed, and contractor placements."
       >
         <div className="grid gap-3 border-b border-slate-200 px-5 py-4 md:grid-cols-[minmax(0,1.2fr)_0.8fr_0.8fr_0.8fr_auto]">
           <label className="space-y-2">
             <span className="text-sm font-semibold text-slate-700">Search</span>
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { setSearch(event.target.value); }}
               placeholder="Candidate, requisition, client"
               className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
             />
@@ -193,7 +182,7 @@ export function HirePlacementsManager() {
             <span className="text-sm font-semibold text-slate-700">Status</span>
             <select
               value={status}
-              onChange={(event) => setStatus(event.target.value)}
+              onChange={(event) => { setStatus(event.target.value); }}
               className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
             >
               <option value="">All statuses</option>
@@ -233,13 +222,23 @@ export function HirePlacementsManager() {
               >
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-900">
-                    {placement.candidateRequisition.candidate.fullName}
+                    <Link href={`/app/hire/candidates?search=${encodeURIComponent(placement.candidateRequisition.candidate.fullName)}`} className="hover:underline">
+                      {placement.candidateRequisition.candidate.fullName}
+                    </Link>
                   </p>
                   <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                    {placement.candidateRequisition.requisition.requisitionCode} / {placement.candidateRequisition.requisition.positionTitle}
+                    <Link href={`/app/hire/requisitions?search=${encodeURIComponent(placement.candidateRequisition.requisition.requisitionCode)}`} className="hover:underline">
+                      {placement.candidateRequisition.requisition.requisitionCode} / {placement.candidateRequisition.requisition.positionTitle}
+                    </Link>
                   </p>
                   <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                    {placement.client.name} ({placement.client.code}) / employee {placement.employee.employeeCode ?? placement.employee.displayName}
+                    <Link href={`/app/hire/clients?search=${encodeURIComponent(placement.client.name)}`} className="hover:underline">
+                      {placement.client.name}
+                    </Link>{' '}
+                    ({placement.client.code}) / employee{' '}
+                    <Link href={`/app/employees/${placement.employee.id}`} className="hover:underline font-semibold text-slate-700">
+                      {placement.employee.employeeCode ?? placement.employee.displayName}
+                    </Link>
                   </p>
                   {placement.candidateRequisition.candidate.isFlagged ? (
                     <div className="mt-2">
@@ -286,9 +285,17 @@ export function HirePlacementsManager() {
                         <p className="mt-2 text-xs font-semibold text-rose-700">Absconding flagged</p>
                       ) : null}
                       {placement.offboarding.replacementGuaranteeOutcome ? (
-                        <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                          {statusLabel(placement.offboarding.replacementGuaranteeOutcome)}
-                        </p>
+                        <div className="mt-2">
+                          {placement.offboarding.replacementGuaranteeOutcome === 'replacement_due' ? (
+                            <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                              ⚠️ Replacement Due
+                            </span>
+                          ) : (
+                            <span className="inline-block px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              ✓ {statusLabel(placement.offboarding.replacementGuaranteeOutcome)}
+                            </span>
+                          )}
+                        </div>
                       ) : null}
                     </>
                   ) : (

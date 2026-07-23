@@ -86,11 +86,11 @@ describe('hireAuthorizationUtils', () => {
   it('asserts missing capabilities', () => {
     const capabilities = buildHireCapabilitySnapshot(employeeSession, ['recruiter']);
 
-    expect(() => assertHireCapability(capabilities, 'canManageHireClients')).toThrow(
+    expect(() => { assertHireCapability(capabilities, 'canManageHireClients'); }).toThrow(
       ForbiddenError
     );
     expect(() =>
-      assertHireCapability(capabilities, 'canManageHireRecruitment')
+      { assertHireCapability(capabilities, 'canManageHireRecruitment'); }
     ).not.toThrow();
   });
 

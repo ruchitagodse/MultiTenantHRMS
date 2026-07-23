@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/require-await */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   sendConfiguredEmail,

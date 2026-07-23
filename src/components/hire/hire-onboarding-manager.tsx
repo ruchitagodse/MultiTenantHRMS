@@ -41,9 +41,9 @@ type JoiningRecord = {
   id: string;
   employeeId: string | null;
   joiningDate: string;
-  generatedLetterRefs: Array<{ type: string; generatedAt: string; reference: string }> | unknown;
+  generatedLetterRefs: unknown;
   ndaAcknowledgedAt: string | null;
-  policyAcknowledgements: string[] | unknown;
+  policyAcknowledgements: unknown;
   payrollEnrollmentTriggered: boolean;
   clientIssuedEmployeeId: string | null;
   clientIssuedEmail: string | null;
@@ -129,8 +129,8 @@ type OnboardingCase = {
     bgvStatus: string;
     bgvTatDays: number | null;
     status: string;
-    reminderSchedule: ReminderItem[] | unknown;
-    deferralHistory: DeferralItem[] | unknown;
+    reminderSchedule: unknown;
+    deferralHistory: unknown;
     withdrawnReason: { id: string; value: string; reasonKind: string } | null;
   } | null;
   documents: OnboardingDocument[];
@@ -341,7 +341,15 @@ const documentStatusSummary = (status: string) => {
 };
 
 const fieldClass =
-  'mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-100';
+  'mt-2 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm outline-none transition focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100';
+
+const fieldErrorClass =
+  'mt-2 min-h-11 w-full rounded-lg border border-red-300 bg-red-50/40 px-3 py-2 text-sm text-slate-900 shadow-sm outline-none transition focus:border-red-500 focus:ring-2 focus:ring-red-100';
+
+const getControlClass = (hasError: boolean) => (hasError ? fieldErrorClass : fieldClass);
+
+const FieldError = ({ message }: { message?: string }) =>
+  message ? <p className="mt-2 text-xs font-medium text-red-600">{message}</p> : null;
 
 const panelClass = 'rounded-2xl border border-slate-200 bg-white p-5';
 
@@ -493,7 +501,7 @@ const toDateInputValue = (value: string | null | undefined) => {
   return `${year}-${month}-${day}`;
 };
 
-const reminderItems = (value: ReminderItem[] | unknown) =>
+const reminderItems = (value: unknown) =>
   Array.isArray(value)
     ? value.filter(
         (item): item is ReminderItem =>
@@ -501,7 +509,7 @@ const reminderItems = (value: ReminderItem[] | unknown) =>
       )
     : [];
 
-const deferralItems = (value: DeferralItem[] | unknown) =>
+const deferralItems = (value: unknown) =>
   Array.isArray(value)
     ? value.filter(
         (item): item is DeferralItem =>
@@ -509,7 +517,7 @@ const deferralItems = (value: DeferralItem[] | unknown) =>
       )
     : [];
 
-const joiningLetterItems = (value: JoiningRecord['generatedLetterRefs'] | undefined) =>
+const joiningLetterItems = (value: unknown) =>
   Array.isArray(value)
     ? value.filter(
         (item): item is { type: string; generatedAt: string; reference: string } =>
@@ -521,7 +529,7 @@ const joiningLetterItems = (value: JoiningRecord['generatedLetterRefs'] | undefi
       )
     : [];
 
-const policyItems = (value: JoiningRecord['policyAcknowledgements'] | undefined) =>
+const policyItems = (value: unknown) =>
   Array.isArray(value)
     ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
     : [];
@@ -741,6 +749,7 @@ export function HireOnboardingManager() {
   const [selectedCase, setSelectedCase] = useState<OnboardingCaseDetail | null>(null);
   const [activeTab, setActiveTab] = useState<'overview' | 'prejoining' | 'documents' | 'joining' | 'inductions' | 'assets' | 'completion' | 'activity'>('overview');
   const [detailError, setDetailError] = useState<string | null>(null);
+  const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [detailLoading, setDetailLoading] = useState(false);
   const [actionLoading, setActionLoading] = useState<'prejoining' | 'defer' | 'withdraw' | 'document-upload' | 'joining' | 'no-show' | 'induction' | 'asset' | 'completion-evaluate' | 'completion-confirm' | 'completion-close' | `verify:${string}` | `asset:${string}` | null>(null);
   const [prejoiningForm, setPrejoiningForm] = useState(emptyPrejoiningForm);
@@ -897,6 +906,7 @@ export function HireOnboardingManager() {
     setDrawerOpen(true);
     setSelectedCaseId(onboardingCaseId);
     setActiveTab('overview');
+    setFormErrors({});
     await loadCaseDetail(onboardingCaseId);
   };
 
@@ -905,13 +915,15 @@ export function HireOnboardingManager() {
     setSelectedCaseId(null);
     setSelectedCase(null);
     setDetailError(null);
+    setFormErrors({});
     setActionLoading(null);
     setDocumentRejectForm(emptyDocumentRejectForm);
     setDocumentToast(null);
   };
 
   const refreshAfterAction = async (onboardingCaseId: string) => {
-    await Promise.all([loadCaseDetail(onboardingCaseId), Promise.resolve(loadCases(false))]);
+    await loadCaseDetail(onboardingCaseId);
+    loadCases(false);
   };
 
   const savePrejoining = async () => {
@@ -919,8 +931,31 @@ export function HireOnboardingManager() {
       return;
     }
 
+    const nextErrors: Record<string, string> = {};
+
+    if (!prejoiningForm.confirmedJoiningDate) {
+      nextErrors.confirmedJoiningDate = 'Confirmed joining date is required.';
+    }
+
+    if (!prejoiningForm.bgvStatus) {
+      nextErrors.bgvStatus = 'BGV status is required.';
+    }
+
+    if (prejoiningForm.bgvTatDays !== '') {
+      const tatVal = Number(prejoiningForm.bgvTatDays);
+      if (isNaN(tatVal) || tatVal < 0 || !Number.isInteger(tatVal)) {
+        nextErrors.bgvTatDays = 'BGV TAT days must be a non-negative integer.';
+      }
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      return;
+    }
+
     setActionLoading('prejoining');
     setDetailError(null);
+    setFormErrors({});
     try {
       await requestJson(
         `/api/v1/hire/onboarding-cases/${selectedCaseId}/prejoining`,
@@ -938,7 +973,14 @@ export function HireOnboardingManager() {
       );
       await refreshAfterAction(selectedCaseId);
     } catch (saveError) {
-      setDetailError(saveError instanceof Error ? saveError.message : 'Unable to update pre-joining');
+      const message = saveError instanceof Error ? saveError.message : 'Unable to update pre-joining';
+      const match = message.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+      if (match) {
+        const [, field, errMessage] = match;
+        setFormErrors({ [field]: errMessage });
+      } else {
+        setDetailError(message);
+      }
     } finally {
       setActionLoading(null);
     }
@@ -949,8 +991,22 @@ export function HireOnboardingManager() {
       return;
     }
 
+    const nextErrors: Record<string, string> = {};
+    if (!deferralForm.newJoiningDate) {
+      nextErrors.newJoiningDate = 'New joining date is required.';
+    }
+    if (!deferralForm.remarks?.trim()) {
+      nextErrors.remarks = 'Remarks are required.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      return;
+    }
+
     setActionLoading('defer');
     setDetailError(null);
+    setFormErrors({});
     try {
       await requestJson(
         `/api/v1/hire/onboarding-cases/${selectedCaseId}/defer`,
@@ -962,7 +1018,14 @@ export function HireOnboardingManager() {
       );
       await refreshAfterAction(selectedCaseId);
     } catch (saveError) {
-      setDetailError(saveError instanceof Error ? saveError.message : 'Unable to defer onboarding case');
+      const message = saveError instanceof Error ? saveError.message : 'Unable to defer onboarding case';
+      const match = message.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+      if (match) {
+        const [, field, errMessage] = match;
+        setFormErrors({ [field]: errMessage });
+      } else {
+        setDetailError(message);
+      }
     } finally {
       setActionLoading(null);
     }
@@ -973,8 +1036,19 @@ export function HireOnboardingManager() {
       return;
     }
 
+    const nextErrors: Record<string, string> = {};
+    if (!withdrawForm.withdrawnReasonId) {
+      nextErrors.withdrawnReasonId = 'Withdrawal reason is required.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      return;
+    }
+
     setActionLoading('withdraw');
     setDetailError(null);
+    setFormErrors({});
     try {
       await requestJson(
         `/api/v1/hire/onboarding-cases/${selectedCaseId}/withdraw`,
@@ -986,7 +1060,14 @@ export function HireOnboardingManager() {
       );
       await refreshAfterAction(selectedCaseId);
     } catch (saveError) {
-      setDetailError(saveError instanceof Error ? saveError.message : 'Unable to withdraw onboarding case');
+      const message = saveError instanceof Error ? saveError.message : 'Unable to withdraw onboarding case';
+      const match = message.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+      if (match) {
+        const [, field, errMessage] = match;
+        setFormErrors({ [field]: errMessage });
+      } else {
+        setDetailError(message);
+      }
     } finally {
       setActionLoading(null);
     }
@@ -1090,8 +1171,24 @@ export function HireOnboardingManager() {
       return;
     }
 
+    const nextErrors: Record<string, string> = {};
+    if (!joiningForm.joiningDate) {
+      nextErrors.joiningDate = 'Joining date is required.';
+    }
+    if (!joiningForm.clientIssuedEmail) {
+      nextErrors.clientIssuedEmail = 'Client-issued email is required.';
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(joiningForm.clientIssuedEmail.trim())) {
+      nextErrors.clientIssuedEmail = 'Enter a valid email address.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      return;
+    }
+
     setActionLoading('joining');
     setDetailError(null);
+    setFormErrors({});
     try {
       await requestJson(`/api/v1/hire/onboarding-cases/${selectedCaseId}/joining`, {
         method: 'POST',
@@ -1110,7 +1207,14 @@ export function HireOnboardingManager() {
       });
       await refreshAfterAction(selectedCaseId);
     } catch (saveError) {
-      setDetailError(saveError instanceof Error ? saveError.message : 'Unable to record joining');
+      const message = saveError instanceof Error ? saveError.message : 'Unable to record joining';
+      const match = message.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+      if (match) {
+        const [, field, errMessage] = match;
+        setFormErrors({ [field]: errMessage });
+      } else {
+        setDetailError(message);
+      }
     } finally {
       setActionLoading(null);
     }
@@ -1121,8 +1225,22 @@ export function HireOnboardingManager() {
       return;
     }
 
+    const nextErrors: Record<string, string> = {};
+    if (!noShowForm.eventDate) {
+      nextErrors.eventDate = 'Event date is required.';
+    }
+    if (!noShowForm.remarks?.trim()) {
+      nextErrors.remarks = 'Remarks/reason is required.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      return;
+    }
+
     setActionLoading('no-show');
     setDetailError(null);
+    setFormErrors({});
     try {
       await requestJson(`/api/v1/hire/onboarding-cases/${selectedCaseId}/no-show`, {
         method: 'POST',
@@ -1134,7 +1252,14 @@ export function HireOnboardingManager() {
       });
       await refreshAfterAction(selectedCaseId);
     } catch (saveError) {
-      setDetailError(saveError instanceof Error ? saveError.message : 'Unable to record no show');
+      const message = saveError instanceof Error ? saveError.message : 'Unable to record no show';
+      const match = message.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+      if (match) {
+        const [, field, errMessage] = match;
+        setFormErrors({ [field]: errMessage });
+      } else {
+        setDetailError(message);
+      }
     } finally {
       setActionLoading(null);
     }
@@ -1144,8 +1269,26 @@ export function HireOnboardingManager() {
     if (!selectedCaseId) {
       return;
     }
+
+    const nextErrors: Record<string, string> = {};
+    if (!inductionForm.inductionType) {
+      nextErrors.inductionType = 'Induction type is required.';
+    }
+    if (!inductionForm.scheduledAt) {
+      nextErrors.scheduledAt = 'Scheduled date and time is required.';
+    }
+    if (!inductionForm.status) {
+      nextErrors.status = 'Status is required.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      return;
+    }
+
     setActionLoading('induction');
     setDetailError(null);
+    setFormErrors({});
     try {
       await requestJson(`/api/v1/hire/onboarding-cases/${selectedCaseId}/inductions`, {
         method: 'POST',
@@ -1161,7 +1304,14 @@ export function HireOnboardingManager() {
       setInductionForm((current) => ({ ...current, feedback: '' }));
       await refreshAfterAction(selectedCaseId);
     } catch (saveError) {
-      setDetailError(saveError instanceof Error ? saveError.message : 'Unable to save induction');
+      const message = saveError instanceof Error ? saveError.message : 'Unable to save induction';
+      const match = message.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+      if (match) {
+        const [, field, errMessage] = match;
+        setFormErrors({ [field]: errMessage });
+      } else {
+        setDetailError(message);
+      }
     } finally {
       setActionLoading(null);
     }
@@ -1171,8 +1321,26 @@ export function HireOnboardingManager() {
     if (!selectedCaseId) {
       return;
     }
+
+    const nextErrors: Record<string, string> = {};
+    if (!assetForm.assetAccessTypeId) {
+      nextErrors.assetAccessTypeId = 'Asset/Access type is required.';
+    }
+    if (!assetForm.providedBy) {
+      nextErrors.providedBy = 'Provider is required.';
+    }
+    if (!assetForm.status) {
+      nextErrors.status = 'Status is required.';
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setFormErrors(nextErrors);
+      return;
+    }
+
     setActionLoading('asset');
     setDetailError(null);
+    setFormErrors({});
     try {
       await requestJson(`/api/v1/hire/onboarding-cases/${selectedCaseId}/assets`, {
         method: 'POST',
@@ -1192,7 +1360,14 @@ export function HireOnboardingManager() {
       }));
       await refreshAfterAction(selectedCaseId);
     } catch (saveError) {
-      setDetailError(saveError instanceof Error ? saveError.message : 'Unable to add asset allocation');
+      const message = saveError instanceof Error ? saveError.message : 'Unable to add asset allocation';
+      const match = message.match(/^([a-zA-Z0-9_]+):\s*(.*)$/);
+      if (match) {
+        const [, field, errMessage] = match;
+        setFormErrors({ [field]: errMessage });
+      } else {
+        setDetailError(message);
+      }
     } finally {
       setActionLoading(null);
     }
@@ -1286,7 +1461,6 @@ export function HireOnboardingManager() {
   const selectedLetters = joiningLetterItems(selectedCase?.joining?.generatedLetterRefs);
   const selectedInductions = selectedCase?.inductions ?? [];
   const selectedAssets = selectedCase?.assetAllocations ?? [];
-  const selectedCompletion = selectedCase?.completion ?? null;
   const inductionApplicable = selectedCase ? requiresInductionForCategory(selectedCase.employeeCategory) : true;
   const assetsApplicable = selectedCase ? supportsAssetAllocationForCategory(selectedCase.employeeCategory) : true;
   const selectedCompletionSnapshot = deriveCompletionSnapshotFromCase(selectedCase ?? null);
@@ -1409,11 +1583,9 @@ export function HireOnboardingManager() {
       </div>
 
       <SectionCard
-        label="Onboarding"
-        title="Onboarding cases"
-        description="Accepted offers flow here automatically, with track derived from payroll and employee category."
+        title="Onboarding"
         actions={
-          <button type="button" onClick={() => loadCases(true)} className="btn-secondary" disabled={loading || pending}>
+          <button type="button" onClick={() => { loadCases(true); }} className="btn-secondary" disabled={loading || pending}>
             Refresh
           </button>
         }
@@ -1424,14 +1596,14 @@ export function HireOnboardingManager() {
               <FormLabel>Search</FormLabel>
               <input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => { setSearch(event.target.value); }}
                 placeholder="Candidate, requisition, client"
                 className={fieldClass}
               />
             </label>
             <label className="text-sm text-[color:var(--text-muted)]">
               <FormLabel>Track</FormLabel>
-              <select value={track} onChange={(event) => setTrack(event.target.value)} className={fieldClass}>
+              <select value={track} onChange={(event) => { setTrack(event.target.value); }} className={fieldClass}>
                 <option value="">All tracks</option>
                 <option value="full">Full onboarding</option>
                 <option value="light">Light handoff</option>
@@ -1439,7 +1611,7 @@ export function HireOnboardingManager() {
             </label>
             <label className="text-sm text-[color:var(--text-muted)]">
               <FormLabel>Status</FormLabel>
-              <select value={status} onChange={(event) => setStatus(event.target.value)} className={fieldClass}>
+              <select value={status} onChange={(event) => { setStatus(event.target.value); }} className={fieldClass}>
                 <option value="">All statuses</option>
                 <option value="initiated">Initiated</option>
                 <option value="pre_joining">Pre joining</option>
@@ -1449,7 +1621,7 @@ export function HireOnboardingManager() {
               </select>
             </label>
             <div className="flex items-end gap-3">
-              <button type="button" onClick={() => loadCases(true)} className="btn-primary" disabled={loading || pending}>
+              <button type="button" onClick={() => { loadCases(true); }} className="btn-primary" disabled={loading || pending}>
                 Apply
               </button>
               <button
@@ -1458,7 +1630,7 @@ export function HireOnboardingManager() {
                   setSearch('');
                   setTrack('');
                   setStatus('');
-                  setTimeout(() => loadCases(true), 0);
+                  setTimeout(() => { loadCases(true); }, 0);
                 }}
                 className="btn-secondary"
               >
@@ -1469,8 +1641,23 @@ export function HireOnboardingManager() {
         </div>
 
         {error ? (
-          <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
-            {error}
+          <div className="mt-4 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 shadow-sm animate-fadeIn">
+            <div className="flex items-center gap-3">
+              <svg className="h-5 w-5 text-red-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+              </svg>
+              <span className="font-semibold">{error}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => { setError(null); }}
+              className="ml-3 shrink-0 rounded-lg p-1 text-red-500 hover:bg-red-100 hover:text-red-700 transition"
+              aria-label="Dismiss error"
+            >
+              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
           </div>
         ) : null}
 
@@ -1555,7 +1742,7 @@ export function HireOnboardingManager() {
       {drawerOpen ? (
         <>
           <button type="button" aria-label="Close onboarding drawer" className="app-drawer-backdrop" onClick={closeDrawer} />
-          <aside className="app-drawer-panel">
+          <aside className="app-drawer-panel max-w-4xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Onboarding</p>
@@ -1574,8 +1761,25 @@ export function HireOnboardingManager() {
             </div>
 
             {detailError && (!drawerOpen || activeTab !== 'documents' || documentUploadErrorState.bannerMessage) ? (
-              <div className="mt-6 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-800">
-                {activeTab === 'documents' ? documentUploadErrorState.bannerMessage ?? detailError : detailError}
+              <div className="mt-6 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 shadow-sm animate-fadeIn">
+                <div className="flex items-center gap-3">
+                  <svg className="h-5 w-5 text-red-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                  </svg>
+                  <span className="font-semibold">
+                    {activeTab === 'documents' ? documentUploadErrorState.bannerMessage ?? detailError : detailError}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setDetailError(null); }}
+                  className="ml-3 shrink-0 rounded-lg p-1 text-red-500 hover:bg-red-100 hover:text-red-700 transition"
+                  aria-label="Dismiss error"
+                >
+                  <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
               </div>
             ) : null}
 
@@ -1622,7 +1826,11 @@ export function HireOnboardingManager() {
                       type="button"
                       role="tab"
                       aria-selected={activeTab === tab.value}
-                      onClick={() => setActiveTab(tab.value as typeof activeTab)}
+                      onClick={() => {
+                        setActiveTab(tab.value as typeof activeTab);
+                        setFormErrors({});
+                        setDetailError(null);
+                      }}
                       className={`tab-button ${activeTab === tab.value ? 'tab-button-active' : ''}`}
                     >
                       {tab.label}
@@ -1681,17 +1889,18 @@ export function HireOnboardingManager() {
                             type="date"
                             value={prejoiningForm.confirmedJoiningDate}
                             onChange={(event) =>
-                              setPrejoiningForm({ ...prejoiningForm, confirmedJoiningDate: event.target.value })
+                              { setPrejoiningForm({ ...prejoiningForm, confirmedJoiningDate: event.target.value }); }
                             }
-                            className={fieldClass}
+                            className={getControlClass(Boolean(formErrors.confirmedJoiningDate))}
                           />
+                          <FieldError message={formErrors.confirmedJoiningDate} />
                         </label>
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel required>BGV status</FormLabel>
                           <select
                             value={prejoiningForm.bgvStatus}
-                            onChange={(event) => setPrejoiningForm({ ...prejoiningForm, bgvStatus: event.target.value })}
-                            className={fieldClass}
+                            onChange={(event) => { setPrejoiningForm({ ...prejoiningForm, bgvStatus: event.target.value }); }}
+                            className={getControlClass(Boolean(formErrors.bgvStatus))}
                           >
                             <option value="not_required">Not required</option>
                             <option value="pending">Pending</option>
@@ -1699,15 +1908,17 @@ export function HireOnboardingManager() {
                             <option value="cleared">Cleared</option>
                             <option value="failed">Failed</option>
                           </select>
+                          <FieldError message={formErrors.bgvStatus} />
                         </label>
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel>BGV vendor</FormLabel>
                           <input
                             value={prejoiningForm.bgvVendor}
-                            onChange={(event) => setPrejoiningForm({ ...prejoiningForm, bgvVendor: event.target.value })}
+                            onChange={(event) => { setPrejoiningForm({ ...prejoiningForm, bgvVendor: event.target.value }); }}
                             placeholder="Vendor name"
-                            className={fieldClass}
+                            className={getControlClass(Boolean(formErrors.bgvVendor))}
                           />
+                          <FieldError message={formErrors.bgvVendor} />
                         </label>
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel>BGV TAT days</FormLabel>
@@ -1715,16 +1926,17 @@ export function HireOnboardingManager() {
                             type="number"
                             min="0"
                             value={prejoiningForm.bgvTatDays}
-                            onChange={(event) => setPrejoiningForm({ ...prejoiningForm, bgvTatDays: event.target.value })}
+                            onChange={(event) => { setPrejoiningForm({ ...prejoiningForm, bgvTatDays: event.target.value }); }}
                             placeholder="Turnaround days"
-                            className={fieldClass}
+                            className={getControlClass(Boolean(formErrors.bgvTatDays))}
                           />
+                          <FieldError message={formErrors.bgvTatDays} />
                         </label>
                         <label className="text-sm text-[color:var(--text-muted)] md:col-span-2">
                           <FormLabel>Remarks</FormLabel>
                           <textarea
                             value={prejoiningForm.remarks}
-                            onChange={(event) => setPrejoiningForm({ ...prejoiningForm, remarks: event.target.value })}
+                            onChange={(event) => { setPrejoiningForm({ ...prejoiningForm, remarks: event.target.value }); }}
                             rows={3}
                             placeholder="Optional note for the update"
                             className={fieldClass}
@@ -1748,19 +1960,21 @@ export function HireOnboardingManager() {
                           <input
                             type="date"
                             value={deferralForm.newJoiningDate}
-                            onChange={(event) => setDeferralForm({ ...deferralForm, newJoiningDate: event.target.value })}
-                            className={fieldClass}
+                            onChange={(event) => { setDeferralForm({ ...deferralForm, newJoiningDate: event.target.value }); }}
+                            className={getControlClass(Boolean(formErrors.newJoiningDate))}
                           />
+                          <FieldError message={formErrors.newJoiningDate} />
                         </label>
                         <label className="text-sm text-[color:var(--text-muted)] md:col-span-2">
                           <FormLabel required>Deferral remarks</FormLabel>
                           <textarea
                             value={deferralForm.remarks}
-                            onChange={(event) => setDeferralForm({ ...deferralForm, remarks: event.target.value })}
+                            onChange={(event) => { setDeferralForm({ ...deferralForm, remarks: event.target.value }); }}
                             rows={3}
                             placeholder="Why is joining being deferred?"
-                            className={fieldClass}
+                            className={getControlClass(Boolean(formErrors.remarks))}
                           />
+                          <FieldError message={formErrors.remarks} />
                         </label>
                       </div>
                       <div className="mt-5 flex flex-wrap gap-3">
@@ -1800,8 +2014,8 @@ export function HireOnboardingManager() {
                           <FormLabel required>Withdrawal reason</FormLabel>
                           <select
                             value={withdrawForm.withdrawnReasonId}
-                            onChange={(event) => setWithdrawForm({ ...withdrawForm, withdrawnReasonId: event.target.value })}
-                            className={fieldClass}
+                            onChange={(event) => { setWithdrawForm({ ...withdrawForm, withdrawnReasonId: event.target.value }); }}
+                            className={getControlClass(Boolean(formErrors.withdrawnReasonId))}
                           >
                             <option value="">Select reason</option>
                             {withdrawalReasons.map((reason) => (
@@ -1810,16 +2024,18 @@ export function HireOnboardingManager() {
                               </option>
                             ))}
                           </select>
+                          <FieldError message={formErrors.withdrawnReasonId} />
                         </label>
                         <label className="text-sm text-[color:var(--text-muted)] md:col-span-2">
                           <FormLabel required>Remarks</FormLabel>
                           <textarea
                             value={withdrawForm.remarks}
-                            onChange={(event) => setWithdrawForm({ ...withdrawForm, remarks: event.target.value })}
+                            onChange={(event) => { setWithdrawForm({ ...withdrawForm, remarks: event.target.value }); }}
                             rows={3}
                             placeholder="Capture the withdrawal context"
-                            className={fieldClass}
+                            className={getControlClass(Boolean(formErrors.remarks))}
                           />
+                          <FieldError message={formErrors.remarks} />
                         </label>
                       </div>
                       <div className="mt-5 flex flex-wrap gap-3">
@@ -1897,7 +2113,7 @@ export function HireOnboardingManager() {
                           <FormLabel required>Document type</FormLabel>
                           <select
                             value={documentForm.documentTypeId}
-                            onChange={(event) => setDocumentForm({ ...documentForm, documentTypeId: event.target.value })}
+                            onChange={(event) => { setDocumentForm({ ...documentForm, documentTypeId: event.target.value }); }}
                             className={fieldClass}
                           >
                             <option value="">Select document</option>
@@ -1912,7 +2128,7 @@ export function HireOnboardingManager() {
                           <FormLabel required={selectedDocumentRule.required}>Document number</FormLabel>
                           <input
                             value={documentForm.documentNumber}
-                            onChange={(event) => setDocumentForm({ ...documentForm, documentNumber: event.target.value })}
+                            onChange={(event) => { setDocumentForm({ ...documentForm, documentNumber: event.target.value }); }}
                             placeholder={
                               selectedDocumentMeta?.documentType.validationKind === 'pan'
                                 ? 'AAAAA9999A'
@@ -1934,10 +2150,10 @@ export function HireOnboardingManager() {
                           <input
                             type="file"
                             onChange={(event) =>
-                              setDocumentForm({
+                              { setDocumentForm({
                                 ...documentForm,
                                 file: event.target.files?.[0] ?? null
-                              })
+                              }); }
                             }
                             className={fieldClass}
                           />
@@ -2054,7 +2270,7 @@ export function HireOnboardingManager() {
                                   {showReject ? (
                                     <button
                                       type="button"
-                                      onClick={() => openDocumentRejectDialog(latest.id, latest.documentType.name)}
+                                      onClick={() => { openDocumentRejectDialog(latest.id, latest.documentType.name); }}
                                       disabled={actionLoading !== null}
                                       className="inline-flex items-center gap-2 rounded-full border border-red-200 px-4 py-2 text-sm font-semibold text-red-700 transition hover:bg-red-50"
                                     >
@@ -2124,23 +2340,25 @@ export function HireOnboardingManager() {
                           <input
                             type="date"
                             value={joiningForm.joiningDate}
-                            onChange={(event) => updateJoiningFormValue('joiningDate', event.target.value)}
+                            onChange={(event) => { updateJoiningFormValue('joiningDate', event.target.value); }}
                             onInput={(event) =>
-                              updateJoiningFormValue('joiningDate', event.currentTarget.value)
+                              { updateJoiningFormValue('joiningDate', event.currentTarget.value); }
                             }
-                            className={fieldClass}
+                            className={getControlClass(Boolean(formErrors.joiningDate))}
                           />
+                          <FieldError message={formErrors.joiningDate} />
                         </label>
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel>Client-issued employee ID</FormLabel>
                           <input
                             value={joiningForm.clientIssuedEmployeeId}
                             onChange={(event) =>
-                              updateJoiningFormValue('clientIssuedEmployeeId', event.target.value)
+                              { updateJoiningFormValue('clientIssuedEmployeeId', event.target.value); }
                             }
                             placeholder="For client payroll placements"
-                            className={fieldClass}
+                            className={getControlClass(Boolean(formErrors.clientIssuedEmployeeId))}
                           />
+                          <FieldError message={formErrors.clientIssuedEmployeeId} />
                         </label>
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel required>Client-issued email</FormLabel>
@@ -2148,29 +2366,31 @@ export function HireOnboardingManager() {
                             type="email"
                             value={joiningForm.clientIssuedEmail}
                             onChange={(event) =>
-                              updateJoiningFormValue('clientIssuedEmail', event.target.value)
+                              { updateJoiningFormValue('clientIssuedEmail', event.target.value); }
                             }
                             placeholder="Example: employee@client.com"
-                            className={fieldClass}
+                            className={getControlClass(Boolean(formErrors.clientIssuedEmail))}
                           />
+                          <FieldError message={formErrors.clientIssuedEmail} />
                         </label>
                         <label className="text-sm text-[color:var(--text-muted)] md:col-span-2">
                           <FormLabel>Policy acknowledgements</FormLabel>
                           <input
                             value={joiningForm.policyAcknowledgementsText}
                             onChange={(event) =>
-                              updateJoiningFormValue('policyAcknowledgementsText', event.target.value)
+                              { updateJoiningFormValue('policyAcknowledgementsText', event.target.value); }
                             }
                             placeholder="NDA, Code of Conduct, IT Policy"
-                            className={fieldClass}
+                            className={getControlClass(Boolean(formErrors.policyAcknowledgementsText))}
                           />
+                          <FieldError message={formErrors.policyAcknowledgementsText} />
                         </label>
                         <label className="flex items-center gap-3 text-sm font-medium text-slate-900">
                           <input
                             type="checkbox"
                             checked={joiningForm.ndaAccepted}
                             onChange={(event) =>
-                              updateJoiningFormValue('ndaAccepted', event.target.checked)
+                              { updateJoiningFormValue('ndaAccepted', event.target.checked); }
                             }
                             className="h-4 w-4 rounded border-slate-300 text-red-600 focus:ring-red-500"
                           />
@@ -2180,7 +2400,7 @@ export function HireOnboardingManager() {
                           <FormLabel>Remarks</FormLabel>
                           <textarea
                             value={joiningForm.remarks}
-                            onChange={(event) => updateJoiningFormValue('remarks', event.target.value)}
+                            onChange={(event) => { updateJoiningFormValue('remarks', event.target.value); }}
                             rows={3}
                             placeholder="Optional note for the joining handoff"
                             className={fieldClass}
@@ -2248,19 +2468,21 @@ export function HireOnboardingManager() {
                             <input
                               type="date"
                               value={noShowForm.eventDate}
-                              onChange={(event) => setNoShowForm({ ...noShowForm, eventDate: event.target.value })}
-                              className={fieldClass}
+                              onChange={(event) => { setNoShowForm({ ...noShowForm, eventDate: event.target.value }); }}
+                              className={getControlClass(Boolean(formErrors.eventDate))}
                             />
+                            <FieldError message={formErrors.eventDate} />
                           </label>
                           <label className="text-sm text-[color:var(--text-muted)] md:col-span-2">
                             <FormLabel required>Remarks</FormLabel>
                             <textarea
                               value={noShowForm.remarks}
-                              onChange={(event) => setNoShowForm({ ...noShowForm, remarks: event.target.value })}
+                              onChange={(event) => { setNoShowForm({ ...noShowForm, remarks: event.target.value }); }}
                               rows={3}
                               placeholder={`Reason for no show within ${String(selectedCase.joining.noShowGraceDays)} day grace`}
-                              className={fieldClass}
+                              className={getControlClass(Boolean(formErrors.remarks))}
                             />
+                            <FieldError message={formErrors.remarks} />
                           </label>
                         </div>
                         <div className="mt-5 flex flex-wrap gap-3">
@@ -2302,28 +2524,30 @@ export function HireOnboardingManager() {
                               <FormLabel required>Induction type</FormLabel>
                               <select
                                 value={inductionForm.inductionType}
-                                onChange={(event) => setInductionForm({ ...inductionForm, inductionType: event.target.value })}
-                                className={fieldClass}
+                                onChange={(event) => { setInductionForm({ ...inductionForm, inductionType: event.target.value }); }}
+                                className={getControlClass(Boolean(formErrors.inductionType))}
                               >
                                 <option value="hr">HR</option>
                                 <option value="functional">Functional</option>
                                 <option value="compliance">Compliance</option>
                               </select>
+                              <FieldError message={formErrors.inductionType} />
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
-                              <FormLabel>Scheduled at</FormLabel>
+                              <FormLabel required>Scheduled at</FormLabel>
                               <input
                                 type="date"
                                 value={inductionForm.scheduledAt}
-                                onChange={(event) => setInductionForm({ ...inductionForm, scheduledAt: event.target.value })}
-                                className={fieldClass}
+                                onChange={(event) => { setInductionForm({ ...inductionForm, scheduledAt: event.target.value }); }}
+                                className={getControlClass(Boolean(formErrors.scheduledAt))}
                               />
+                              <FieldError message={formErrors.scheduledAt} />
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
                               <FormLabel>Attendance</FormLabel>
                               <select
                                 value={inductionForm.attendanceStatus}
-                                onChange={(event) => setInductionForm({ ...inductionForm, attendanceStatus: event.target.value })}
+                                onChange={(event) => { setInductionForm({ ...inductionForm, attendanceStatus: event.target.value }); }}
                                 className={fieldClass}
                               >
                                 <option value="pending">Pending</option>
@@ -2332,23 +2556,24 @@ export function HireOnboardingManager() {
                               </select>
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
-                              <FormLabel>Status</FormLabel>
+                              <FormLabel required>Status</FormLabel>
                               <select
                                 value={inductionForm.status}
-                                onChange={(event) => setInductionForm({ ...inductionForm, status: event.target.value })}
-                                className={fieldClass}
+                                onChange={(event) => { setInductionForm({ ...inductionForm, status: event.target.value }); }}
+                                className={getControlClass(Boolean(formErrors.status))}
                               >
                                 <option value="pending">Pending</option>
                                 <option value="scheduled">Scheduled</option>
                                 <option value="in_progress">In progress</option>
                                 <option value="completed">Completed</option>
                               </select>
+                              <FieldError message={formErrors.status} />
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)] md:col-span-2">
                               <FormLabel>Feedback</FormLabel>
                               <textarea
                                 value={inductionForm.feedback}
-                                onChange={(event) => setInductionForm({ ...inductionForm, feedback: event.target.value })}
+                                onChange={(event) => { setInductionForm({ ...inductionForm, feedback: event.target.value }); }}
                                 rows={3}
                                 placeholder="Attendance notes, induction feedback, trainer summary"
                                 className={fieldClass}
@@ -2424,8 +2649,8 @@ export function HireOnboardingManager() {
                               <FormLabel required>Asset / access type</FormLabel>
                               <select
                                 value={assetForm.assetAccessTypeId}
-                                onChange={(event) => setAssetForm({ ...assetForm, assetAccessTypeId: event.target.value })}
-                                className={fieldClass}
+                                onChange={(event) => { setAssetForm({ ...assetForm, assetAccessTypeId: event.target.value }); }}
+                                className={getControlClass(Boolean(formErrors.assetAccessTypeId))}
                               >
                                 <option value="">Select type</option>
                                 {assetAccessTypes.map((item) => (
@@ -2434,33 +2659,35 @@ export function HireOnboardingManager() {
                                   </option>
                                 ))}
                               </select>
+                              <FieldError message={formErrors.assetAccessTypeId} />
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
                               <FormLabel required>Provided by</FormLabel>
                               <select
                                 value={assetForm.providedBy}
-                                onChange={(event) => setAssetForm({ ...assetForm, providedBy: event.target.value })}
-                                className={fieldClass}
+                                onChange={(event) => { setAssetForm({ ...assetForm, providedBy: event.target.value }); }}
+                                className={getControlClass(Boolean(formErrors.providedBy))}
                               >
                                 <option value="agency">Agency</option>
                                 <option value="client">Client</option>
                               </select>
+                              <FieldError message={formErrors.providedBy} />
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
                               <FormLabel>Asset reference</FormLabel>
                               <input
                                 value={assetForm.assetRef}
-                                onChange={(event) => setAssetForm({ ...assetForm, assetRef: event.target.value })}
+                                onChange={(event) => { setAssetForm({ ...assetForm, assetRef: event.target.value }); }}
                                 placeholder="Inventory tag, access ticket, asset ID"
                                 className={fieldClass}
                               />
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
-                              <FormLabel>Status</FormLabel>
+                              <FormLabel required>Status</FormLabel>
                               <select
                                 value={assetForm.status}
-                                onChange={(event) => setAssetForm({ ...assetForm, status: event.target.value })}
-                                className={fieldClass}
+                                onChange={(event) => { setAssetForm({ ...assetForm, status: event.target.value }); }}
+                                className={getControlClass(Boolean(formErrors.status))}
                               >
                                 <option value="requested">Requested</option>
                                 <option value="approved">Approved</option>
@@ -2468,13 +2695,14 @@ export function HireOnboardingManager() {
                                 <option value="allocated">Allocated</option>
                                 <option value="acknowledged">Acknowledged</option>
                               </select>
+                              <FieldError message={formErrors.status} />
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
                               <FormLabel>Issued at</FormLabel>
                               <input
                                 type="date"
                                 value={assetForm.issuedAt}
-                                onChange={(event) => setAssetForm({ ...assetForm, issuedAt: event.target.value })}
+                                onChange={(event) => { setAssetForm({ ...assetForm, issuedAt: event.target.value }); }}
                                 className={fieldClass}
                               />
                             </label>
@@ -2483,7 +2711,7 @@ export function HireOnboardingManager() {
                               <input
                                 type="date"
                                 value={assetForm.acknowledgedAt}
-                                onChange={(event) => setAssetForm({ ...assetForm, acknowledgedAt: event.target.value })}
+                                onChange={(event) => { setAssetForm({ ...assetForm, acknowledgedAt: event.target.value }); }}
                                 className={fieldClass}
                               />
                             </label>
@@ -2757,7 +2985,7 @@ export function HireOnboardingManager() {
                     <textarea
                       value={documentRejectForm.remark}
                       onChange={(event) =>
-                        setDocumentRejectForm((current) => ({ ...current, remark: event.target.value }))
+                        { setDocumentRejectForm((current) => ({ ...current, remark: event.target.value })); }
                       }
                       rows={4}
                       placeholder="Example: Aadhaar number does not match the uploaded copy."

@@ -724,12 +724,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         throw new ValidationError('Document file size exceeds 10 MB limit');
       }
 
-      const documentTypeId = String(formData.get('documentTypeId') ?? '').trim();
+      const documentTypeId = (formData.get('documentTypeId') as string ?? '').trim();
       if (!documentTypeId) {
         throw new ValidationError('Document type is required');
       }
 
-      const documentNumber = String(formData.get('documentNumber') ?? '').trim() || null;
+      const documentNumber = (formData.get('documentNumber') as string ?? '').trim() || null;
       const originalName = fileEntry.name || 'document';
       const safeName = sanitizeFileName(originalName) || 'document';
       const storagePath = `tenants/${tenantId}/hire/onboarding-documents/${path[1]}/${String(Date.now())}-${safeName}`;

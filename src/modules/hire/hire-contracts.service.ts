@@ -1615,7 +1615,7 @@ export const updateHireOffboarding = async (
     }
 
     if (payload.complete) {
-      const refreshed = hasOffboardingClearance(offboarding as Awaited<ReturnType<typeof findOffboardingOrThrow>>);
+      const refreshed = hasOffboardingClearance(offboarding);
       if (!refreshed.canComplete) {
         throw new ValidationError(
           `Offboarding clearance is incomplete. Complete ${refreshed.missingSteps.join(', ')} before closing this case.`

@@ -50,29 +50,60 @@ export function StatCard({
   hint,
   tone = 'brand'
 }: StatCardProps) {
-  const pillClass =
-    tone === 'success'
-      ? 'status-pill-success'
-      : tone === 'warning'
-        ? 'status-pill-warning'
-        : tone === 'neutral'
-          ? 'status-pill-neutral'
-          : 'status-pill-brand';
+  const renderToneIcon = () => {
+    switch (tone) {
+      case 'success':
+        return (
+          <span className="text-emerald-600 bg-emerald-50 p-1.5 rounded-full flex-shrink-0" title="Success / Active">
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+            </svg>
+          </span>
+        );
+      case 'warning':
+        return (
+          <span className="text-amber-600 bg-amber-50 p-1.5 rounded-full flex-shrink-0" title="Warning / Action required">
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+            </svg>
+          </span>
+        );
+      case 'neutral':
+        return (
+          <span className="text-slate-500 bg-slate-50 p-1.5 rounded-full flex-shrink-0" title="Neutral / Count">
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
+            </svg>
+          </span>
+        );
+      case 'brand':
+      default:
+        return (
+          <span className="text-indigo-600 bg-indigo-50 p-1.5 rounded-full flex-shrink-0" title="Key event / Brand">
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 10V3L4 14h7v7l9-11h-7z" />
+            </svg>
+          </span>
+        );
+    }
+  };
 
   return (
     <article className="kpi-card">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-            {label}
-          </p>
+      <div className="flex items-start justify-between gap-3 w-full">
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center flex-wrap gap-1.5">
+            <span className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)] break-words">
+              {label}
+            </span>
+            {hint ? <InfoPopover content={hint} label={`Info about ${label}`} /> : null}
+          </div>
           <p className="mt-4 text-3xl font-semibold tracking-tight text-slate-900">
             {value}
           </p>
         </div>
-        <span className={pillClass}>{tone}</span>
+        {renderToneIcon()}
       </div>
-      <p className="mt-4 text-sm leading-6 text-[color:var(--text-muted)]">{hint}</p>
     </article>
   );
 }

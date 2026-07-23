@@ -8,10 +8,8 @@ import {
 
 export default async function TenantUsersPage() {
   const session = assertTenantSession(await getCurrentServerSession());
-  const [initialMemberships, moduleRoleRegistry] = await Promise.all([
-    listMembershipsWithModuleRoles(session.tenantId, session),
-    listModuleRoleRegistry()
-  ]);
+  const initialMemberships = await listMembershipsWithModuleRoles(session.tenantId, session);
+  const moduleRoleRegistry = listModuleRoleRegistry();
 
   return (
     <MembershipManager

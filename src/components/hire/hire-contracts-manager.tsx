@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
-import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type Actor = { id: string; user: { displayName: string | null; email: string } } | null;
 
@@ -195,20 +195,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 const statusLabel = (value: string | null | undefined) =>
   value ? value.replace(/_/g, ' ') : '-';
 
-const formatShortDate = (value: string | null | undefined) => {
-  if (!value) {
-    return '-';
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '-';
-  }
-  return new Intl.DateTimeFormat('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  }).format(date);
-};
+
 
 const formatMoney = (value: string | null | undefined) => {
   if (!value) {
@@ -315,6 +302,7 @@ export function HireContractsManager() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedContractId, setSelectedContractId] = useState<string | null>(null);
+  const [drawerTab, setDrawerTab] = useState<'overview' | 'conversion' | 'offboarding' | 'actions' | 'audit'>('overview');
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionLoading, setActionLoading] = useState<ContractAction>(null);
   const [holdReason, setHoldReason] = useState('');
@@ -326,8 +314,6 @@ export function HireContractsManager() {
   const [extendRemarks, setExtendRemarks] = useState('');
   const [lastWorkingDay, setLastWorkingDay] = useState('');
   const [lastWorkingDayRemarks, setLastWorkingDayRemarks] = useState('');
-  const [terminationDate, setTerminationDate] = useState('');
-  const [terminationRemarks, setTerminationRemarks] = useState('');
   const [offboardingReasonId, setOffboardingReasonId] = useState('');
   const [offboardingLastWorkingDay, setOffboardingLastWorkingDay] = useState('');
   const [offboardingRemarks, setOffboardingRemarks] = useState('');
@@ -438,8 +424,6 @@ export function HireContractsManager() {
     setExtendRemarks('');
     setLastWorkingDay(toDateInputValue(selectedContract.lastWorkingDay));
     setLastWorkingDayRemarks('');
-    setTerminationDate(toDateInputValue(selectedContract.lastWorkingDay ?? selectedContract.currentTerm?.endDate));
-    setTerminationRemarks('');
     setOffboardingReasonId(selectedContract.offboarding?.offboardingReason.id ?? '');
     setOffboardingLastWorkingDay(
       toDateInputValue(selectedContract.offboarding?.lastWorkingDay ?? selectedContract.lastWorkingDay)
@@ -633,16 +617,14 @@ export function HireContractsManager() {
       </div>
 
       <SectionCard
-        label="Contracts"
         title="Contract book"
-        description="Track contractor deployments created from joined offers and review the current commercial term."
       >
         <div className="grid gap-3 border-b border-slate-200 px-5 py-4 md:grid-cols-[minmax(0,1.2fr)_0.95fr_0.8fr_0.8fr_0.8fr]">
           <label className="space-y-2">
             <span className="text-sm font-semibold text-slate-700">Search</span>
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => { setSearch(event.target.value); }}
               placeholder="Candidate, requisition, client"
               className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
             />
@@ -651,7 +633,7 @@ export function HireContractsManager() {
             <span className="text-sm font-semibold text-slate-700">Status</span>
             <select
               value={status}
-              onChange={(event) => setStatus(event.target.value)}
+              onChange={(event) => { setStatus(event.target.value); }}
               className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
             >
               <option value="">All statuses</option>
@@ -674,7 +656,7 @@ export function HireContractsManager() {
           <div className="px-5 py-4 text-sm font-medium text-red-600">{error}</div>
         ) : null}
 
-        <div className="table-grid">
+        <div className="table-grid mt-5">
           <div className="table-grid-header lg:grid-cols-[minmax(0,1.2fr)_0.95fr_0.8fr_0.8fr_0.8fr]">
             <span>Contract</span>
             <span>Commercial</span>
@@ -742,7 +724,10 @@ export function HireContractsManager() {
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => setSelectedContractId(contract.id)}
+                    onClick={() => {
+                      setSelectedContractId(contract.id);
+                      setDrawerTab('overview');
+                    }}
                     className="btn-secondary !rounded-full !px-4 !py-2"
                   >
                     View
@@ -756,8 +741,8 @@ export function HireContractsManager() {
 
       {selectedContract ? (
         <>
-          <button type="button" aria-label="Close contract detail" className="app-drawer-backdrop" onClick={() => setSelectedContractId(null)} />
-          <aside className="app-drawer-panel">
+          <button type="button" aria-label="Close contract detail" className="app-drawer-backdrop" onClick={() => { setSelectedContractId(null); }} />
+          <aside className="app-drawer-panel max-w-4xl">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Contract</p>
@@ -768,764 +753,845 @@ export function HireContractsManager() {
                   {selectedContract.placement.candidateRequisition.candidate.fullName} / {selectedContract.client.name}
                 </p>
               </div>
-              <button type="button" onClick={() => setSelectedContractId(null)} className="btn-secondary !px-4 !py-2">
+              <button type="button" onClick={() => { setSelectedContractId(null); }} className="btn-secondary !px-4 !py-2">
                 Close
               </button>
             </div>
 
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
-              <div className="surface-muted p-4">
-                <p className="section-label">Overview</p>
-                <dl className="mt-3 space-y-2 text-sm">
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Placement type</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedContract.placement.placementType)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Payroll</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedContract.placement.payrollRelationship)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Status</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedContract.status)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Placement date</dt><dd className="font-semibold text-slate-900">{formatShortDate(selectedContract.placement.placementDate)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Onboarding</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedContract.placement.onboardingCase?.overallStatus)}</dd></div>
-                </dl>
-              </div>
-              <div className="surface-muted p-4">
-                <p className="section-label">Commercial</p>
-                <dl className="mt-3 space-y-2 text-sm">
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Client billing</dt><dd className="font-semibold text-slate-900">{formatMoney(selectedContract.clientBillingRateMonthlyInr)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Candidate cost</dt><dd className="font-semibold text-slate-900">{formatMoney(selectedContract.candidateCostMonthlyInr)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Overhead</dt><dd className="font-semibold text-slate-900">{selectedContract.overheadPercent ? `${selectedContract.overheadPercent}%` : '-'}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Billing cycle day</dt><dd className="font-semibold text-slate-900">{selectedContract.billingCycleDay ?? '-'}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">{getContractClosureFieldLabel(selectedContract)}</dt><dd className="font-semibold text-slate-900">{formatShortDate(selectedContract.lastWorkingDay)}</dd></div>
-                </dl>
-              </div>
-              <div className="surface-muted p-4">
-                <p className="section-label">Conversion clause</p>
-                <dl className="mt-3 space-y-2 text-sm">
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Eligible</dt><dd className="font-semibold text-slate-900">{selectedContract.conversionEligible ? 'Yes' : 'No'}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Window</dt><dd className="font-semibold text-slate-900">{selectedContract.windowBasis ? `${statusLabel(selectedContract.windowBasis)} / ${selectedContract.windowDays ?? '-'} days` : '-'}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Window end</dt><dd className="font-semibold text-slate-900">{formatShortDate(selectedContract.derivedAlerts?.conversionWindow.windowEndDate ?? null)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Window remaining</dt><dd className="font-semibold text-slate-900">{describeDaysRemaining(selectedContract.derivedAlerts?.conversionWindow.daysRemaining ?? null)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Fee basis</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedContract.feeBasis)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Fee value</dt><dd className="font-semibold text-slate-900">{formatMoney(selectedContract.feeValue)}</dd></div>
-                </dl>
-              </div>
-              <div className="surface-muted p-4">
-                <p className="section-label">Current term</p>
-                <dl className="mt-3 space-y-2 text-sm">
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Version</dt><dd className="font-semibold text-slate-900">{selectedContract.currentTerm?.version ?? '-'}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">Start</dt><dd className="font-semibold text-slate-900">{formatShortDate(selectedContract.currentTerm?.startDate)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">End</dt><dd className="font-semibold text-slate-900">{formatShortDate(selectedContract.currentTerm?.endDate)}</dd></div>
-                  <div className="flex justify-between gap-4"><dt className="text-slate-500">End remaining</dt><dd className="font-semibold text-slate-900">{describeDaysRemaining(selectedContract.derivedAlerts?.contractEnd.daysRemaining ?? null)}</dd></div>
-                </dl>
-              </div>
+            <div className="flex border-b border-[color:var(--border-soft)] mb-6 gap-6 mt-4" role="tablist" aria-label="Contract detail tabs">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={drawerTab === 'overview'}
+                onClick={() => { setDrawerTab('overview'); }}
+                className={`tab-button ${drawerTab === 'overview' ? 'tab-button-active' : ''}`}
+              >
+                Overview & Terms
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={drawerTab === 'conversion'}
+                onClick={() => { setDrawerTab('conversion'); }}
+                className={`tab-button ${drawerTab === 'conversion' ? 'tab-button-active' : ''}`}
+              >
+                Conversion
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={drawerTab === 'offboarding'}
+                onClick={() => { setDrawerTab('offboarding'); }}
+                className={`tab-button ${drawerTab === 'offboarding' ? 'tab-button-active' : ''}`}
+              >
+                Offboarding
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={drawerTab === 'actions'}
+                onClick={() => { setDrawerTab('actions'); }}
+                className={`tab-button ${drawerTab === 'actions' ? 'tab-button-active' : ''}`}
+              >
+                Actions
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={drawerTab === 'audit'}
+                onClick={() => { setDrawerTab('audit'); }}
+                className={`tab-button ${drawerTab === 'audit' ? 'tab-button-active' : ''}`}
+              >
+                Audit Log
+              </button>
             </div>
 
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
-              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                <p className="section-label !text-amber-700">Conversion alert</p>
-                <p className="mt-2 text-sm text-amber-900">
-                  {selectedContract.derivedAlerts?.conversionWindow.shouldAlertD30
-                    ? `Account owner follow-up is due. Conversion window closes in ${describeDaysRemaining(
-                        selectedContract.derivedAlerts?.conversionWindow.daysRemaining ?? null
-                      ).toLowerCase()}.`
-                    : selectedContract.derivedAlerts?.conversionWindow.isExpired
-                      ? 'Conversion window has already expired for this contract.'
-                      : 'No immediate conversion-window alert on this contract.'}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                <p className="section-label">Contract-end alert</p>
-                <p className="mt-2 text-sm text-slate-700">
-                  {selectedContract.derivedAlerts?.contractEnd.shouldAlertD15
-                    ? `Urgent follow-up: contract end is in ${describeDaysRemaining(
-                        selectedContract.derivedAlerts?.contractEnd.daysRemaining ?? null
-                      ).toLowerCase()}.`
-                    : selectedContract.derivedAlerts?.contractEnd.shouldAlertD45
-                      ? `Upcoming follow-up: contract end is in ${describeDaysRemaining(
-                          selectedContract.derivedAlerts?.contractEnd.daysRemaining ?? null
-                        ).toLowerCase()}.`
-                      : selectedContract.derivedAlerts?.contractEnd.isExpired
-                        ? 'Contract term end date is already past.'
-                        : 'No immediate contract-end alert on this contract.'}
-                </p>
-              </div>
-            </div>
-
-            <div className="mt-6 rounded-3xl border border-slate-200 bg-white p-5">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="section-label">Conversion workflow</p>
-                  <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                    Track notice, fee impact, payroll transition, and confirmation letter in one place.
-                  </p>
-                </div>
-                <span
-                  className={
-                    activeConversion?.status === 'closed'
-                      ? 'status-pill-success'
-                      : activeConversion
-                        ? 'status-pill-warning'
-                        : 'status-pill-neutral'
-                  }
-                >
-                  {activeConversion ? statusLabel(activeConversion.status) : 'Not started'}
-                </span>
-              </div>
-
-              {!selectedContract.conversionEligible ? (
-                <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-                  This contract is not marked conversion eligible, so the transition workflow stays unavailable.
-                </div>
-              ) : !activeConversion ? (
-                <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  <label className="space-y-2">
-                    <FormLabel>Client notified date</FormLabel>
-                    <input
-                      type="date"
-                      value={conversionNotifiedDate}
-                      onChange={(event) => updateConversionNotifiedDate(event.target.value)}
-                      onInput={(event) => updateConversionNotifiedDate((event.target as HTMLInputElement).value)}
-                      className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                    />
-                  </label>
-                  <label className="space-y-2">
-                    <FormLabel>New payroll relationship</FormLabel>
-                    <select
-                      value={conversionPayrollRelationship}
-                      onChange={(event) => setConversionPayrollRelationship(event.target.value)}
-                      className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                    >
-                      <option value="client_payroll">Client payroll</option>
-                      <option value="internal">Internal payroll</option>
-                    </select>
-                  </label>
-                  <label className="space-y-2 md:col-span-2 xl:col-span-3">
-                    <FormLabel>Remarks</FormLabel>
-                    <textarea
-                      value={conversionRemarks}
-                      onChange={(event) => setConversionRemarks(event.target.value)}
-                      rows={3}
-                      placeholder="Capture what triggered the conversion request."
-                      className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                    />
-                  </label>
-                  <div className="md:col-span-2 xl:col-span-3">
-                    <button
-                      type="button"
-                      disabled={actionLoading !== null}
-                      onClick={() =>
-                        selectedContractId
-                          ? void submitConversionAction(
-                              'conversion-initiate',
-                              `/api/v1/hire/contracts/${selectedContractId}/conversion`,
-                              {
-                                notifiedDate: conversionNotifiedDate,
-                                newPayrollRelationship: conversionPayrollRelationship,
-                                remarks: conversionRemarks
-                              }
-                            )
-                          : undefined
-                      }
-                      className="btn-primary inline-flex items-center gap-2"
-                    >
-                      {actionLoading === 'conversion-initiate' ? <InlineSpinner /> : null}
-                      Initiate conversion
-                    </button>
+            {drawerTab === 'overview' || drawerTab === 'conversion' ? (
+              <div className="mt-6 grid gap-4 md:grid-cols-2">
+                {drawerTab === 'overview' ? (
+                  <>
+                    <div className="surface-muted p-4">
+                      <p className="section-label">Overview</p>
+                      <dl className="mt-3 space-y-2 text-sm">
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">Placement type</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedContract.placement.placementType)}</dd></div>
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">Payroll</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedContract.placement.payrollRelationship)}</dd></div>
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">Status</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedContract.status)}</dd></div>
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">Placement date</dt><dd className="font-semibold text-slate-900">{formatShortDate(selectedContract.placement.placementDate)}</dd></div>
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">Onboarding</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedContract.placement.onboardingCase?.overallStatus)}</dd></div>
+                      </dl>
+                    </div>
+                    <div className="surface-muted p-4">
+                      <p className="section-label">Commercial</p>
+                      <dl className="mt-3 space-y-2 text-sm">
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">Client billing</dt><dd className="font-semibold text-slate-900">{formatMoney(selectedContract.clientBillingRateMonthlyInr)}</dd></div>
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">Candidate cost</dt><dd className="font-semibold text-slate-900">{formatMoney(selectedContract.candidateCostMonthlyInr)}</dd></div>
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">Overhead</dt><dd className="font-semibold text-slate-900">{selectedContract.overheadPercent ? `${selectedContract.overheadPercent}%` : '-'}</dd></div>
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">Billing cycle day</dt><dd className="font-semibold text-slate-900">{selectedContract.billingCycleDay ?? '-'}</dd></div>
+                        <div className="flex justify-between gap-4"><dt className="text-slate-500">{getContractClosureFieldLabel(selectedContract)}</dt><dd className="font-semibold text-slate-900">{formatShortDate(selectedContract.lastWorkingDay)}</dd></div>
+                      </dl>
+                    </div>
+                  </>
+                ) : null}
+                {drawerTab === 'conversion' ? (
+                  <div className="surface-muted p-4">
+                    <p className="section-label">Conversion clause</p>
+                    <dl className="mt-3 space-y-2 text-sm">
+                      <div className="flex justify-between gap-4"><dt className="text-slate-500">Eligible</dt><dd className="font-semibold text-slate-900">{selectedContract.conversionEligible ? 'Yes' : 'No'}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="text-slate-500">Window</dt><dd className="font-semibold text-slate-900">{selectedContract.windowBasis ? `${statusLabel(selectedContract.windowBasis)} / ${selectedContract.windowDays ?? '-'} days` : '-'}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="text-slate-500">Window end</dt><dd className="font-semibold text-slate-900">{formatShortDate(selectedContract.derivedAlerts?.conversionWindow.windowEndDate ?? null)}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="text-slate-500">Window remaining</dt><dd className="font-semibold text-slate-900">{describeDaysRemaining(selectedContract.derivedAlerts?.conversionWindow.daysRemaining ?? null)}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="text-slate-500">Fee basis</dt><dd className="font-semibold text-slate-900">{statusLabel(selectedContract.feeBasis)}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="text-slate-500">Fee value</dt><dd className="font-semibold text-slate-900">{formatMoney(selectedContract.feeValue)}</dd></div>
+                    </dl>
                   </div>
-                </div>
-              ) : (
-                <div className="mt-4 space-y-4">
-                  <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                      <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Notified</p>
-                      <p className="mt-2 text-sm font-semibold text-slate-900">
-                        {formatShortDate(activeConversion.notifiedDate)}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                      <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Window end</p>
-                      <p className="mt-2 text-sm font-semibold text-slate-900">
-                        {formatShortDate(activeConversion.windowEndDate)}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                      <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Fee</p>
-                      <p className="mt-2 text-sm font-semibold text-slate-900">
-                        {activeConversion.feeValueComputedInr
-                          ? `${formatMoney(activeConversion.feeValueComputedInr)} (${statusLabel(activeConversion.feeBasis)})`
-                          : activeConversion.withinWindow
-                            ? 'Pending assessment'
-                            : 'Outside window'}
-                      </p>
-                    </div>
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                      <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Target payroll</p>
-                      <p className="mt-2 text-sm font-semibold text-slate-900">
-                        {statusLabel(activeConversion.newPayrollRelationship)}
-                      </p>
-                    </div>
+                ) : null}
+                {drawerTab === 'overview' ? (
+                  <div className="surface-muted p-4">
+                    <p className="section-label">Current term</p>
+                    <dl className="mt-3 space-y-2 text-sm">
+                      <div className="flex justify-between gap-4"><dt className="text-slate-500">Version</dt><dd className="font-semibold text-slate-900">{selectedContract.currentTerm?.version ?? '-'}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="text-slate-500">Start</dt><dd className="font-semibold text-slate-900">{formatShortDate(selectedContract.currentTerm?.startDate)}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="text-slate-500">End</dt><dd className="font-semibold text-slate-900">{formatShortDate(selectedContract.currentTerm?.endDate)}</dd></div>
+                      <div className="flex justify-between gap-4"><dt className="text-slate-500">End remaining</dt><dd className="font-semibold text-slate-900">{describeDaysRemaining(selectedContract.derivedAlerts?.contractEnd.daysRemaining ?? null)}</dd></div>
+                    </dl>
                   </div>
-
-                  <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                      <p className="text-sm font-semibold text-slate-900">Assess fee impact</p>
-                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                        This decides whether the case is within the conversion clause or outside it.
-                      </p>
-                      <button
-                        type="button"
-                        disabled={actionLoading !== null || activeConversion.status !== 'notified'}
-                        onClick={() =>
-                          void submitConversionAction(
-                            'conversion-assess',
-                            `/api/v1/hire/conversions/${activeConversion.id}/assess`,
-                            { remarks: conversionRemarks }
-                          )
-                        }
-                        className="btn-secondary mt-4 inline-flex items-center gap-2"
-                      >
-                        {actionLoading === 'conversion-assess' ? <InlineSpinner /> : null}
-                        Assess fee impact
-                      </button>
-                    </div>
-
-                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                      <p className="text-sm font-semibold text-slate-900">Mark payroll transition</p>
-                      <div className="mt-3 space-y-3">
-                        <label className="space-y-2">
-                          <FormLabel>Transition date</FormLabel>
-                          <input
-                            type="date"
-                            value={conversionTransitionDate}
-                            onChange={(event) => updateConversionTransitionDate(event.target.value)}
-                            onInput={(event) => updateConversionTransitionDate((event.target as HTMLInputElement).value)}
-                            className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          disabled={
-                            actionLoading !== null ||
-                            !['fee_assessed_within_window', 'fee_assessed_outside_window', 'invoice_raised'].includes(
-                              activeConversion.status
-                            )
-                          }
-                          onClick={() =>
-                            void submitConversionAction(
-                              'conversion-transition',
-                              `/api/v1/hire/conversions/${activeConversion.id}/transition`,
-                              {
-                                transitionDate: conversionTransitionDate,
-                                remarks: conversionRemarks
-                              }
-                            )
-                          }
-                          className="btn-primary inline-flex items-center gap-2"
-                        >
-                          {actionLoading === 'conversion-transition' ? <InlineSpinner /> : null}
-                          Mark transitioned
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <p className="text-sm font-semibold text-slate-900">Confirmation letter</p>
-                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                          Create the conversion letter reference after the transition is complete.
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        disabled={actionLoading !== null || !activeConversion.transitionDate}
-                        onClick={() =>
-                          void submitConversionAction(
-                            'conversion-letter',
-                            `/api/v1/hire/conversions/${activeConversion.id}/letter`
-                          )
-                        }
-                        className="btn-secondary inline-flex items-center gap-2"
-                      >
-                        {actionLoading === 'conversion-letter' ? <InlineSpinner /> : null}
-                        Generate letter ref
-                      </button>
-                    </div>
-                    {activeConversion.transitionDate ? (
-                      <p className="mt-3 text-sm text-slate-700">
-                        Transitioned on {formatShortDate(activeConversion.transitionDate)}
-                        {activeConversion.conversionLetterRef
-                          ? ` · Letter ref ${activeConversion.conversionLetterRef}`
-                          : ''}
-                      </p>
-                    ) : null}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="mt-6 surface-muted p-4">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="section-label">Actions</p>
-                  <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                    Keep the running contract updated without leaving this drawer.
-                  </p>
-                </div>
-                <span className={selectedContract.status === 'active' ? 'status-pill-success' : selectedContract.status === 'on_hold' ? 'status-pill-warning' : 'status-pill-neutral'}>
-                  {statusLabel(selectedContract.status)}
-                </span>
+                ) : null}
               </div>
+            ) : null}
 
-              {actionError ? (
-                <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
-                  {actionError}
+            {drawerTab === 'conversion' || drawerTab === 'overview' ? (
+              <div className="mt-6 grid gap-4 md:grid-cols-2">
+                {drawerTab === 'conversion' ? (
+                  <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                    <p className="section-label !text-amber-700">Conversion alert</p>
+                    <p className="mt-2 text-sm text-amber-900">
+                      {selectedContract.derivedAlerts?.conversionWindow.shouldAlertD30
+                        ? `Account owner follow-up is due. Conversion window closes in ${describeDaysRemaining(
+                            selectedContract.derivedAlerts?.conversionWindow.daysRemaining ?? null
+                          ).toLowerCase()}.`
+                        : selectedContract.derivedAlerts?.conversionWindow.isExpired
+                          ? 'Conversion window has already expired for this contract.'
+                          : 'No immediate conversion-window alert on this contract.'}
+                    </p>
+                  </div>
+                ) : null}
+                {drawerTab === 'overview' ? (
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <p className="section-label">Contract-end alert</p>
+                    <p className="mt-2 text-sm text-slate-700">
+                      {selectedContract.derivedAlerts?.contractEnd.shouldAlertD15
+                        ? `Urgent follow-up: contract end is in ${describeDaysRemaining(
+                            selectedContract.derivedAlerts?.contractEnd.daysRemaining ?? null
+                          ).toLowerCase()}.`
+                        : selectedContract.derivedAlerts?.contractEnd.shouldAlertD45
+                          ? `Upcoming follow-up: contract end is in ${describeDaysRemaining(
+                              selectedContract.derivedAlerts?.contractEnd.daysRemaining ?? null
+                            ).toLowerCase()}.`
+                          : selectedContract.derivedAlerts?.contractEnd.isExpired
+                            ? 'Contract term end date is already past.'
+                            : 'No immediate contract-end alert on this contract.'}
+                    </p>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {drawerTab === 'conversion' ? (
+              <div className="mt-6 rounded-3xl border border-slate-200 bg-white p-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="section-label">Conversion workflow</p>
+                    <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                      Track notice, fee impact, payroll transition, and confirmation letter in one place.
+                    </p>
+                  </div>
+                  <span
+                    className={
+                      activeConversion?.status === 'closed'
+                        ? 'status-pill-success'
+                        : activeConversion
+                          ? 'status-pill-warning'
+                          : 'status-pill-neutral'
+                    }
+                  >
+                    {activeConversion ? statusLabel(activeConversion.status) : 'Not started'}
+                  </span>
                 </div>
-              ) : null}
 
-              <div className="mt-4 grid gap-4 xl:grid-cols-2">
-                <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <p className="text-sm font-semibold text-slate-900">Hold or resume</p>
-                  <div className="mt-3 space-y-3">
+                {!selectedContract.conversionEligible ? (
+                  <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                    This contract is not marked conversion eligible, so the transition workflow stays unavailable.
+                  </div>
+                ) : !activeConversion ? (
+                  <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                     <label className="space-y-2">
-                      <FormLabel>Reason</FormLabel>
+                      <FormLabel>Client notified date</FormLabel>
+                      <input
+                        type="date"
+                        value={conversionNotifiedDate}
+                        onChange={(event) => { updateConversionNotifiedDate(event.target.value); }}
+                        onInput={(event) => { updateConversionNotifiedDate((event.target as HTMLInputElement).value); }}
+                        className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                      />
+                    </label>
+                    <label className="space-y-2">
+                      <FormLabel>New payroll relationship</FormLabel>
+                      <select
+                        value={conversionPayrollRelationship}
+                        onChange={(event) => { setConversionPayrollRelationship(event.target.value); }}
+                        className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                      >
+                        <option value="client_payroll">Client payroll</option>
+                        <option value="internal">Internal payroll</option>
+                      </select>
+                    </label>
+                    <label className="space-y-2 md:col-span-2 xl:col-span-3">
+                      <FormLabel>Remarks</FormLabel>
                       <textarea
-                        value={selectedContract.status === 'on_hold' ? resumeReason : holdReason}
-                        onChange={(event) =>
-                          selectedContract.status === 'on_hold'
-                            ? setResumeReason(event.target.value)
-                            : setHoldReason(event.target.value)
-                        }
+                        value={conversionRemarks}
+                        onChange={(event) => { setConversionRemarks(event.target.value); }}
                         rows={3}
-                        placeholder={selectedContract.status === 'on_hold' ? 'Why is this contract resuming?' : 'Why is this contract going on hold?'}
+                        placeholder="Capture what triggered the conversion request."
                         className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
                       />
                     </label>
-                    {selectedContract.status === 'on_hold' ? (
+                    <div className="md:col-span-2 xl:col-span-3">
                       <button
                         type="button"
                         disabled={actionLoading !== null}
-                        onClick={() => void submitContractAction('resume', 'resume', { reason: resumeReason })}
-                        className="btn-secondary inline-flex items-center gap-2"
-                      >
-                        {actionLoading === 'resume' ? <InlineSpinner /> : null}
-                        Resume contract
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        disabled={actionLoading !== null || selectedContract.status === 'terminated' || selectedContract.status === 'completed'}
-                        onClick={() => void submitContractAction('hold', 'hold', { reason: holdReason })}
-                        className="btn-secondary inline-flex items-center gap-2"
-                      >
-                        {actionLoading === 'hold' ? <InlineSpinner /> : null}
-                        Put on hold
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                  <p className="text-sm font-semibold text-slate-900">Record last working day</p>
-                  <div className="mt-3 grid gap-3 md:grid-cols-2">
-                    <label className="space-y-2">
-                      <FormLabel>Last working day</FormLabel>
-                      <input
-                        type="date"
-                        value={lastWorkingDay}
-                        onChange={(event) => setLastWorkingDay(event.target.value)}
-                        className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                      />
-                    </label>
-                    <label className="space-y-2 md:col-span-2">
-                      <FormLabel>Remarks</FormLabel>
-                      <textarea
-                        value={lastWorkingDayRemarks}
-                        onChange={(event) => setLastWorkingDayRemarks(event.target.value)}
-                        rows={3}
-                        placeholder="Capture why this exit date changed."
-                        className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                      />
-                    </label>
-                    <div className="md:col-span-2">
-                      <button
-                        type="button"
-                        disabled={actionLoading !== null || selectedContract.status === 'terminated'}
-                        onClick={() => void submitLastWorkingDay()}
-                        className="btn-secondary inline-flex items-center gap-2"
-                      >
-                        {actionLoading === 'lwd' ? <InlineSpinner /> : null}
-                        Save LWD
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-200 bg-white p-4 xl:col-span-2">
-                  <p className="text-sm font-semibold text-slate-900">Extend contract term</p>
-                  <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                    <label className="space-y-2">
-                      <FormLabel>New term start</FormLabel>
-                      <input
-                        type="date"
-                        value={extendStartDate}
-                        onChange={(event) => setExtendStartDate(event.target.value)}
-                        className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                      />
-                    </label>
-                    <label className="space-y-2">
-                      <FormLabel>New term end</FormLabel>
-                      <input
-                        type="date"
-                        value={extendEndDate}
-                        onChange={(event) => setExtendEndDate(event.target.value)}
-                        className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                      />
-                    </label>
-                    <label className="space-y-2">
-                      <FormLabel>Client billing monthly</FormLabel>
-                      <input
-                        type="number"
-                        min="0"
-                        value={extendBillingRate}
-                        onChange={(event) => setExtendBillingRate(event.target.value)}
-                        placeholder="Monthly billing"
-                        className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                      />
-                    </label>
-                    <label className="space-y-2">
-                      <FormLabel>Candidate cost monthly</FormLabel>
-                      <input
-                        type="number"
-                        min="0"
-                        value={extendCandidateCost}
-                        onChange={(event) => setExtendCandidateCost(event.target.value)}
-                        placeholder="Monthly cost"
-                        className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                      />
-                    </label>
-                    <label className="space-y-2 md:col-span-2 xl:col-span-4">
-                      <FormLabel>Remarks</FormLabel>
-                      <textarea
-                        value={extendRemarks}
-                        onChange={(event) => setExtendRemarks(event.target.value)}
-                        rows={3}
-                        placeholder="What changed in this renewed term?"
-                        className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                      />
-                    </label>
-                    <div className="xl:col-span-4">
-                      <button
-                        type="button"
-                        disabled={actionLoading !== null || selectedContract.status === 'terminated' || selectedContract.status === 'completed'}
                         onClick={() =>
-                          void submitContractAction('extend', 'extend', {
-                            startDate: extendStartDate,
-                            endDate: extendEndDate || null,
-                            clientBillingRateMonthlyInr: extendBillingRate === '' ? null : Number(extendBillingRate),
-                            candidateCostMonthlyInr: extendCandidateCost === '' ? null : Number(extendCandidateCost),
-                            remarks: extendRemarks
-                          })
+                          selectedContractId
+                            ? void submitConversionAction(
+                                'conversion-initiate',
+                                `/api/v1/hire/contracts/${selectedContractId}/conversion`,
+                                {
+                                  notifiedDate: conversionNotifiedDate,
+                                  newPayrollRelationship: conversionPayrollRelationship,
+                                  remarks: conversionRemarks
+                                }
+                              )
+                            : undefined
                         }
                         className="btn-primary inline-flex items-center gap-2"
                       >
-                        {actionLoading === 'extend' ? <InlineSpinner /> : null}
-                        Add new term
+                        {actionLoading === 'conversion-initiate' ? <InlineSpinner /> : null}
+                        Initiate conversion
                       </button>
                     </div>
                   </div>
+                ) : (
+                  <div className="mt-4 space-y-4">
+                    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Notified</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {formatShortDate(activeConversion.notifiedDate)}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Window end</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {formatShortDate(activeConversion.windowEndDate)}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Fee</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {activeConversion.feeValueComputedInr
+                            ? `${formatMoney(activeConversion.feeValueComputedInr)} (${statusLabel(activeConversion.feeBasis)})`
+                            : activeConversion.withinWindow
+                              ? 'Pending assessment'
+                              : 'Outside window'}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Target payroll</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {statusLabel(activeConversion.newPayrollRelationship)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-4 xl:grid-cols-[1.1fr_0.9fr]">
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                        <p className="text-sm font-semibold text-slate-900">Assess fee impact</p>
+                        <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                          This decides whether the case is within the conversion clause or outside it.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={actionLoading !== null || activeConversion.status !== 'notified'}
+                          onClick={() =>
+                            void submitConversionAction(
+                              'conversion-assess',
+                              `/api/v1/hire/conversions/${activeConversion.id}/assess`,
+                              { remarks: conversionRemarks }
+                            )
+                          }
+                          className="btn-secondary mt-4 inline-flex items-center gap-2"
+                        >
+                          {actionLoading === 'conversion-assess' ? <InlineSpinner /> : null}
+                          Assess fee impact
+                        </button>
+                      </div>
+
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                        <p className="text-sm font-semibold text-slate-900">Mark payroll transition</p>
+                        <div className="mt-3 space-y-3">
+                          <label className="space-y-2">
+                            <FormLabel>Transition date</FormLabel>
+                            <input
+                              type="date"
+                              value={conversionTransitionDate}
+                              onChange={(event) => { updateConversionTransitionDate(event.target.value); }}
+                              onInput={(event) => { updateConversionTransitionDate((event.target as HTMLInputElement).value); }}
+                              className="w-full rounded-2xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                            />
+                          </label>
+                          <button
+                            type="button"
+                            disabled={
+                              actionLoading !== null ||
+                              !['fee_assessed_within_window', 'fee_assessed_outside_window', 'invoice_raised'].includes(
+                                activeConversion.status
+                              )
+                            }
+                            onClick={() =>
+                              void submitConversionAction(
+                                'conversion-transition',
+                                `/api/v1/hire/conversions/${activeConversion.id}/transition`,
+                                {
+                                  transitionDate: conversionTransitionDate,
+                                  remarks: conversionRemarks
+                                }
+                              )
+                            }
+                            className="btn-primary inline-flex items-center gap-2"
+                          >
+                            {actionLoading === 'conversion-transition' ? <InlineSpinner /> : null}
+                            Mark transitioned
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <p className="text-sm font-semibold text-slate-900">Confirmation letter</p>
+                          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                            Create the conversion letter reference after the transition is complete.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={actionLoading !== null || !activeConversion.transitionDate}
+                          onClick={() =>
+                            void submitConversionAction(
+                              'conversion-letter',
+                              `/api/v1/hire/conversions/${activeConversion.id}/letter`
+                            )
+                          }
+                          className="btn-secondary inline-flex items-center gap-2"
+                        >
+                          {actionLoading === 'conversion-letter' ? <InlineSpinner /> : null}
+                          Generate letter ref
+                        </button>
+                      </div>
+                      {activeConversion.transitionDate ? (
+                        <p className="mt-3 text-sm text-slate-700">
+                          Transitioned on {formatShortDate(activeConversion.transitionDate)}
+                          {activeConversion.conversionLetterRef
+                            ? ` · Letter ref ${activeConversion.conversionLetterRef}`
+                            : ''}
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {drawerTab === 'actions' ? (
+              <div className="mt-6 surface-muted p-4">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="section-label">Actions</p>
+                    <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                      Keep the running contract updated without leaving this drawer.
+                    </p>
+                  </div>
+                  <span className={selectedContract.status === 'active' ? 'status-pill-success' : selectedContract.status === 'on_hold' ? 'status-pill-warning' : 'status-pill-neutral'}>
+                    {statusLabel(selectedContract.status)}
+                  </span>
                 </div>
 
-                <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 xl:col-span-2">
-                  <div className="flex flex-wrap items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-rose-700">Offboarding workflow</p>
-                      <p className="mt-1 text-sm text-rose-900/80">
-                        Capture exit reason, agency asset recovery, access closure, settlement, and final completion.
-                      </p>
+                {actionError ? (
+                  <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+                    {actionError}
+                  </div>
+                ) : null}
+
+                <div className="mt-4 grid gap-4 xl:grid-cols-2">
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <p className="text-sm font-semibold text-slate-900">Hold or resume</p>
+                    <div className="mt-3 space-y-3">
+                      <label className="space-y-2">
+                        <FormLabel>Reason</FormLabel>
+                        <textarea
+                          value={selectedContract.status === 'on_hold' ? resumeReason : holdReason}
+                          onChange={(event) => {
+                            if (selectedContract.status === 'on_hold') {
+                              setResumeReason(event.target.value);
+                            } else {
+                              setHoldReason(event.target.value);
+                            }
+                          }}
+                          rows={3}
+                          placeholder={selectedContract.status === 'on_hold' ? 'Why is this contract resuming?' : 'Why is this contract going on hold?'}
+                          className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                        />
+                      </label>
+                      {selectedContract.status === 'on_hold' ? (
+                        <button
+                          type="button"
+                          disabled={actionLoading !== null}
+                          onClick={() => void submitContractAction('resume', 'resume', { reason: resumeReason })}
+                          className="btn-secondary inline-flex items-center gap-2"
+                        >
+                          {actionLoading === 'resume' ? <InlineSpinner /> : null}
+                          Resume contract
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={actionLoading !== null || selectedContract.status === 'terminated' || selectedContract.status === 'completed'}
+                          onClick={() => void submitContractAction('hold', 'hold', { reason: holdReason })}
+                          className="btn-secondary inline-flex items-center gap-2"
+                        >
+                          {actionLoading === 'hold' ? <InlineSpinner /> : null}
+                          Put on hold
+                        </button>
+                      )}
                     </div>
-                    <span className="status-pill-neutral">
-                      {selectedContract.offboarding ? statusLabel(selectedContract.offboarding.status) : 'Not started'}
-                    </span>
                   </div>
 
-                  {!selectedContract.offboarding ? (
-                    <div className="mt-4 grid gap-3 md:grid-cols-2">
-                      <label className="space-y-2">
-                        <FormLabel>Offboarding reason</FormLabel>
-                        <select
-                          value={offboardingReasonId}
-                          onChange={(event) => setOffboardingReasonId(event.target.value)}
-                          className="w-full rounded-2xl border border-rose-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-300"
-                        >
-                          <option value="">Select offboarding reason</option>
-                          {offboardingReasons.map((reason) => (
-                            <option key={reason.id} value={reason.id}>
-                              {reason.value}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                    <p className="text-sm font-semibold text-slate-900">Record last working day</p>
+                    <div className="mt-3 grid gap-3 md:grid-cols-2">
                       <label className="space-y-2">
                         <FormLabel>Last working day</FormLabel>
                         <input
                           type="date"
-                          value={offboardingLastWorkingDay}
-                          onChange={(event) => setOffboardingLastWorkingDay(event.target.value)}
-                          className="w-full rounded-2xl border border-rose-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-300"
+                          value={lastWorkingDay}
+                          onChange={(event) => { setLastWorkingDay(event.target.value); }}
+                          className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
                         />
                       </label>
                       <label className="space-y-2 md:col-span-2">
-                        <FormLabel>Initiation remarks</FormLabel>
+                        <FormLabel>Remarks</FormLabel>
                         <textarea
-                          value={offboardingRemarks}
-                          onChange={(event) => setOffboardingRemarks(event.target.value)}
+                          value={lastWorkingDayRemarks}
+                          onChange={(event) => { setLastWorkingDayRemarks(event.target.value); }}
                           rows={3}
-                          placeholder="Why is this placement exiting?"
-                          className="min-h-[92px] w-full rounded-2xl border border-rose-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-300"
+                          placeholder="Capture why this exit date changed."
+                          className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
                         />
                       </label>
                       <div className="md:col-span-2">
                         <button
                           type="button"
-                          disabled={actionLoading !== null || !offboardingReasonId}
-                          onClick={() => void submitOffboardingInitiation()}
-                          className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+                          disabled={actionLoading !== null || selectedContract.status === 'terminated'}
+                          onClick={() => void submitLastWorkingDay()}
+                          className="btn-secondary inline-flex items-center gap-2"
                         >
-                          {actionLoading === 'offboarding-initiate' ? <InlineSpinner /> : null}
-                          Start offboarding
+                          {actionLoading === 'lwd' ? <InlineSpinner /> : null}
+                          Save LWD
                         </button>
                       </div>
                     </div>
-                  ) : (
-                    <div className="mt-4 space-y-4">
-                      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-                        <div className="rounded-2xl border border-rose-200 bg-white p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Reason</p>
-                          <p className="mt-2 text-sm font-semibold text-slate-900">
-                            {selectedContract.offboarding.offboardingReason.value}
-                          </p>
-                        </div>
-                        <div className="rounded-2xl border border-rose-200 bg-white p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">LWD</p>
-                          <div className="mt-3 space-y-3">
-                            <input
-                              type="date"
-                              value={offboardingLastWorkingDay}
-                              onChange={(event) => setOffboardingLastWorkingDay(event.target.value)}
-                              disabled={isOffboardingLocked}
-                              className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300 disabled:cursor-not-allowed disabled:bg-slate-50"
-                            />
-                            <button
-                              type="button"
-                              disabled={actionLoading !== null || isOffboardingLocked || !offboardingLastWorkingDay}
-                              onClick={() =>
-                                void submitOffboardingUpdate({
-                                  lastWorkingDay: offboardingLastWorkingDay
-                                })
-                              }
-                              className="btn-secondary inline-flex items-center gap-2"
-                            >
-                              {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
-                              Save offboarding LWD
-                            </button>
-                          </div>
-                        </div>
-                        <div className="rounded-2xl border border-rose-200 bg-white p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Settlement</p>
-                          <p className="mt-2 text-sm font-semibold text-slate-900">
-                            {statusLabel(selectedContract.offboarding.finalSettlementStatus)}
-                          </p>
-                        </div>
-                        <div className="rounded-2xl border border-rose-200 bg-white p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Guarantee</p>
-                          <p className="mt-2 text-sm font-semibold text-slate-900">
-                            {selectedContract.offboarding.replacementGuaranteeOutcome
-                              ? statusLabel(selectedContract.offboarding.replacementGuaranteeOutcome)
-                              : 'No breach'}
-                          </p>
-                        </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-slate-200 bg-white p-4 xl:col-span-2">
+                    <p className="text-sm font-semibold text-slate-900">Extend contract term</p>
+                    <div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                      <label className="space-y-2">
+                        <FormLabel>New term start</FormLabel>
+                        <input
+                          type="date"
+                          value={extendStartDate}
+                          onChange={(event) => { setExtendStartDate(event.target.value); }}
+                          className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                        />
+                      </label>
+                      <label className="space-y-2">
+                        <FormLabel>New term end</FormLabel>
+                        <input
+                          type="date"
+                          value={extendEndDate}
+                          onChange={(event) => { setExtendEndDate(event.target.value); }}
+                          className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                        />
+                      </label>
+                      <label className="space-y-2">
+                        <FormLabel>Client billing monthly</FormLabel>
+                        <input
+                          type="number"
+                          min="0"
+                          value={extendBillingRate}
+                          onChange={(event) => { setExtendBillingRate(event.target.value); }}
+                          placeholder="Monthly billing"
+                          className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                        />
+                      </label>
+                      <label className="space-y-2">
+                        <FormLabel>Candidate cost monthly</FormLabel>
+                        <input
+                          type="number"
+                          min="0"
+                          value={extendCandidateCost}
+                          onChange={(event) => { setExtendCandidateCost(event.target.value); }}
+                          placeholder="Monthly cost"
+                          className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                        />
+                      </label>
+                      <label className="space-y-2 md:col-span-2 xl:col-span-4">
+                        <FormLabel>Remarks</FormLabel>
+                        <textarea
+                          value={extendRemarks}
+                          onChange={(event) => { setExtendRemarks(event.target.value); }}
+                          rows={3}
+                          placeholder="What changed in this renewed term?"
+                          className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                        />
+                      </label>
+                      <div className="xl:col-span-4">
+                        <button
+                          type="button"
+                          disabled={actionLoading !== null || selectedContract.status === 'terminated' || selectedContract.status === 'completed'}
+                          onClick={() =>
+                            void submitContractAction('extend', 'extend', {
+                              startDate: extendStartDate,
+                              endDate: extendEndDate || null,
+                              clientBillingRateMonthlyInr: extendBillingRate === '' ? null : Number(extendBillingRate),
+                              candidateCostMonthlyInr: extendCandidateCost === '' ? null : Number(extendCandidateCost),
+                              remarks: extendRemarks
+                            })
+                          }
+                          className="btn-primary inline-flex items-center gap-2"
+                        >
+                          {actionLoading === 'extend' ? <InlineSpinner /> : null}
+                          Add new term
+                        </button>
                       </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : null}
 
-                      <div className="grid gap-4 xl:grid-cols-2">
-                        <div className="rounded-2xl border border-rose-200 bg-white p-4">
-                          <p className="text-sm font-semibold text-slate-900">Asset clearance</p>
-                          <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                            Only agency-provided onboarding assets need recovery before completion.
-                          </p>
-                          {agencyAssets.length === 0 ? (
-                            <p className="mt-3 text-sm text-slate-600">No agency-provided assets were issued on this case.</p>
-                          ) : (
-                            <div className="mt-3 space-y-3">
-                              <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
-                                {agencyAssets.map((asset) => asset.assetAccessType.name).join(', ')}
-                              </div>
-                              <label className="space-y-2">
-                                <FormLabel>Checklist reference</FormLabel>
-                                <input
-                                  value={offboardingChecklistRef}
-                                  onChange={(event) => setOffboardingChecklistRef(event.target.value)}
-                                  placeholder="Asset return checklist ref"
-                                  className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                                />
-                              </label>
-                              <button
-                                type="button"
-                                disabled={actionLoading !== null || isOffboardingLocked}
-                                onClick={() =>
-                                  void submitOffboardingUpdate({
-                                    assetReturnChecklistRef: offboardingChecklistRef || null,
-                                    assetReturnComplete: true
-                                  })
-                                }
-                                className="btn-secondary inline-flex items-center gap-2"
-                              >
-                                {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
-                                Mark assets returned
-                              </button>
-                            </div>
-                          )}
-                        </div>
+            {drawerTab === 'offboarding' ? (
+              <div className="mt-6 rounded-2xl border border-rose-200 bg-rose-50 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-rose-700">Offboarding workflow</p>
+                    <p className="mt-1 text-sm text-rose-900/80">
+                      Capture exit reason, agency asset recovery, access closure, settlement, and final completion.
+                    </p>
+                  </div>
+                  <span className="status-pill-neutral">
+                    {selectedContract.offboarding ? statusLabel(selectedContract.offboarding.status) : 'Not started'}
+                  </span>
+                </div>
 
-                        <div className="rounded-2xl border border-rose-200 bg-white p-4">
-                          <p className="text-sm font-semibold text-slate-900">Access and settlement</p>
-                          <div className="mt-3 space-y-3">
-                            <button
-                              type="button"
-                              disabled={
-                                actionLoading !== null ||
-                                selectedContract.offboarding.accessDeprovisionComplete ||
-                                isOffboardingLocked
-                              }
-                              onClick={() =>
-                                void submitOffboardingUpdate({
-                                  accessDeprovisionComplete: true
-                                })
-                              }
-                              className="btn-secondary inline-flex items-center gap-2"
-                            >
-                              {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
-                              {selectedContract.offboarding.accessDeprovisionComplete
-                                ? 'Access de-provisioned'
-                                : 'Mark access de-provisioned'}
-                            </button>
-
-                            <label className="space-y-2">
-                              <FormLabel>Final settlement status</FormLabel>
-                              <select
-                                value={offboardingSettlementStatus}
-                                onChange={(event) => setOffboardingSettlementStatus(event.target.value)}
-                                className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                              >
-                                <option value="pending">Pending</option>
-                                <option value="in_progress">In progress</option>
-                                <option value="completed">Completed</option>
-                                <option value="waived">Waived</option>
-                              </select>
-                            </label>
-                            <label className="space-y-2">
-                              <FormLabel>Settlement remarks</FormLabel>
-                              <textarea
-                                value={offboardingSettlementRemarks}
-                                onChange={(event) => setOffboardingSettlementRemarks(event.target.value)}
-                                rows={3}
-                                placeholder="Pro-rata settlement or final payout note"
-                                className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                              />
-                            </label>
-                            <div className="flex flex-wrap gap-3">
-                              <button
-                                type="button"
-                                disabled={actionLoading !== null || isOffboardingLocked}
-                                onClick={() =>
-                                  void submitOffboardingUpdate({
-                                    finalSettlementStatus: offboardingSettlementStatus,
-                                    finalSettlementRemarks: offboardingSettlementRemarks || null
-                                  })
-                                }
-                                className="btn-secondary inline-flex items-center gap-2"
-                              >
-                                {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
-                                Save settlement
-                              </button>
-                              {!selectedContract.offboarding.abscondingFlagSet ? (
-                                <button
-                                  type="button"
-                                  disabled={actionLoading !== null || isOffboardingLocked}
-                                  onClick={() =>
-                                    void submitOffboardingUpdate({
-                                      setAbscondingFlag: true
-                                    })
-                                  }
-                                  className="inline-flex items-center gap-2 rounded-full border border-rose-300 bg-white px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100"
-                                >
-                                  Mark absconding
-                                </button>
-                              ) : (
-                                <span className="status-pill-warning">Absconding flag active</span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-
+                {!selectedContract.offboarding ? (
+                  <div className="mt-4 grid gap-3 md:grid-cols-2">
+                    <label className="space-y-2">
+                      <FormLabel>Offboarding reason</FormLabel>
+                      <select
+                        value={offboardingReasonId}
+                        onChange={(event) => { setOffboardingReasonId(event.target.value); }}
+                        className="w-full rounded-2xl border border-rose-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-300"
+                      >
+                        <option value="">Select offboarding reason</option>
+                        {offboardingReasons.map((reason) => (
+                          <option key={reason.id} value={reason.id}>
+                            {reason.value}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="space-y-2">
+                      <FormLabel>Last working day</FormLabel>
+                      <input
+                        type="date"
+                        value={offboardingLastWorkingDay}
+                        onChange={(event) => { setOffboardingLastWorkingDay(event.target.value); }}
+                        className="w-full rounded-2xl border border-rose-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-300"
+                      />
+                    </label>
+                    <label className="space-y-2 md:col-span-2">
+                      <FormLabel>Initiation remarks</FormLabel>
+                      <textarea
+                        value={offboardingRemarks}
+                        onChange={(event) => { setOffboardingRemarks(event.target.value); }}
+                        rows={3}
+                        placeholder="Why is this placement exiting?"
+                        className="min-h-[92px] w-full rounded-2xl border border-rose-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-rose-300"
+                      />
+                    </label>
+                    <div className="md:col-span-2">
+                      <button
+                        type="button"
+                        disabled={actionLoading !== null || !offboardingReasonId}
+                        onClick={() => void submitOffboardingInitiation()}
+                        className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {actionLoading === 'offboarding-initiate' ? <InlineSpinner /> : null}
+                        Start offboarding
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-4 space-y-4">
+                    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
                       <div className="rounded-2xl border border-rose-200 bg-white p-4">
-                        <p className="text-sm font-semibold text-slate-900">Exit interview and closure</p>
-                        <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
-                          <label className="space-y-2 md:col-span-3">
-                            <FormLabel>Exit interview notes</FormLabel>
-                            <textarea
-                              value={offboardingExitRemarks}
-                              onChange={(event) => setOffboardingExitRemarks(event.target.value)}
-                              rows={3}
-                              placeholder="Capture feedback, risks, or recovery notes"
-                              className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
-                            />
-                          </label>
+                        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Reason</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {selectedContract.offboarding.offboardingReason.value}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-rose-200 bg-white p-4">
+                        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">LWD</p>
+                        <div className="mt-3 space-y-3">
+                          <input
+                            type="date"
+                            value={offboardingLastWorkingDay}
+                            onChange={(event) => { setOffboardingLastWorkingDay(event.target.value); }}
+                            disabled={isOffboardingLocked}
+                            className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300 disabled:cursor-not-allowed disabled:bg-slate-50"
+                          />
                           <button
                             type="button"
-                            disabled={actionLoading !== null || isOffboardingLocked}
-                            onClick={() => {
-                              const resolvedLastWorkingDay = resolveOffboardingLastWorkingDayInput();
+                            disabled={actionLoading !== null || isOffboardingLocked || !offboardingLastWorkingDay}
+                            onClick={() =>
                               void submitOffboardingUpdate({
-                                lastWorkingDay: resolvedLastWorkingDay || null,
-                                exitInterviewDone: true,
-                                exitInterviewRemarks: offboardingExitRemarks || null
-                              });
-                            }}
+                                lastWorkingDay: offboardingLastWorkingDay
+                              })
+                            }
                             className="btn-secondary inline-flex items-center gap-2"
                           >
                             {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
-                            Record exit interview
-                          </button>
-                          <button
-                            type="button"
-                            disabled={actionLoading !== null || isOffboardingLocked}
-                            onClick={() => {
-                              const resolvedLastWorkingDay = resolveOffboardingLastWorkingDayInput();
-                              if (!resolvedLastWorkingDay && !selectedContract.offboarding?.lastWorkingDay) {
-                                setActionError(
-                                  'Last working day is required before offboarding can be completed.'
-                                );
-                                return;
-                              }
-                              void submitOffboardingUpdate({
-                                lastWorkingDay: resolvedLastWorkingDay || null,
-                                complete: true
-                              });
-                            }}
-                            className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
-                            Complete offboarding
+                            Save offboarding LWD
                           </button>
                         </div>
                       </div>
+                      <div className="rounded-2xl border border-rose-200 bg-white p-4">
+                        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Settlement</p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {statusLabel(selectedContract.offboarding.finalSettlementStatus)}
+                        </p>
+                      </div>
+                      <div className="rounded-2xl border border-rose-200 bg-white p-4">
+                        <p className="text-xs font-semibold uppercase tracking-[0.3em] text-slate-500">Guarantee</p>
+                        <div className="mt-2">
+                          {selectedContract.offboarding.replacementGuaranteeOutcome ? (
+                            selectedContract.offboarding.replacementGuaranteeOutcome === 'replacement_due' ? (
+                              <span className="inline-block px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-200">
+                                ⚠️ Replacement Due
+                              </span>
+                            ) : (
+                              <span className="inline-block px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-900 border border-emerald-200">
+                                ✓ {statusLabel(selectedContract.offboarding.replacementGuaranteeOutcome)}
+                              </span>
+                            )
+                          ) : (
+                            <span className="text-sm font-semibold text-slate-600">No breach</span>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  )}
-                </div>
-              </div>
-            </div>
 
-            <div className="mt-6 grid gap-4 md:grid-cols-2">
-              <div className="surface-muted p-4">
+                    <div className="grid gap-4 xl:grid-cols-2">
+                      <div className="rounded-2xl border border-rose-200 bg-white p-4">
+                        <p className="text-sm font-semibold text-slate-900">Asset clearance</p>
+                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                          Only agency-provided onboarding assets need recovery before completion.
+                        </p>
+                        {agencyAssets.length === 0 ? (
+                          <p className="mt-3 text-sm text-slate-600">No agency-provided assets were issued on this case.</p>
+                        ) : (
+                          <div className="mt-3 space-y-3">
+                            <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                              {agencyAssets.map((asset) => asset.assetAccessType.name).join(', ')}
+                            </div>
+                            <label className="space-y-2">
+                              <FormLabel>Checklist reference</FormLabel>
+                              <input
+                                value={offboardingChecklistRef}
+                                onChange={(event) => { setOffboardingChecklistRef(event.target.value); }}
+                                placeholder="Asset return checklist ref"
+                                className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              disabled={actionLoading !== null || isOffboardingLocked}
+                              onClick={() =>
+                                void submitOffboardingUpdate({
+                                  assetReturnChecklistRef: offboardingChecklistRef || null,
+                                  assetReturnComplete: true
+                                })
+                              }
+                              className="btn-secondary inline-flex items-center gap-2"
+                            >
+                              {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
+                              Mark assets returned
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="rounded-2xl border border-rose-200 bg-white p-4">
+                        <p className="text-sm font-semibold text-slate-900">Access and settlement</p>
+                        <div className="mt-3 space-y-3">
+                          <button
+                            type="button"
+                            disabled={
+                              actionLoading !== null ||
+                              selectedContract.offboarding.accessDeprovisionComplete ||
+                              isOffboardingLocked
+                            }
+                            onClick={() =>
+                              void submitOffboardingUpdate({
+                                accessDeprovisionComplete: true
+                              })
+                            }
+                            className="btn-secondary inline-flex items-center gap-2"
+                          >
+                            {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
+                            {selectedContract.offboarding.accessDeprovisionComplete
+                              ? 'Access de-provisioned'
+                              : 'Mark access de-provisioned'}
+                          </button>
+
+                          <label className="space-y-2">
+                            <FormLabel>Final settlement status</FormLabel>
+                            <select
+                              value={offboardingSettlementStatus}
+                              onChange={(event) => { setOffboardingSettlementStatus(event.target.value); }}
+                              className="w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                            >
+                              <option value="pending">Pending</option>
+                              <option value="in_progress">In progress</option>
+                              <option value="completed">Completed</option>
+                              <option value="waived">Waived</option>
+                            </select>
+                          </label>
+                          <label className="space-y-2">
+                            <FormLabel>Settlement remarks</FormLabel>
+                            <textarea
+                              value={offboardingSettlementRemarks}
+                              onChange={(event) => { setOffboardingSettlementRemarks(event.target.value); }}
+                              rows={3}
+                              placeholder="Pro-rata settlement or final payout note"
+                              className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                            />
+                          </label>
+                          <div className="flex flex-wrap gap-3">
+                            <button
+                              type="button"
+                              disabled={actionLoading !== null || isOffboardingLocked}
+                              onClick={() =>
+                                void submitOffboardingUpdate({
+                                  finalSettlementStatus: offboardingSettlementStatus,
+                                  finalSettlementRemarks: offboardingSettlementRemarks || null
+                                })
+                              }
+                              className="btn-secondary inline-flex items-center gap-2"
+                            >
+                              {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
+                              Save settlement
+                            </button>
+                            {!selectedContract.offboarding.abscondingFlagSet ? (
+                              <button
+                                type="button"
+                                disabled={actionLoading !== null || isOffboardingLocked}
+                                onClick={() =>
+                                  void submitOffboardingUpdate({
+                                    setAbscondingFlag: true
+                                  })
+                                }
+                                className="inline-flex items-center gap-2 rounded-full border border-rose-300 bg-white px-4 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-100"
+                              >
+                                Mark absconding
+                              </button>
+                            ) : (
+                              <span className="status-pill-warning">Absconding flag active</span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="rounded-2xl border border-rose-200 bg-white p-4">
+                      <p className="text-sm font-semibold text-slate-900">Exit interview and closure</p>
+                      <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto_auto]">
+                        <label className="space-y-2 md:col-span-3">
+                          <FormLabel>Exit interview notes</FormLabel>
+                          <textarea
+                            value={offboardingExitRemarks}
+                            onChange={(event) => { setOffboardingExitRemarks(event.target.value); }}
+                            rows={3}
+                            placeholder="Capture feedback, risks, or recovery notes"
+                            className="min-h-[92px] w-full rounded-2xl border border-slate-200 px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-300"
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          disabled={actionLoading !== null || isOffboardingLocked}
+                          onClick={() => {
+                            const resolvedLastWorkingDay = resolveOffboardingLastWorkingDayInput();
+                            void submitOffboardingUpdate({
+                              lastWorkingDay: resolvedLastWorkingDay || null,
+                              exitInterviewDone: true,
+                              exitInterviewRemarks: offboardingExitRemarks || null
+                            });
+                          }}
+                          className="btn-secondary inline-flex items-center gap-2"
+                        >
+                          {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
+                          Record exit interview
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionLoading !== null || isOffboardingLocked}
+                          onClick={() => {
+                            const resolvedLastWorkingDay = resolveOffboardingLastWorkingDayInput();
+                            if (!resolvedLastWorkingDay && !selectedContract.offboarding?.lastWorkingDay) {
+                              setActionError(
+                                'Last working day is required before offboarding can be completed.'
+                              );
+                              return;
+                            }
+                            void submitOffboardingUpdate({
+                              lastWorkingDay: resolvedLastWorkingDay || null,
+                              complete: true
+                            });
+                          }}
+                          className="inline-flex items-center gap-2 rounded-full bg-rose-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-60"
+                        >
+                          {actionLoading === 'offboarding-update' ? <InlineSpinner /> : null}
+                          Complete offboarding
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ) : null}
+            {drawerTab === 'overview' ? (
+              <div className="mt-6 surface-muted p-4 rounded-2xl">
                 <p className="section-label">Term history</p>
                 <div className="mt-3 space-y-3">
                   {selectedContract.terms.map((term) => (
@@ -1544,7 +1610,10 @@ export function HireContractsManager() {
                   ))}
                 </div>
               </div>
-              <div className="surface-muted p-4">
+            ) : null}
+
+            {drawerTab === 'audit' ? (
+              <div className="mt-6 surface-muted p-4 rounded-2xl">
                 <p className="section-label">Audit log</p>
                 <div className="mt-3 space-y-3">
                   {(selectedContract.activityEvents ?? []).map((event) => (
@@ -1572,7 +1641,7 @@ export function HireContractsManager() {
                   ) : null}
                 </div>
               </div>
-            </div>
+            ) : null}
           </aside>
         </>
       ) : null}

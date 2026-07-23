@@ -31,7 +31,7 @@ describe('moduleAccessUtils', () => {
   it('rejects invalid module and role keys', () => {
     expect(() => moduleAccessUtils.getModuleDefinition('unknown')).toThrow('Unknown module');
     expect(() =>
-      moduleAccessUtils.assertRoleKeysBelongToModule('hire', ['recruiter', 'unknown'])
+      { moduleAccessUtils.assertRoleKeysBelongToModule('hire', ['recruiter', 'unknown']); }
     ).toThrow('Unknown role');
   });
 });

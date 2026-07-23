@@ -209,7 +209,7 @@ const toJsonValue = (item: unknown): Prisma.InputJsonValue | null => {
     ) as Prisma.InputJsonObject;
   }
 
-  return String(item);
+  return String(item as string | number | boolean | symbol);
 };
 
 const formatRecord = <T extends Record<string, unknown>>(record: T) =>

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
-import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
+import { formatDisplayDate } from '@/shared/config/date-display';
 
 type FeeEvent = {
   id: string;
@@ -75,6 +75,10 @@ type Invoice = {
     id: string;
     name: string;
     code: string;
+    contacts?: Array<{
+      email: string | null;
+      name: string;
+    }>;
   };
   lines: Array<{
     id: string;
@@ -174,20 +178,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return data as T;
 };
 
-const formatShortDate = (value: string | null | undefined) => {
-  if (!value) {
-    return '-';
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '-';
-  }
-  return new Intl.DateTimeFormat('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric'
-  }).format(date);
-};
+
 
 const formatMoney = (value: string | null | undefined) => {
   if (!value) {
@@ -247,12 +238,27 @@ export function HireFinanceManager() {
     gstNumber?: string | null;
   } | null>(null);
 
+  const [session, setSession] = useState<{
+    membershipId?: string;
+    role?: string;
+    scope?: string;
+  } | null>(null);
+
   useEffect(() => {
     fetch('/api/tenant/settings', { credentials: 'include' })
       .then((res) => res.json())
       .then((data) => {
         if (data?.settings) {
           setTenantSettings(data.settings);
+        }
+      })
+      .catch(() => {});
+
+    fetch('/api/auth/session', { credentials: 'include' })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data?.session) {
+          setSession(data.session);
         }
       })
       .catch(() => {});
@@ -273,13 +279,10 @@ export function HireFinanceManager() {
       </tr>
     `).join('');
 
-    const subtotal = Number(invoice.subtotalInr);
     const cgst = Number(invoice.cgstInr);
     const sgst = Number(invoice.sgstInr);
     const igst = Number(invoice.igstInr);
     const tds = Number(invoice.tdsAmountInr);
-    const total = Number(invoice.totalInr);
-    const balance = Number(invoice.balanceInr);
 
     let taxRows = '';
     if (cgst > 0) {
@@ -531,7 +534,7 @@ export function HireFinanceManager() {
             <div class="details-card">
               <div class="details-title">Payment Summary</div>
               <div class="details-content" style="font-size: 15px; font-weight: 700; color: #1e293b; margin-bottom: 8px;">
-                Status: <span style="text-transform: capitalize; color: ${invoice.status === 'paid' ? '#10b981' : '#f59e0b'};">${invoice.status}</span>
+                Status: <span style="text-transform: capitalize; color: ${invoice.status === 'paid' ? '#10b981' : '#f59e0b'};">${statusLabel(invoice.status)}</span>
               </div>
               <div class="details-content" style="color: #475569; line-height: 1.5; font-size: 13px;">
                 <strong>Total Amount:</strong> ${formatMoney(invoice.totalInr)}<br>
@@ -600,6 +603,7 @@ export function HireFinanceManager() {
     `;
 
     printWindow.document.open();
+    // eslint-disable-next-line @typescript-eslint/no-deprecated
     printWindow.document.write(htmlContent);
     printWindow.document.close();
   };
@@ -617,6 +621,8 @@ export function HireFinanceManager() {
   const [invoiceActionId, setInvoiceActionId] = useState<string | null>(null);
   const [activePaymentInvoiceId, setActivePaymentInvoiceId] = useState<string | null>(null);
   const [activeCreditInvoiceId, setActiveCreditInvoiceId] = useState<string | null>(null);
+  const [activeInvoiceDrawerId, setActiveInvoiceDrawerId] = useState<string | null>(null);
+  const [drawerTab, setDrawerTab] = useState<'details' | 'payment' | 'credit'>('details');
   const [paymentDraft, setPaymentDraft] = useState({
     paymentModeId: '',
     amountInr: '',
@@ -626,14 +632,20 @@ export function HireFinanceManager() {
   });
   const [creditDraft, setCreditDraft] = useState({
     amountInr: '',
-    reason: ''
+    reason: '',
+    settlementType: 'store_credit',
+    refundPaymentModeId: '',
+    refundReference: '',
+    refundDate: ''
   });
   const [confirmState, setConfirmState] = useState<{
     type: 'payment' | 'credit';
     invoiceId: string;
   } | null>(null);
   const [generatingInvoiceEventId, setGeneratingInvoiceEventId] = useState<string | null>(null);
+  const [bypassSameActorRestriction, setBypassSameActorRestriction] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'events' | 'invoices' | 'credits' | 'jobs'>('events');
 
   const loadFinance = async () => {
     setLoading(true);
@@ -643,13 +655,14 @@ export function HireFinanceManager() {
       const [feeEventResponse, invoiceResponse, referenceData, agingResponse] = await Promise.all([
         requestJson<{ feeEvents: FeeEvent[] }>('/api/v1/hire/fee-events'),
         requestJson<{ invoices: Invoice[] }>('/api/v1/hire/invoices'),
-        requestJson<{ paymentModes: PaymentMode[] }>('/api/v1/hire/finance/reference-data'),
+        requestJson<{ paymentModes: PaymentMode[]; bypassSameActorRestriction?: boolean }>('/api/v1/hire/finance/reference-data'),
         requestJson<AgingResponse>('/api/v1/hire/finance/aging')
       ]);
 
       setFeeEvents(feeEventResponse.feeEvents);
       setInvoices(invoiceResponse.invoices);
       setPaymentModes(referenceData.paymentModes);
+      setBypassSameActorRestriction(!!referenceData.bypassSameActorRestriction);
       setAging(agingResponse);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Unable to load hire finance');
@@ -825,6 +838,7 @@ export function HireFinanceManager() {
   const resetInlineForms = () => {
     setActivePaymentInvoiceId(null);
     setActiveCreditInvoiceId(null);
+    setActiveInvoiceDrawerId(null);
     setConfirmState(null);
     setPaymentDraft({
       paymentModeId: paymentModes[0]?.id ?? '',
@@ -835,7 +849,11 @@ export function HireFinanceManager() {
     });
     setCreditDraft({
       amountInr: '',
-      reason: ''
+      reason: '',
+      settlementType: 'store_credit',
+      refundPaymentModeId: '',
+      refundReference: '',
+      refundDate: ''
     });
   };
 
@@ -843,6 +861,8 @@ export function HireFinanceManager() {
     setActiveCreditInvoiceId(null);
     setConfirmState(null);
     setActivePaymentInvoiceId(invoiceId);
+    setActiveInvoiceDrawerId(invoiceId);
+    setDrawerTab('payment');
     setPaymentDraft({
       paymentModeId: paymentModes[0]?.id ?? '',
       amountInr: '',
@@ -856,9 +876,15 @@ export function HireFinanceManager() {
     setActivePaymentInvoiceId(null);
     setConfirmState(null);
     setActiveCreditInvoiceId(invoiceId);
+    setActiveInvoiceDrawerId(invoiceId);
+    setDrawerTab('credit');
     setCreditDraft({
       amountInr: '',
-      reason: ''
+      reason: '',
+      settlementType: 'store_credit',
+      refundPaymentModeId: paymentModes[0]?.id ?? '',
+      refundReference: '',
+      refundDate: formatDateInputValue(new Date())
     });
   };
 
@@ -901,7 +927,13 @@ export function HireFinanceManager() {
         },
         body: JSON.stringify({
           amountInr: creditDraft.amountInr,
-          reason: creditDraft.reason
+          reason: JSON.stringify({
+            text: creditDraft.reason,
+            settlementType: creditDraft.settlementType,
+            refundPaymentModeId: creditDraft.settlementType === 'direct_refund' ? creditDraft.refundPaymentModeId : null,
+            refundReference: creditDraft.settlementType === 'direct_refund' ? creditDraft.refundReference : null,
+            refundDate: creditDraft.settlementType === 'direct_refund' ? creditDraft.refundDate : null
+          })
         })
       });
       resetInlineForms();
@@ -929,6 +961,51 @@ export function HireFinanceManager() {
       }, 0),
     [invoices]
   );
+
+  const creditNotes = useMemo(() => {
+    return invoices.flatMap((invoice) =>
+      invoice.creditNotes.map((note) => ({
+        ...note,
+        invoice: {
+          id: invoice.id,
+          invoiceNumber: invoice.invoiceNumber,
+          totalInr: invoice.totalInr,
+          status: invoice.status,
+        },
+        client: invoice.client,
+      }))
+    ).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [invoices]);
+
+  const creditKPIs = useMemo(() => {
+    let totalCredits = 0;
+    let totalRefunds = 0;
+    let totalStoreCredits = 0;
+
+    invoices.forEach((invoice) => {
+      invoice.creditNotes.forEach((note) => {
+        const amt = Number(note.amountInr);
+        totalCredits += amt;
+
+        try {
+          const parsed = JSON.parse(note.reason);
+          if (parsed && typeof parsed === 'object' && parsed.settlementType === 'direct_refund') {
+            totalRefunds += amt;
+          } else {
+            totalStoreCredits += amt;
+          }
+        } catch {
+          totalStoreCredits += amt;
+        }
+      });
+    });
+
+    return {
+      totalCredits,
+      totalRefunds,
+      totalStoreCredits
+    };
+  }, [invoices]);
 
   const activePaymentInvoice = useMemo(
     () => invoices.find((invoice) => invoice.id === activePaymentInvoiceId) ?? null,
@@ -971,6 +1048,16 @@ export function HireFinanceManager() {
 
   const creditAmount = parseAmount(creditDraft.amountInr);
   const creditBalance = activeCreditInvoice ? Number(activeCreditInvoice.balanceInr) : null;
+  const totalInvoiceAmount = activeCreditInvoice ? Number(activeCreditInvoice.totalInr) : null;
+  const existingCreditsSum = activeCreditInvoice
+    ? activeCreditInvoice.creditNotes.reduce((sum, note) => sum + Number(note.amountInr), 0)
+    : 0;
+
+  const maxAllowedCredit =
+    creditDraft.settlementType === 'store_credit'
+      ? creditBalance
+      : (totalInvoiceAmount !== null ? totalInvoiceAmount - existingCreditsSum : null);
+
   const creditProjectedBalance =
     creditBalance !== null && creditAmount !== null && Number.isFinite(creditAmount)
       ? creditBalance - creditAmount
@@ -984,15 +1071,29 @@ export function HireFinanceManager() {
           ? 'Enter a valid credit amount.'
           : creditAmount <= 0
             ? 'Credit amount must be greater than zero.'
-            : creditBalance !== null && creditAmount > creditBalance
-              ? 'Credit amount cannot be more than the current balance.'
+            : maxAllowedCredit !== null && creditAmount > maxAllowedCredit
+              ? creditDraft.settlementType === 'store_credit'
+                ? `Store credit amount cannot exceed the pending invoice balance of ${formatMoney(String(maxAllowedCredit))}.`
+                : `Direct refund amount cannot exceed the remaining invoice limit of ${formatMoney(String(maxAllowedCredit))}.`
               : null,
     reason:
       creditDraft.reason.trim().length === 0
         ? 'Enter the adjustment reason.'
         : creditDraft.reason.trim().length < 3
           ? 'Reason should be a little more descriptive.'
-          : null
+          : null,
+    refundPaymentModeId:
+      creditDraft.settlementType === 'direct_refund' && !creditDraft.refundPaymentModeId
+        ? 'Select a refund payment mode.'
+        : null,
+    refundReference:
+      creditDraft.settlementType === 'direct_refund' && creditDraft.refundReference.trim().length === 0
+        ? 'Enter the refund transaction reference.'
+        : null,
+    refundDate:
+      creditDraft.settlementType === 'direct_refund' && !creditDraft.refundDate
+        ? 'Enter the refund date.'
+        : null
   };
 
   const creditFormHasErrors = Object.values(creditValidationErrors).some(Boolean);
@@ -1011,112 +1112,78 @@ export function HireFinanceManager() {
 
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 md:grid-cols-3">
-        <StatCard label="Fee events" value={feeEvents.length} hint="Billable moments currently captured in Hire finance." />
-        <StatCard label="Pending fee events" value={pendingFeeEvents} hint="Events still waiting for invoice creation or follow-up." tone="warning" />
-        <StatCard label="Outstanding invoices" value={formatMoney(String(totalOutstanding))} hint="Open receivable balance from the current Hire invoice ledger." tone="success" />
+      {/* Tabs Selector */}
+      <div className="flex border-b border-[color:var(--border-soft)] mb-6 gap-6" role="tablist" aria-label="Finance tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'events'}
+          onClick={() => { setActiveTab('events'); }}
+          className={`tab-button ${activeTab === 'events' ? 'tab-button-active' : ''}`}
+        >
+          Fee Events
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'invoices'}
+          onClick={() => { setActiveTab('invoices'); }}
+          className={`tab-button ${activeTab === 'invoices' ? 'tab-button-active' : ''}`}
+        >
+          Invoices
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'credits'}
+          onClick={() => { setActiveTab('credits'); }}
+          className={`tab-button ${activeTab === 'credits' ? 'tab-button-active' : ''}`}
+        >
+          Credit Notes
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'jobs'}
+          onClick={() => { setActiveTab('jobs'); }}
+          className={`tab-button ${activeTab === 'jobs' ? 'tab-button-active' : ''}`}
+        >
+          Manual / Cron Jobs
+        </button>
       </div>
 
-      {agingCards.length > 0 ? (
-        <div className="grid gap-4 md:grid-cols-5">
-          {agingCards.map((bucket) => (
-            <StatCard
-              key={bucket.label}
-              label={bucket.label}
-              value={formatMoney(bucket.value)}
-              hint="Receivable aging bucket."
-            />
-          ))}
+      {error ? (
+        <div className="mb-6 mt-4 flex items-center justify-between rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 shadow-sm animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <svg className="h-5 w-5 text-rose-600 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            <span className="font-semibold">{error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => { setError(null); }}
+            className="ml-3 shrink-0 rounded-lg p-1 text-rose-500 hover:bg-rose-100 hover:text-rose-700 transition"
+            aria-label="Dismiss error"
+          >
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
         </div>
       ) : null}
 
-      {error ? <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</div> : null}
+      {activeTab === 'events' && (
+        <div className="space-y-6">
+          <div className="grid gap-4 md:grid-cols-2">
+            <StatCard label="Fee events" value={feeEvents.length} hint="Billable moments currently captured in Hire finance." />
+            <StatCard label="Pending fee events" value={pendingFeeEvents} hint="Events still waiting for invoice creation or follow-up." tone="warning" />
+          </div>
 
       <SectionCard
-        label="Finance"
         title="Fee events"
         description="Every billable hire moment should land here exactly once before it moves into invoicing."
-        actions={
-          <>
-            <button
-              type="button"
-              onClick={handleBackfillCommissionFees}
-              disabled={loading || backfillingCommissionFees || runningBillingCycle}
-              className="btn-secondary inline-flex items-center gap-2"
-            >
-              {backfillingCommissionFees ? <InlineSpinner /> : null}
-              {backfillingCommissionFees ? 'Backfilling...' : 'Backfill commission fees'}
-            </button>
-            <button
-              type="button"
-              onClick={handleBackfillReplacementCredits}
-              disabled={
-                loading ||
-                backfillingReplacementCredits ||
-                backfillingCommissionFees ||
-                runningBillingCycle ||
-                runningDueAlerts ||
-                runningOverdueEscalation
-              }
-              className="btn-secondary inline-flex items-center gap-2"
-            >
-              {backfillingReplacementCredits ? <InlineSpinner /> : null}
-              {backfillingReplacementCredits
-                ? 'Backfilling credits...'
-                : 'Backfill replacement credits'}
-            </button>
-            <button
-              type="button"
-              onClick={handleRunBillingCycle}
-              disabled={
-                loading ||
-                runningBillingCycle ||
-                backfillingCommissionFees ||
-                backfillingReplacementCredits ||
-                runningDueAlerts ||
-                runningOverdueEscalation
-              }
-              className="btn-secondary inline-flex items-center gap-2"
-            >
-              {runningBillingCycle ? <InlineSpinner /> : null}
-              {runningBillingCycle ? 'Running cycle...' : 'Run billing cycle'}
-            </button>
-            <button
-              type="button"
-              onClick={handleRunDueAlerts}
-              disabled={
-                loading ||
-                runningBillingCycle ||
-                backfillingCommissionFees ||
-                backfillingReplacementCredits ||
-                runningDueAlerts ||
-                runningOverdueEscalation
-              }
-              className="btn-secondary inline-flex items-center gap-2"
-            >
-              {runningDueAlerts ? <InlineSpinner /> : null}
-              {runningDueAlerts ? 'Running due alerts...' : 'Run due alerts'}
-            </button>
-            <button
-              type="button"
-              onClick={handleRunOverdueEscalation}
-              disabled={
-                loading ||
-                runningBillingCycle ||
-                backfillingCommissionFees ||
-                backfillingReplacementCredits ||
-                runningDueAlerts ||
-                runningOverdueEscalation
-              }
-              className="btn-secondary inline-flex items-center gap-2"
-            >
-              {runningOverdueEscalation ? <InlineSpinner /> : null}
-              {runningOverdueEscalation
-                ? 'Running escalation...'
-                : 'Run overdue +30 escalation'}
-            </button>
-          </>
-        }
+        descriptionDisplay="popover"
       >
         {loading ? (
           <div className="px-5 py-8 text-sm text-[color:var(--text-muted)]">Loading fee events...</div>
@@ -1179,12 +1246,34 @@ export function HireFinanceManager() {
           </div>
         )}
       </SectionCard>
+        </div>
+      )}
 
-      <SectionCard
-        label="Finance"
-        title="Invoices"
-        description="Invoice approval, dispatch, collections, credit notes, and aging now live in one ledger."
-      >
+      {/* Tab: Invoices */}
+      {activeTab === 'invoices' && (
+        <div className="space-y-6">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <StatCard label="Outstanding invoices" value={formatMoney(String(totalOutstanding))} hint="Open receivable balance from the current Hire invoice ledger." tone="success" />
+          </div>
+
+          {agingCards.length > 0 ? (
+            <div className="grid gap-4 md:grid-cols-5">
+              {agingCards.map((bucket) => (
+                <StatCard
+                  key={bucket.label}
+                  label={bucket.label}
+                  value={formatMoney(bucket.value)}
+                  hint="Receivable aging bucket."
+                />
+              ))}
+            </div>
+          ) : null}
+
+          <SectionCard
+            title="Invoices"
+            description="Invoice approval, dispatch, collections, credit notes, and aging now live in one ledger."
+            descriptionDisplay="popover"
+          >
         {loading ? (
           <div className="px-5 py-8 text-sm text-[color:var(--text-muted)]">Loading invoices...</div>
         ) : invoices.length === 0 ? (
@@ -1202,7 +1291,16 @@ export function HireFinanceManager() {
             {invoices.map((invoice) => (
               <div key={invoice.id} className="table-grid-row gap-4 lg:grid-cols-[0.9fr_1fr_0.7fr_0.7fr_0.7fr_1.1fr]">
                 <div>
-                  <p className="text-sm font-semibold text-slate-900">{invoice.invoiceNumber}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveInvoiceDrawerId(invoice.id);
+                      setDrawerTab('details');
+                    }}
+                    className="text-sm font-semibold text-sky-700 hover:text-sky-850 hover:underline text-left"
+                  >
+                    {invoice.invoiceNumber}
+                  </button>
                   <p className="mt-1 text-xs text-[color:var(--text-muted)]">
                     {formatShortDate(invoice.invoiceDate)} / due {formatShortDate(invoice.dueDate)}
                   </p>
@@ -1236,7 +1334,7 @@ export function HireFinanceManager() {
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => handlePrintInvoice(invoice)}
+                      onClick={() => { handlePrintInvoice(invoice); }}
                       className="btn-secondary !px-3 !py-2 inline-flex items-center gap-1.5"
                     >
                       <svg className="h-4 w-4 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -1248,8 +1346,9 @@ export function HireFinanceManager() {
                     <button
                       type="button"
                       onClick={() => handleApproveInvoice(invoice.id)}
-                      disabled={invoiceActionId === invoice.id}
-                      className="btn-secondary !px-3 !py-2"
+                      disabled={invoiceActionId === invoice.id || (!bypassSameActorRestriction && (session?.membershipId ? invoice.createdBy?.id === session.membershipId : false))}
+                      className="btn-secondary !px-3 !py-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                      title={!bypassSameActorRestriction && session?.membershipId && invoice.createdBy?.id === session.membershipId ? "Creator cannot approve their own invoice" : undefined}
                     >
                       {invoiceActionId === invoice.id ? 'Approving...' : 'Approve'}
                     </button>
@@ -1258,8 +1357,9 @@ export function HireFinanceManager() {
                     <button
                       type="button"
                       onClick={() => handleDispatchInvoice(invoice.id)}
-                      disabled={invoiceActionId === invoice.id}
-                      className="btn-secondary !px-3 !py-2"
+                      disabled={invoiceActionId === invoice.id || (!bypassSameActorRestriction && (session?.membershipId ? invoice.createdBy?.id === session.membershipId : false))}
+                      className="btn-secondary !px-3 !py-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                      title={!bypassSameActorRestriction && session?.membershipId && invoice.createdBy?.id === session.membershipId ? "Creator cannot dispatch their own invoice" : undefined}
                     >
                       {invoiceActionId === invoice.id ? 'Dispatching...' : 'Dispatch'}
                     </button>
@@ -1269,26 +1369,44 @@ export function HireFinanceManager() {
                       Sent {formatShortDate(invoice.dispatchedAt ?? null)}
                     </p>
                   ) : null}
-                  {invoice.status !== 'draft' && invoice.status !== 'paid' ? (
-                    <>
+                  <div className="flex flex-wrap gap-2">
+                    {invoice.status !== 'draft' && invoice.status !== 'voided' && invoice.status !== 'paid' ? (
                       <button
                         type="button"
-                        onClick={() => openPaymentForm(invoice.id)}
-                        disabled={invoiceActionId === invoice.id}
-                        className="btn-secondary !px-3 !py-2"
+                        onClick={() => { openPaymentForm(invoice.id); }}
+                        disabled={
+                          invoiceActionId === invoice.id || 
+                          (!bypassSameActorRestriction && (session?.membershipId ? (invoice.createdBy?.id === session.membershipId || invoice.approvedBy?.id === session.membershipId) : false))
+                        }
+                        className="btn-secondary !px-3 !py-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                        title={
+                          !bypassSameActorRestriction && session?.membershipId && (invoice.createdBy?.id === session.membershipId || invoice.approvedBy?.id === session.membershipId)
+                            ? "Actors involved in invoice creation/approval cannot record payment"
+                            : undefined
+                        }
                       >
                         Record payment
                       </button>
+                    ) : null}
+                    {invoice.status !== 'draft' && invoice.status !== 'voided' ? (
                       <button
                         type="button"
-                        onClick={() => openCreditForm(invoice.id)}
-                        disabled={invoiceActionId === invoice.id}
-                        className="btn-secondary !px-3 !py-2"
+                        onClick={() => { openCreditForm(invoice.id); }}
+                        disabled={
+                          invoiceActionId === invoice.id || 
+                          (!bypassSameActorRestriction && (session?.membershipId ? (invoice.createdBy?.id === session.membershipId || invoice.approvedBy?.id === session.membershipId) : false))
+                        }
+                        className="btn-secondary !px-3 !py-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                        title={
+                          !bypassSameActorRestriction && session?.membershipId && (invoice.createdBy?.id === session.membershipId || invoice.approvedBy?.id === session.membershipId)
+                            ? "Actors involved in invoice creation/approval cannot issue credit notes"
+                            : undefined
+                        }
                       >
                         Issue credit note
                       </button>
-                    </>
-                  ) : null}
+                    ) : null}
+                  </div>
                   </div>
 
                   {invoice.payments.length > 0 ? (
@@ -1318,213 +1436,33 @@ export function HireFinanceManager() {
                         Credit notes
                       </p>
                       <div className="mt-2 space-y-2 text-xs text-amber-800">
-                        {invoice.creditNotes.slice(0, 2).map((note) => (
-                          <div key={note.id}>
-                            <p className="font-medium">{formatMoney(note.amountInr)}</p>
-                            <p>{note.reason}</p>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {activePaymentInvoiceId === invoice.id ? (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                      <p className="text-sm font-semibold text-slate-900">Record payment</p>
-                      <div className="mt-3 grid gap-3 md:grid-cols-2">
-                        <label className="space-y-1 text-sm text-slate-600">
-                          <span>Payment mode *</span>
-                          <select
-                            value={paymentDraft.paymentModeId}
-                            onChange={(event) =>
-                              setPaymentDraft((current) => ({
-                                ...current,
-                                paymentModeId: event.target.value
-                              }))
+                        {invoice.creditNotes.slice(0, 5).map((note) => {
+                          let displayReason = note.reason;
+                          let settlementText = '';
+                          try {
+                            const parsed = JSON.parse(note.reason);
+                            if (parsed && typeof parsed === 'object' && parsed.text) {
+                              displayReason = parsed.text;
+                              if (parsed.settlementType === 'direct_refund') {
+                                const modeName = paymentModes.find((m) => m.id === parsed.refundPaymentModeId)?.mode ?? 'Bank';
+                                settlementText = ` (Refunded via ${modeName} - Ref: ${parsed.refundReference || '-'} on ${formatShortDate(parsed.refundDate)})`;
+                              } else {
+                                settlementText = ' (Store Credit)';
+                              }
                             }
-                            className={`w-full rounded-2xl px-3 py-2 ${paymentValidationErrors.paymentModeId ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
-                          >
-                            <option value="">Select mode</option>
-                            {paymentModes.map((mode) => (
-                              <option key={mode.id} value={mode.id}>
-                                {mode.mode}
-                              </option>
-                            ))}
-                          </select>
-                          {paymentValidationErrors.paymentModeId ? (
-                            <p className="text-xs text-rose-600">{paymentValidationErrors.paymentModeId}</p>
-                          ) : null}
-                        </label>
-                        <label className="space-y-1 text-sm text-slate-600">
-                          <span>Amount received *</span>
-                          <input
-                            value={paymentDraft.amountInr}
-                            onChange={(event) =>
-                              setPaymentDraft((current) => ({
-                                ...current,
-                                amountInr: event.target.value
-                              }))
-                            }
-                            className={`w-full rounded-2xl px-3 py-2 ${paymentValidationErrors.amountInr ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
-                            inputMode="decimal"
-                            placeholder="0"
-                          />
-                          {paymentValidationErrors.amountInr ? (
-                            <p className="text-xs text-rose-600">{paymentValidationErrors.amountInr}</p>
-                          ) : null}
-                        </label>
-                        <label className="space-y-1 text-sm text-slate-600">
-                          <span>Payment date *</span>
-                          <input
-                            type="date"
-                            value={paymentDraft.paymentDate}
-                            onChange={(event) =>
-                              setPaymentDraft((current) => ({
-                                ...current,
-                                paymentDate: event.target.value
-                              }))
-                            }
-                            className={`w-full rounded-2xl px-3 py-2 ${paymentValidationErrors.paymentDate ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
-                          />
-                          {paymentValidationErrors.paymentDate ? (
-                            <p className="text-xs text-rose-600">{paymentValidationErrors.paymentDate}</p>
-                          ) : null}
-                        </label>
-                        <label className="space-y-1 text-sm text-slate-600">
-                          <span>TDS withheld</span>
-                          <input
-                            value={paymentDraft.tdsWithheldInr}
-                            onChange={(event) =>
-                              setPaymentDraft((current) => ({
-                                ...current,
-                                tdsWithheldInr: event.target.value
-                              }))
-                            }
-                            className={`w-full rounded-2xl px-3 py-2 ${paymentValidationErrors.tdsWithheldInr ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
-                            inputMode="decimal"
-                            placeholder="0"
-                          />
-                          {paymentValidationErrors.tdsWithheldInr ? (
-                            <p className="text-xs text-rose-600">{paymentValidationErrors.tdsWithheldInr}</p>
-                          ) : (
-                            <p className="text-xs text-slate-500">Optional. Recorded for reconciliation only.</p>
-                          )}
-                        </label>
-                        <label className="space-y-1 text-sm text-slate-600 md:col-span-2">
-                          <span>Reference</span>
-                          <input
-                            value={paymentDraft.reference}
-                            onChange={(event) =>
-                              setPaymentDraft((current) => ({
-                                ...current,
-                                reference: event.target.value
-                              }))
-                            }
-                            className="w-full rounded-2xl border border-slate-200 px-3 py-2"
-                            placeholder="UTR / cheque / transaction reference"
-                          />
-                        </label>
-                      </div>
-                      <div className="mt-3 rounded-2xl border border-slate-200 bg-slate-50 px-3 py-3 text-sm text-slate-700">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span>Current balance</span>
-                          <span className="font-semibold text-slate-900">
-                            {formatMoney(activePaymentInvoice?.balanceInr ?? null)}
-                          </span>
-                        </div>
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                          <span>Projected balance after payment</span>
-                          <span className={`font-semibold ${paymentProjectedBalance !== null && paymentProjectedBalance < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
-                            {paymentProjectedBalance === null || !Number.isFinite(paymentProjectedBalance)
-                              ? '-'
-                              : formatMoney(String(paymentProjectedBalance))}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmState({ type: 'payment', invoiceId: invoice.id })}
-                          disabled={invoiceActionId === invoice.id || paymentFormHasErrors}
-                          className="btn-secondary"
-                        >
-                          {invoiceActionId === invoice.id ? 'Saving...' : 'Review payment'}
-                        </button>
-                        <button type="button" onClick={resetInlineForms} className="btn-secondary !bg-white">
-                          Cancel
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
-
-                  {activeCreditInvoiceId === invoice.id ? (
-                    <div className="rounded-2xl border border-slate-200 bg-white p-4">
-                      <p className="text-sm font-semibold text-slate-900">Issue credit note</p>
-                      <div className="mt-3 grid gap-3">
-                        <label className="space-y-1 text-sm text-slate-600">
-                          <span>Credit amount *</span>
-                          <input
-                            value={creditDraft.amountInr}
-                            onChange={(event) =>
-                              setCreditDraft((current) => ({
-                                ...current,
-                                amountInr: event.target.value
-                              }))
-                            }
-                            className={`w-full rounded-2xl px-3 py-2 ${creditValidationErrors.amountInr ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
-                            inputMode="decimal"
-                            placeholder="0"
-                          />
-                          {creditValidationErrors.amountInr ? (
-                            <p className="text-xs text-rose-600">{creditValidationErrors.amountInr}</p>
-                          ) : null}
-                        </label>
-                        <label className="space-y-1 text-sm text-slate-600">
-                          <span>Reason *</span>
-                          <textarea
-                            value={creditDraft.reason}
-                            onChange={(event) =>
-                              setCreditDraft((current) => ({
-                                ...current,
-                                reason: event.target.value
-                              }))
-                            }
-                            className={`min-h-24 w-full rounded-2xl px-3 py-2 ${creditValidationErrors.reason ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
-                            placeholder="Adjustment reason"
-                          />
-                          {creditValidationErrors.reason ? (
-                            <p className="text-xs text-rose-600">{creditValidationErrors.reason}</p>
-                          ) : null}
-                        </label>
-                      </div>
-                      <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50 px-3 py-3 text-sm text-amber-900">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span>Current balance</span>
-                          <span className="font-semibold">
-                            {formatMoney(activeCreditInvoice?.balanceInr ?? null)}
-                          </span>
-                        </div>
-                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-                          <span>Projected balance after credit note</span>
-                          <span className={`font-semibold ${creditProjectedBalance !== null && creditProjectedBalance < 0 ? 'text-rose-700' : ''}`}>
-                            {creditProjectedBalance === null || !Number.isFinite(creditProjectedBalance)
-                              ? '-'
-                              : formatMoney(String(creditProjectedBalance))}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => setConfirmState({ type: 'credit', invoiceId: invoice.id })}
-                          disabled={invoiceActionId === invoice.id || creditFormHasErrors}
-                          className="btn-secondary"
-                        >
-                          {invoiceActionId === invoice.id ? 'Saving...' : 'Review credit note'}
-                        </button>
-                        <button type="button" onClick={resetInlineForms} className="btn-secondary !bg-white">
-                          Cancel
-                        </button>
+                          } catch {
+                            // Not a JSON string, keep as is
+                          }
+                          return (
+                            <div key={note.id}>
+                              <p className="font-medium">{formatMoney(note.amountInr)}</p>
+                              <p>
+                                {displayReason}
+                                {settlementText ? <span className="font-semibold text-amber-950">{settlementText}</span> : null}
+                              </p>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   ) : null}
@@ -1539,13 +1477,786 @@ export function HireFinanceManager() {
           </p>
         ) : null}
       </SectionCard>
+        </div>
+      )}
+
+      {/* Tab: Credit Notes */}
+      {activeTab === 'credits' && (
+        <div className="space-y-6">
+          <div className="grid gap-4 md:grid-cols-3">
+            <StatCard
+              label="Total credits issued"
+              value={formatMoney(String(creditKPIs.totalCredits))}
+              hint="Sum of all adjustment and candidate replacement credits issued."
+              tone="warning"
+            />
+            <StatCard
+              label="Direct refunds processed"
+              value={formatMoney(String(creditKPIs.totalRefunds))}
+              hint="Amount refunded back directly to client bank accounts."
+            />
+            <StatCard
+              label="Store credits retained"
+              value={formatMoney(String(creditKPIs.totalStoreCredits))}
+              hint="Credits held on client accounts to offset future billings."
+            />
+          </div>
+
+          <SectionCard
+            title="Credit notes"
+            description="View and manage customer adjustment credits and replacement credit notes."
+            descriptionDisplay="popover"
+          >
+            {creditNotes.length === 0 ? (
+              <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-8 text-center text-sm text-[color:var(--text-muted)]">
+                No credit notes have been issued yet.
+              </div>
+            ) : (
+              <div className="table-grid">
+                <div className="table-grid-header lg:grid-cols-[0.8fr_1fr_1.2fr_0.9fr_1.5fr_1.3fr_0.8fr]">
+                  <span>Date</span>
+                  <span>Original Invoice</span>
+                  <span>Client</span>
+                  <span>Amount</span>
+                  <span>Settlement</span>
+                  <span>Reason</span>
+                  <span>Created By</span>
+                </div>
+                {creditNotes.map((note) => {
+                  let displayReason = note.reason;
+                  let settlementText = 'Store Credit';
+                  let isRefund = false;
+                  let refundDetails = '';
+                  try {
+                    const parsed = JSON.parse(note.reason);
+                    if (parsed && typeof parsed === 'object' && parsed.text) {
+                      displayReason = parsed.text;
+                      if (parsed.settlementType === 'direct_refund') {
+                        isRefund = true;
+                        const modeName = paymentModes.find((m) => m.id === parsed.refundPaymentModeId)?.mode ?? 'Bank';
+                        settlementText = 'Direct Refund';
+                        refundDetails = `${modeName} (Ref: ${parsed.refundReference || '-'} on ${formatShortDate(parsed.refundDate)})`;
+                      }
+                    }
+                  } catch {
+                    // Not JSON, keep as is
+                  }
+
+                  return (
+                    <div key={note.id} className="table-grid-row gap-4 lg:grid-cols-[0.8fr_1fr_1.2fr_0.9fr_1.5fr_1.3fr_0.8fr]">
+                      <div className="text-sm font-medium text-slate-800">
+                        {formatShortDate(note.createdAt)}
+                      </div>
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveInvoiceDrawerId(note.invoice.id);
+                            setDrawerTab('details');
+                          }}
+                          className="text-sm font-semibold text-sky-700 hover:text-sky-850 hover:underline text-left"
+                        >
+                          {note.invoice.invoiceNumber}
+                        </button>
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">{note.client.name}</p>
+                        <p className="mt-1 text-xs text-[color:var(--text-muted)]">{note.client.code}</p>
+                      </div>
+                      <div className="text-sm font-semibold text-slate-900">
+                        {formatMoney(note.amountInr)}
+                      </div>
+                      <div>
+                        <span className={`status-pill ${isRefund ? 'status-pill-success' : 'status-pill-warning'}`}>
+                          {settlementText}
+                        </span>
+                        {refundDetails ? (
+                          <p className="mt-1 text-xs text-[color:var(--text-muted)]">{refundDetails}</p>
+                        ) : null}
+                      </div>
+                      <div className="text-sm text-slate-700 truncate max-w-[200px]" title={displayReason}>
+                        {displayReason}
+                      </div>
+                      <div className="text-xs text-[color:var(--text-muted)]">
+                        {note.createdBy?.user.displayName ?? note.createdBy?.user.email ?? '-'}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </SectionCard>
+        </div>
+      )}
+
+      {/* Tab: Manual / Cron Jobs */}
+      {activeTab === 'jobs' && (
+        <SectionCard
+          title="Manual / Cron Jobs"
+          description="Run operations billing jobs and manual recovery/backfill tasks."
+          descriptionDisplay="popover"
+        >
+          <div className="divide-y divide-slate-100">
+            {/* Job 1 */}
+            <div className="py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="max-w-2xl">
+                <h4 className="text-sm font-semibold text-slate-900">Backfill commission fees</h4>
+                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                  Retrospectively scans past placement bookings (successful candidate joins) and automatically generates any missing/unrecorded commission fee ledger events that occurred in the past.
+                </p>
+                <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                  <strong>Use case:</strong> Used when commission configuration rules are updated and you need to bring historical accounts up to date.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleBackfillCommissionFees}
+                disabled={loading || backfillingCommissionFees || runningBillingCycle}
+                className="btn-secondary min-w-[220px] inline-flex items-center justify-center gap-2 flex-shrink-0"
+              >
+                {backfillingCommissionFees ? <InlineSpinner /> : null}
+                {backfillingCommissionFees ? 'Backfilling...' : 'Backfill commission fees'}
+              </button>
+            </div>
+
+            {/* Job 2 */}
+            <div className="py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="max-w-2xl">
+                <h4 className="text-sm font-semibold text-slate-900">Backfill replacement credits</h4>
+                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                  Scans past candidate terminations (early departures) and generates replacement credit notes in accordance with client agreement terms (e.g. refunding or crediting commission fees if a candidate left within 30/90 days of joining).
+                </p>
+                <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                  <strong>Use case:</strong> Used to adjust historical client billing balances when placement guarantees are claimed retrospectively.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleBackfillReplacementCredits}
+                disabled={
+                  loading ||
+                  backfillingReplacementCredits ||
+                  backfillingCommissionFees ||
+                  runningBillingCycle ||
+                  runningDueAlerts ||
+                  runningOverdueEscalation
+                }
+                className="btn-secondary min-w-[220px] inline-flex items-center justify-center gap-2 flex-shrink-0"
+              >
+                {backfillingReplacementCredits ? <InlineSpinner /> : null}
+                {backfillingReplacementCredits ? 'Backfilling credits...' : 'Backfill replacement credits'}
+              </button>
+            </div>
+
+            {/* Job 3 */}
+            <div className="py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="max-w-2xl">
+                <h4 className="text-sm font-semibold text-slate-900">Run billing cycle</h4>
+                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                  Triggers the billing processor to group all un-invoiced, billable events (such as contractor hours, client milestones, and placement fees) and automatically drafts new invoices ready for dispatch.
+                </p>
+                <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                  <strong>Use case:</strong> Typically run at the end of a billing period (weekly or monthly) to generate invoice drafts.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleRunBillingCycle}
+                disabled={
+                  loading ||
+                  runningBillingCycle ||
+                  backfillingCommissionFees ||
+                  backfillingReplacementCredits ||
+                  runningDueAlerts ||
+                  runningOverdueEscalation
+                }
+                className="btn-secondary min-w-[220px] inline-flex items-center justify-center gap-2 flex-shrink-0"
+              >
+                {runningBillingCycle ? <InlineSpinner /> : null}
+                {runningBillingCycle ? 'Running cycle...' : 'Run billing cycle'}
+              </button>
+            </div>
+
+            {/* Job 4 */}
+            <div className="py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="max-w-2xl">
+                <h4 className="text-sm font-semibold text-slate-900">Run due alerts</h4>
+                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                  Scans the ledger for unpaid invoices that are approaching their payment due date and automatically sends friendly payment reminders/alerts to client billing contacts.
+                </p>
+                <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                  <strong>Use case:</strong> Run daily or weekly to maintain cashflow and reduce outstanding aging balances.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleRunDueAlerts}
+                disabled={
+                  loading ||
+                  runningBillingCycle ||
+                  backfillingCommissionFees ||
+                  backfillingReplacementCredits ||
+                  runningDueAlerts ||
+                  runningOverdueEscalation
+                }
+                className="btn-secondary min-w-[220px] inline-flex items-center justify-center gap-2 flex-shrink-0"
+              >
+                {runningDueAlerts ? <InlineSpinner /> : null}
+                {runningDueAlerts ? 'Running due alerts...' : 'Run due alerts'}
+              </button>
+            </div>
+
+            {/* Job 5 */}
+            <div className="py-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="max-w-2xl">
+                <h4 className="text-sm font-semibold text-slate-900">Run overdue +30 escalation</h4>
+                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                  Identifies invoices that have remained unpaid for 30+ days past their due date and triggers escalation rules (such as notifying account managers, sending strong reminder emails, or flagging client accounts as late payers).
+                </p>
+                <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                  <strong>Use case:</strong> Run periodically to escalate serious overdue accounts to account managers.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleRunOverdueEscalation}
+                disabled={
+                  loading ||
+                  runningBillingCycle ||
+                  backfillingCommissionFees ||
+                  backfillingReplacementCredits ||
+                  runningDueAlerts ||
+                  runningOverdueEscalation
+                }
+                className="btn-secondary min-w-[220px] inline-flex items-center justify-center gap-2 flex-shrink-0"
+              >
+                {runningOverdueEscalation ? <InlineSpinner /> : null}
+                {runningOverdueEscalation ? 'Running escalation...' : 'Run overdue +30 escalation'}
+              </button>
+            </div>
+          </div>
+        </SectionCard>
+      )}      {/* Slide-over Details Drawer */}
+      {activeInvoiceDrawerId ? (() => {
+        const drawerInvoice = invoices.find((inv) => inv.id === activeInvoiceDrawerId);
+        if (!drawerInvoice) return null;
+
+        return (
+          <div className="app-drawer-overlay" onClick={resetInlineForms}>
+            <aside className="app-drawer-panel max-w-3xl" onClick={(ev) => { ev.stopPropagation(); }}>
+              {/* Header */}
+              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
+                <div>
+                  <h3 className="text-lg font-bold text-slate-900">{drawerInvoice.invoiceNumber}</h3>
+                  <p className="text-sm text-[color:var(--text-muted)]">{drawerInvoice.client.name}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={resetInlineForms}
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-50 hover:text-slate-500"
+                >
+                  <span className="sr-only">Close drawer</span>
+                  {/* Close Icon (X) */}
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              {/* Drawer Tabs */}
+              <div className="mt-4 border-b border-slate-200">
+                <nav className="-mb-px flex gap-6" aria-label="Tabs">
+                  <button
+                    type="button"
+                    onClick={() => { setDrawerTab('details'); }}
+                    className={`border-b-2 py-4 text-sm font-semibold ${
+                      drawerTab === 'details'
+                        ? 'border-sky-500 text-sky-600'
+                        : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+                    }`}
+                  >
+                    Overview & History
+                  </button>
+
+                  {drawerInvoice.status !== 'draft' && drawerInvoice.status !== 'voided' && drawerInvoice.status !== 'paid' ? (
+                    <button
+                      type="button"
+                      onClick={() => { setDrawerTab('payment'); }}
+                      className={`border-b-2 py-4 text-sm font-semibold ${
+                        drawerTab === 'payment'
+                          ? 'border-sky-500 text-sky-600'
+                          : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+                      }`}
+                    >
+                      Record Payment
+                    </button>
+                  ) : null}
+
+                  {drawerInvoice.status !== 'draft' && drawerInvoice.status !== 'voided' ? (
+                    <button
+                      type="button"
+                      onClick={() => { setDrawerTab('credit'); }}
+                      className={`border-b-2 py-4 text-sm font-semibold ${
+                        drawerTab === 'credit'
+                          ? 'border-sky-500 text-sky-600'
+                          : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-700'
+                      }`}
+                    >
+                      Issue Credit Note
+                    </button>
+                  ) : null}
+                </nav>
+              </div>
+
+              {/* Tab Contents */}
+              <div className="mt-6 flex-1 overflow-y-auto space-y-6 pr-1">
+                {drawerTab === 'details' && (
+                  <div className="space-y-6">
+                    {/* Invoice Overview Card */}
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                      <h4 className="text-sm font-bold text-slate-900 mb-3">Invoice Details</h4>
+                      <div className="grid gap-4 text-sm md:grid-cols-2">
+                        <div>
+                          <p className="text-xs font-semibold text-slate-500">Invoice Date</p>
+                          <p className="font-medium text-slate-800">{formatShortDate(drawerInvoice.invoiceDate)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-slate-500">Due Date</p>
+                          <p className="font-medium text-slate-800">{formatShortDate(drawerInvoice.dueDate)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-slate-500">Total Invoice Amount</p>
+                          <p className="font-medium text-slate-800">{formatMoney(drawerInvoice.totalInr)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-slate-500">Remaining Balance</p>
+                          <p className="font-semibold text-slate-900">{formatMoney(drawerInvoice.balanceInr)}</p>
+                        </div>
+                        <div>
+                          <p className="text-xs font-semibold text-slate-500">Status</p>
+                          <span
+                            className={`status-pill inline-block mt-1 ${
+                              drawerInvoice.status === 'draft' || drawerInvoice.status === 'overdue'
+                                ? 'status-pill-warning'
+                                : 'status-pill-success'
+                            }`}
+                          >
+                            {statusLabel(drawerInvoice.status)}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Simulated Dispatch Activity Log */}
+                    {drawerInvoice.status !== 'draft' && drawerInvoice.status !== 'approved' ? (() => {
+                      const primaryContact = drawerInvoice.client.contacts?.find(() => true) ?? null;
+                      const contactEmail = primaryContact?.email ?? `primary@${drawerInvoice.client.name.toLowerCase().replace(/\s+/g, '')}.com`;
+                      const contactName = primaryContact?.name ? ` (${primaryContact.name})` : '';
+
+                      return (
+                        <div className="rounded-2xl border border-sky-100 bg-sky-50/50 px-4 py-3.5 text-sm text-sky-900 flex gap-3 items-start">
+                          <span className="text-xl">📧</span>
+                          <div className="space-y-1">
+                            <p className="font-semibold text-sky-950">Dispatched via Simulated Email</p>
+                            <p className="text-xs text-sky-700 leading-relaxed">
+                              This invoice was automatically dispatched to the client&apos;s primary contact <strong>{contactEmail}</strong>{contactName} on {formatShortDate(drawerInvoice.dispatchedAt ?? drawerInvoice.invoiceDate)}.
+                            </p>
+                          </div>
+                        </div>
+                      );
+                    })() : null}
+
+                    {/* Line Items */}
+                    <div className="rounded-2xl border border-slate-200 p-4 bg-white">
+                      <h4 className="text-sm font-bold text-slate-900 mb-3">Line Items ({drawerInvoice.lines.length})</h4>
+                      <div className="divide-y divide-slate-100">
+                        {drawerInvoice.lines.map((line) => (
+                          <div key={line.id} className="py-2.5 flex items-center justify-between text-sm">
+                            <div>
+                              <p className="font-medium text-slate-800">{line.description}</p>
+                              {line.feeEvent ? (
+                                <p className="text-xs text-[color:var(--text-muted)]">
+                                  Fee type: {line.feeEvent.feeType.type}
+                                </p>
+                              ) : null}
+                            </div>
+                            <span className="font-semibold text-slate-950">{formatMoney(line.amountInr)}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Past Payments Log */}
+                    <div className="rounded-2xl border border-slate-200 p-4 bg-white">
+                      <h4 className="text-sm font-bold text-slate-900 mb-3">Payments ({drawerInvoice.payments.length})</h4>
+                      {drawerInvoice.payments.length > 0 ? (
+                        <div className="divide-y divide-slate-100">
+                          {drawerInvoice.payments.map((payment) => (
+                            <div key={payment.id} className="py-2.5 flex items-center justify-between text-sm">
+                              <div>
+                                <p className="font-medium text-slate-900">
+                                  {formatMoney(payment.amountInr)} via {payment.paymentMode.mode}
+                                </p>
+                                <p className="text-xs text-[color:var(--text-muted)]">
+                                  Received: {formatShortDate(payment.paymentDate)} {payment.reference ? ` / Ref: ${payment.reference}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-[color:var(--text-muted)]">No payments recorded yet.</p>
+                      )}
+                    </div>
+
+                    {/* Past Credit Notes Log */}
+                    <div className="rounded-2xl border border-slate-200 p-4 bg-white">
+                      <h4 className="text-sm font-bold text-slate-900 mb-3">Credit Notes ({drawerInvoice.creditNotes.length})</h4>
+                      {drawerInvoice.creditNotes.length > 0 ? (
+                        <div className="divide-y divide-slate-100">
+                          {drawerInvoice.creditNotes.map((note) => {
+                            let displayReason = note.reason;
+                            let settlementText = '';
+                            try {
+                              const parsed = JSON.parse(note.reason);
+                              if (parsed && typeof parsed === 'object' && parsed.text) {
+                                displayReason = parsed.text;
+                                if (parsed.settlementType === 'direct_refund') {
+                                  const modeName = paymentModes.find((m) => m.id === parsed.refundPaymentModeId)?.mode ?? 'Bank';
+                                  settlementText = ` (Refunded via ${modeName} - Ref: ${parsed.refundReference || '-'} on ${formatShortDate(parsed.refundDate)})`;
+                                } else {
+                                  settlementText = ' (Store Credit)';
+                                }
+                              }
+                            } catch {
+                              // Not JSON
+                            }
+                            return (
+                              <div key={note.id} className="py-2.5 flex items-center justify-between text-sm">
+                                <div>
+                                  <p className="font-medium text-amber-850">{formatMoney(note.amountInr)}</p>
+                                  <p className="text-xs text-slate-700">
+                                    {displayReason}
+                                    {settlementText ? <span className="font-semibold text-amber-950">{settlementText}</span> : null}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-[color:var(--text-muted)]">No credit notes issued yet.</p>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {drawerTab === 'payment' && (
+                  <div className="space-y-4">
+                    <p className="text-sm text-slate-600">
+                      Record a client payment transaction to reduce the outstanding balance of this invoice.
+                    </p>
+
+                    <div className="grid gap-4 md:grid-cols-2">
+                      <label className="space-y-1 text-sm text-slate-600">
+                        <span>Payment mode *</span>
+                        <select
+                          value={paymentDraft.paymentModeId}
+                          onChange={(event) =>
+                            { setPaymentDraft((current) => ({
+                              ...current,
+                              paymentModeId: event.target.value
+                            })); }
+                          }
+                          className={`w-full rounded-2xl px-3 py-2 ${paymentValidationErrors.paymentModeId ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
+                        >
+                          <option value="">Select mode</option>
+                          {paymentModes.map((mode) => (
+                            <option key={mode.id} value={mode.id}>
+                              {mode.mode}
+                            </option>
+                          ))}
+                        </select>
+                        {paymentValidationErrors.paymentModeId ? (
+                          <p className="text-xs text-rose-600">{paymentValidationErrors.paymentModeId}</p>
+                        ) : null}
+                      </label>
+
+                      <label className="space-y-1 text-sm text-slate-600">
+                        <span>Amount received *</span>
+                        <input
+                          value={paymentDraft.amountInr}
+                          onChange={(event) =>
+                            { setPaymentDraft((current) => ({
+                              ...current,
+                              amountInr: event.target.value
+                            })); }
+                          }
+                          className={`w-full rounded-2xl px-3 py-2 ${paymentValidationErrors.amountInr ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
+                          inputMode="decimal"
+                          placeholder="0"
+                        />
+                        {paymentValidationErrors.amountInr ? (
+                          <p className="text-xs text-rose-600">{paymentValidationErrors.amountInr}</p>
+                        ) : null}
+                      </label>
+
+                      <label className="space-y-1 text-sm text-slate-600">
+                        <span>Payment date *</span>
+                        <input
+                          type="date"
+                          value={paymentDraft.paymentDate}
+                          onChange={(event) =>
+                            { setPaymentDraft((current) => ({
+                              ...current,
+                              paymentDate: event.target.value
+                            })); }
+                          }
+                          className={`w-full rounded-2xl px-3 py-2 ${paymentValidationErrors.paymentDate ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
+                        />
+                        {paymentValidationErrors.paymentDate ? (
+                          <p className="text-xs text-rose-600">{paymentValidationErrors.paymentDate}</p>
+                        ) : null}
+                      </label>
+
+                      <label className="space-y-1 text-sm text-slate-600">
+                        <span>TDS withheld</span>
+                        <input
+                          value={paymentDraft.tdsWithheldInr}
+                          onChange={(event) =>
+                            { setPaymentDraft((current) => ({
+                              ...current,
+                              tdsWithheldInr: event.target.value
+                            })); }
+                          }
+                          className={`w-full rounded-2xl px-3 py-2 ${paymentValidationErrors.tdsWithheldInr ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
+                          inputMode="decimal"
+                          placeholder="0"
+                        />
+                        {paymentValidationErrors.tdsWithheldInr ? (
+                          <p className="text-xs text-rose-600">{paymentValidationErrors.tdsWithheldInr}</p>
+                        ) : (
+                          <p className="text-xs text-slate-500">Optional. Recorded for reconciliation only.</p>
+                        )}
+                      </label>
+
+                      <label className="space-y-1 text-sm text-slate-600 md:col-span-2">
+                        <span>Reference</span>
+                        <input
+                          value={paymentDraft.reference}
+                          onChange={(event) =>
+                            { setPaymentDraft((current) => ({
+                              ...current,
+                              reference: event.target.value
+                            })); }
+                          }
+                          className="w-full rounded-2xl border border-slate-200 px-3 py-2"
+                          placeholder="UTR / cheque / transaction reference"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>Current balance</span>
+                        <span className="font-semibold text-slate-900">
+                          {formatMoney(drawerInvoice.balanceInr)}
+                        </span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <span>Projected balance after payment</span>
+                        <span className={`font-semibold ${paymentProjectedBalance !== null && paymentProjectedBalance < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
+                          {paymentProjectedBalance === null || !Number.isFinite(paymentProjectedBalance)
+                            ? '-'
+                            : formatMoney(String(paymentProjectedBalance))}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => { setConfirmState({ type: 'payment', invoiceId: drawerInvoice.id }); }}
+                        disabled={invoiceActionId === drawerInvoice.id || paymentFormHasErrors}
+                        className="btn-secondary !px-4"
+                      >
+                        {invoiceActionId === drawerInvoice.id ? 'Saving...' : 'Review payment'}
+                      </button>
+                      <button type="button" onClick={resetInlineForms} className="btn-secondary !bg-white">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {drawerTab === 'credit' && (
+                  <div className="space-y-4">
+                    <p className="text-sm text-slate-600">
+                      Issue a credit note adjustment against this invoice. This can be applied as Store Credit or processed as a Direct Refund.
+                    </p>
+
+                    <div className="grid gap-4">
+                      <label className="space-y-1 text-sm text-slate-600">
+                        <span>Credit amount *</span>
+                        <input
+                          value={creditDraft.amountInr}
+                          onChange={(event) =>
+                            { setCreditDraft((current) => ({
+                              ...current,
+                              amountInr: event.target.value
+                            })); }
+                          }
+                          className={`w-full rounded-2xl px-3 py-2 ${creditValidationErrors.amountInr ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
+                          inputMode="decimal"
+                          placeholder="0"
+                        />
+                        {creditValidationErrors.amountInr ? (
+                          <p className="text-xs text-rose-600">{creditValidationErrors.amountInr}</p>
+                        ) : null}
+                      </label>
+
+                      <label className="space-y-1 text-sm text-slate-600">
+                        <span>Settlement type *</span>
+                        <select
+                          value={creditDraft.settlementType}
+                          onChange={(event) =>
+                            { setCreditDraft((current) => ({
+                              ...current,
+                              settlementType: event.target.value as 'store_credit' | 'direct_refund'
+                            })); }
+                          }
+                          className="w-full rounded-2xl border border-slate-200 px-3 py-2 bg-white"
+                        >
+                          <option value="store_credit">Store Credit (Carried on account)</option>
+                          <option value="direct_refund">Direct Refund (Paid back to client)</option>
+                        </select>
+                      </label>
+
+                      {creditDraft.settlementType === 'direct_refund' ? (
+                        <div className="grid gap-4 md:grid-cols-3">
+                          <label className="space-y-1 text-sm text-slate-600">
+                            <span>Refund payment mode *</span>
+                            <select
+                              value={creditDraft.refundPaymentModeId}
+                              onChange={(event) =>
+                                { setCreditDraft((current) => ({
+                                  ...current,
+                                  refundPaymentModeId: event.target.value
+                                })); }
+                              }
+                              className={`w-full rounded-2xl px-3 py-2 ${creditValidationErrors.refundPaymentModeId ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
+                            >
+                              <option value="">Select mode</option>
+                              {paymentModes.map((mode) => (
+                                <option key={mode.id} value={mode.id}>
+                                  {mode.mode}
+                                </option>
+                              ))}
+                            </select>
+                            {creditValidationErrors.refundPaymentModeId ? (
+                              <p className="text-xs text-rose-600">{creditValidationErrors.refundPaymentModeId}</p>
+                            ) : null}
+                          </label>
+
+                          <label className="space-y-1 text-sm text-slate-600">
+                            <span>Refund reference / UTR *</span>
+                            <input
+                              value={creditDraft.refundReference}
+                              onChange={(event) =>
+                                { setCreditDraft((current) => ({
+                                  ...current,
+                                  refundReference: event.target.value
+                                })); }
+                              }
+                              className={`w-full rounded-2xl px-3 py-2 ${creditValidationErrors.refundReference ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
+                              placeholder="Txn ID, reference, check ref"
+                            />
+                            {creditValidationErrors.refundReference ? (
+                              <p className="text-xs text-rose-600">{creditValidationErrors.refundReference}</p>
+                            ) : null}
+                          </label>
+
+                          <label className="space-y-1 text-sm text-slate-600">
+                            <span>Refund date *</span>
+                            <input
+                              type="date"
+                              value={creditDraft.refundDate}
+                              onChange={(event) =>
+                                { setCreditDraft((current) => ({
+                                  ...current,
+                                  refundDate: event.target.value
+                                })); }
+                              }
+                              className={`w-full rounded-2xl px-3 py-2 ${creditValidationErrors.refundDate ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
+                            />
+                            {creditValidationErrors.refundDate ? (
+                              <p className="text-xs text-rose-600">{creditValidationErrors.refundDate}</p>
+                            ) : null}
+                          </label>
+                        </div>
+                      ) : null}
+
+                      <label className="space-y-1 text-sm text-slate-600">
+                        <span>Reason *</span>
+                        <textarea
+                          value={creditDraft.reason}
+                          onChange={(event) =>
+                            { setCreditDraft((current) => ({
+                              ...current,
+                              reason: event.target.value
+                            })); }
+                          }
+                          className={`min-h-24 w-full rounded-2xl px-3 py-2 ${creditValidationErrors.reason ? 'border border-rose-300 bg-rose-50/40' : 'border border-slate-200'}`}
+                          placeholder="Adjustment reason"
+                        />
+                        {creditValidationErrors.reason ? (
+                          <p className="text-xs text-rose-600">{creditValidationErrors.reason}</p>
+                        ) : null}
+                      </label>
+                    </div>
+
+                    <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span>Current balance</span>
+                        <span className="font-semibold">{formatMoney(drawerInvoice.balanceInr)}</span>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                        <span>Projected balance after credit note</span>
+                        <span className={`font-semibold ${creditProjectedBalance !== null && creditProjectedBalance < 0 ? 'text-rose-700' : ''}`}>
+                          {creditProjectedBalance === null || !Number.isFinite(creditProjectedBalance)
+                            ? '-'
+                            : formatMoney(String(creditProjectedBalance))}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex gap-3 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => { setConfirmState({ type: 'credit', invoiceId: drawerInvoice.id }); }}
+                        disabled={invoiceActionId === drawerInvoice.id || creditFormHasErrors}
+                        className="btn-secondary !px-4"
+                      >
+                        {invoiceActionId === drawerInvoice.id ? 'Saving...' : 'Review credit note'}
+                      </button>
+                      <button type="button" onClick={resetInlineForms} className="btn-secondary !bg-white">
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </aside>
+          </div>
+        );
+      })() : null}
 
       <ConfirmModal
         open={Boolean(confirmState && confirmInvoice)}
         title={confirmState?.type === 'payment' ? 'Confirm payment entry' : 'Confirm credit note'}
         confirmLabel={confirmState?.type === 'payment' ? 'Save payment' : 'Save credit note'}
         pending={Boolean(confirmState && invoiceActionId === confirmState.invoiceId)}
-        onCancel={() => setConfirmState(null)}
+        onCancel={() => { setConfirmState(null); }}
         onConfirm={() => {
           if (!confirmState) {
             return;
@@ -1580,6 +2291,14 @@ export function HireFinanceManager() {
                     <>
                       <p><span className="font-semibold text-slate-900">Credit amount:</span> {formatMoney(creditDraft.amountInr)}</p>
                       <p><span className="font-semibold text-slate-900">Projected balance:</span> {creditProjectedBalance === null || !Number.isFinite(creditProjectedBalance) ? '-' : formatMoney(String(creditProjectedBalance))}</p>
+                      <p><span className="font-semibold text-slate-900">Settlement:</span> {creditDraft.settlementType === 'direct_refund' ? 'Direct Refund' : 'Store Credit'}</p>
+                      {creditDraft.settlementType === 'direct_refund' ? (
+                        <>
+                          <p><span className="font-semibold text-slate-900">Refund Mode:</span> {paymentModes.find((m) => m.id === creditDraft.refundPaymentModeId)?.mode ?? '-'}</p>
+                          <p><span className="font-semibold text-slate-900">Reference/UTR:</span> {creditDraft.refundReference || '-'}</p>
+                          <p><span className="font-semibold text-slate-900">Refund Date:</span> {formatShortDate(creditDraft.refundDate)}</p>
+                        </>
+                      ) : null}
                       <p className="md:col-span-2"><span className="font-semibold text-slate-900">Reason:</span> {creditDraft.reason.trim()}</p>
                     </>
                   )}

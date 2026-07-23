@@ -22,8 +22,8 @@ const tenantSession: TenantScopedSession = {
 
 describe('hireFoundationUtils', () => {
   it('enforces tenant scope as not found for cross-tenant access', () => {
-    expect(() => ensureHireTenantScope('tenant_1', tenantSession)).not.toThrow();
-    expect(() => ensureHireTenantScope('tenant_2', tenantSession)).toThrow(NotFoundError);
+    expect(() => { ensureHireTenantScope('tenant_1', tenantSession); }).not.toThrow();
+    expect(() => { ensureHireTenantScope('tenant_2', tenantSession); }).toThrow(NotFoundError);
   });
 
   it('builds tenant-scoped and active where clauses', () => {

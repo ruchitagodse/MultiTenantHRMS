@@ -36,7 +36,7 @@ export default async function EssLayout({ children }: EssLayoutProps) {
   let settings: Awaited<ReturnType<typeof getTenantSettings>>;
   let canAccessProjects = false;
   let canAccessHire = false;
-  let hireCaps: any = null;
+  let hireCaps: Awaited<ReturnType<typeof resolveHireCapabilities>> | null = null;
   let themeStyle: CSSProperties;
 
   try {

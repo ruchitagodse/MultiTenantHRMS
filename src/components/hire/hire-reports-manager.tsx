@@ -449,6 +449,7 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
   const [exportingSection, setExportingSection] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<string | null>(null);
   const [subTab, setSubTab] = useState<string>('overview');
+  const [recruiterTab, setRecruiterTab] = useState<'pipeline' | 'productivity'>('pipeline');
 
   const loadReports = async (nextFilters: ReportFilters) => {
     setLoading(true);
@@ -584,27 +585,8 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
 
   return (
     <div className="space-y-4">
-      {data ? (
-        <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700">
-          <div>
-            <span className="font-semibold text-slate-900">Report scope:</span> {data.access.scopeLabel}
-          </div>
-          {data.access.canExportSensitive ? (
-            <span className="rounded-full bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-700">
-              Export enabled
-            </span>
-          ) : (
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 font-semibold text-slate-600">
-              Scoped view only
-            </span>
-          )}
-        </div>
-      ) : null}
-
       <SectionCard
-        label="Filters"
         title="Pipeline & filters"
-        description="Configure client, requisition, and recruiter scoping."
         actions={
           <div className="flex gap-2">
             <button type="button" onClick={applyFilters} className="btn-primary !px-3 !py-1 text-xs" disabled={loading}>
@@ -629,7 +611,7 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
             <FormLabel>Client</FormLabel>
             <select
               value={filters.clientId}
-              onChange={(event) => setFilters((current) => ({ ...current, clientId: event.target.value }))}
+              onChange={(event) => { setFilters((current) => ({ ...current, clientId: event.target.value })); }}
               className="control-input !py-1 text-xs"
             >
               <option value="">All clients</option>
@@ -644,7 +626,7 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
             <FormLabel>Requisition</FormLabel>
             <select
               value={filters.requisitionId}
-              onChange={(event) => setFilters((current) => ({ ...current, requisitionId: event.target.value }))}
+              onChange={(event) => { setFilters((current) => ({ ...current, requisitionId: event.target.value })); }}
               className="control-input !py-1 text-xs"
             >
               <option value="">All requisitions</option>
@@ -660,7 +642,7 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
             <select
               value={filters.recruiterMembershipId}
               onChange={(event) =>
-                setFilters((current) => ({ ...current, recruiterMembershipId: event.target.value }))
+                { setFilters((current) => ({ ...current, recruiterMembershipId: event.target.value })); }
               }
               className="control-input !py-1 text-xs"
             >
@@ -677,10 +659,10 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
             <select
               value={filters.hiringStream}
               onChange={(event) =>
-                setFilters((current) => ({
+                { setFilters((current) => ({
                   ...current,
                   hiringStream: event.target.value as ReportFilters['hiringStream']
-                }))
+                })); }
               }
               className="control-input !py-1 text-xs"
             >
@@ -700,68 +682,48 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
 
       {/* Tabs Selector */}
       {data ? (
-        <div className="flex border-b border-slate-200 gap-4 overflow-x-auto whitespace-nowrap scrollbar-none text-xs pb-px">
+        <div className="flex border-b border-[color:var(--border-soft)] mb-6 gap-6" role="tablist" aria-label="Reports tabs">
           {data.access.visibleSections.pipeline && (
             <button
               type="button"
-              onClick={() => setActiveTab('pipeline')}
-              className={`flex items-center gap-1.5 px-1 py-2 font-semibold border-b-2 transition-all duration-200 ${
-                activeTab === 'pipeline'
-                  ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-200'
-              }`}
+              role="tab"
+              aria-selected={activeTab === 'pipeline'}
+              onClick={() => { setActiveTab('pipeline'); }}
+              className={`tab-button ${activeTab === 'pipeline' ? 'tab-button-active' : ''}`}
             >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
-              </svg>
               Recruitment Funnel
             </button>
           )}
           {data.access.visibleSections.contracts && (
             <button
               type="button"
-              onClick={() => setActiveTab('contracts')}
-              className={`flex items-center gap-1.5 px-1 py-2 font-semibold border-b-2 transition-all duration-200 ${
-                activeTab === 'contracts'
-                  ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-200'
-              }`}
+              role="tab"
+              aria-selected={activeTab === 'contracts'}
+              onClick={() => { setActiveTab('contracts'); }}
+              className={`tab-button ${activeTab === 'contracts' ? 'tab-button-active' : ''}`}
             >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-              </svg>
               Contracts Book
             </button>
           )}
           {data.access.visibleSections.finance && (
             <button
               type="button"
-              onClick={() => setActiveTab('finance')}
-              className={`flex items-center gap-1.5 px-1 py-2 font-semibold border-b-2 transition-all duration-200 ${
-                activeTab === 'finance'
-                  ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-200'
-              }`}
+              role="tab"
+              aria-selected={activeTab === 'finance'}
+              onClick={() => { setActiveTab('finance'); }}
+              className={`tab-button ${activeTab === 'finance' ? 'tab-button-active' : ''}`}
             >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-              </svg>
               Finance Operations
             </button>
           )}
           {data.access.visibleSections.requisitionHealth && (
             <button
               type="button"
-              onClick={() => setActiveTab('health')}
-              className={`flex items-center gap-1.5 px-1 py-2 font-semibold border-b-2 transition-all duration-200 ${
-                activeTab === 'health'
-                  ? 'border-[color:var(--primary)] text-[color:var(--primary)] font-bold'
-                  : 'border-transparent text-slate-500 hover:text-slate-700 hover:border-slate-200'
-              }`}
+              role="tab"
+              aria-selected={activeTab === 'health'}
+              onClick={() => { setActiveTab('health'); }}
+              className={`tab-button ${activeTab === 'health' ? 'tab-button-active' : ''}`}
             >
-              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
-              </svg>
               Requisition Health
             </button>
           )}
@@ -775,7 +737,7 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
           <div className="flex bg-slate-100 p-1 rounded-lg gap-1 overflow-x-auto whitespace-nowrap scrollbar-none text-xs w-fit">
             <button
               type="button"
-              onClick={() => setSubTab('overview')}
+              onClick={() => { setSubTab('overview'); }}
               className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md transition-all duration-200 ${
                 subTab === 'overview'
                   ? 'bg-white text-slate-900 shadow-sm'
@@ -789,7 +751,7 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
             </button>
             <button
               type="button"
-              onClick={() => setSubTab('requisition')}
+              onClick={() => { setSubTab('requisition'); }}
               className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md transition-all duration-200 ${
                 subTab === 'requisition'
                   ? 'bg-white text-slate-900 shadow-sm'
@@ -803,7 +765,7 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
             </button>
             <button
               type="button"
-              onClick={() => setSubTab('client')}
+              onClick={() => { setSubTab('client'); }}
               className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md transition-all duration-200 ${
                 subTab === 'client'
                   ? 'bg-white text-slate-900 shadow-sm'
@@ -817,7 +779,10 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
             </button>
             <button
               type="button"
-              onClick={() => setSubTab('recruiter')}
+              onClick={() => {
+                setSubTab('recruiter');
+                setRecruiterTab('pipeline');
+              }}
               className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md transition-all duration-200 ${
                 subTab === 'recruiter'
                   ? 'bg-white text-slate-900 shadow-sm'
@@ -831,7 +796,7 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
             </button>
             <button
               type="button"
-              onClick={() => setSubTab('analytics')}
+              onClick={() => { setSubTab('analytics'); }}
               className={`flex items-center gap-1.5 px-3 py-1.5 font-semibold rounded-md transition-all duration-200 ${
                 subTab === 'analytics'
                   ? 'bg-white text-slate-900 shadow-sm'
@@ -901,53 +866,75 @@ export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
           )}
 
           {subTab === 'recruiter' && (
-            <div className="grid gap-4 xl:grid-cols-2">
-              <GroupTable
-                title="By recruiter"
-                description="Pipeline speed by recruiter."
-                rows={data.groups.byRecruiter ?? []}
-              />
+            <div className="space-y-6">
+              <div className="flex border-b border-[color:var(--border-soft)] mb-6 gap-6" role="tablist" aria-label="Recruiter report tabs">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={recruiterTab === 'pipeline'}
+                  onClick={() => { setRecruiterTab('pipeline'); }}
+                  className={`tab-button ${recruiterTab === 'pipeline' ? 'tab-button-active' : ''}`}
+                >
+                  By Recruiter (Funnel)
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={recruiterTab === 'productivity'}
+                  onClick={() => { setRecruiterTab('productivity'); }}
+                  className={`tab-button ${recruiterTab === 'productivity' ? 'tab-button-active' : ''}`}
+                >
+                  Recruiter Productivity
+                </button>
+              </div>
 
-              {/* Recruiter productivity */}
-              <SectionCard
-                title="Recruiter productivity"
-                description="Delivery ownership and conversion view."
-              >
-                <div className="table-shell overflow-x-auto">
-                  <div className="table-grid-header lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr] !py-2 text-xs">
-                    <span>Recruiter</span>
-                    <span>Volume</span>
-                    <span>Conversion</span>
-                    <span>Speed</span>
+              {recruiterTab === 'pipeline' ? (
+                <GroupTable
+                  title="By recruiter"
+                  description="Pipeline speed by recruiter."
+                  rows={data.groups.byRecruiter ?? []}
+                />
+              ) : (
+                <SectionCard
+                  title="Recruiter productivity"
+                  description="Delivery ownership and conversion view."
+                >
+                  <div className="table-shell overflow-x-auto">
+                    <div className="table-grid-header lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr] !py-2 text-xs">
+                      <span>Recruiter</span>
+                      <span>Volume</span>
+                      <span>Conversion</span>
+                      <span>Speed</span>
+                    </div>
+                    <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-100">
+                      {(data.analytics.recruiterProductivity ?? []).length === 0 ? (
+                        <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No recruiter productivity yet.</div>
+                      ) : (
+                        data.analytics.recruiterProductivity.map((row) => (
+                          <div key={row.id} className="table-grid-row items-center lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr] !py-2 text-xs">
+                            <div>
+                              <p className="font-semibold text-slate-900">{row.label}</p>
+                              <p className="text-[color:var(--text-muted)]">{row.email}</p>
+                            </div>
+                            <div className="text-[color:var(--text-muted)]">
+                              <p>Sourced {row.sourced} · Sub {row.submitted}</p>
+                              <p>Int {row.interviewed} · Offered {row.offered}</p>
+                              <p>Sel {row.selected} · Joined {row.joined}</p>
+                            </div>
+                            <div className="text-[color:var(--text-muted)]">
+                              <p>Join conversion {formatPercent(row.joinedConversionPercent)}</p>
+                            </div>
+                            <div className="text-[color:var(--text-muted)]">
+                              <p>Avg sub {formatMetric(row.avgDaysToSubmit)}</p>
+                              <p>Avg join {formatMetric(row.avgDaysToJoin)}</p>
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
                   </div>
-                  <div className="max-h-[220px] overflow-y-auto divide-y divide-slate-100">
-                    {(data.analytics.recruiterProductivity ?? []).length === 0 ? (
-                      <div className="px-5 py-6 text-sm text-[color:var(--text-muted)]">No recruiter productivity yet.</div>
-                    ) : (
-                      data.analytics.recruiterProductivity.map((row) => (
-                        <div key={row.id} className="table-grid-row items-center lg:grid-cols-[minmax(0,1.25fr)_1fr_0.9fr_1fr] !py-2 text-xs">
-                          <div>
-                            <p className="font-semibold text-slate-900">{row.label}</p>
-                            <p className="text-[color:var(--text-muted)]">{row.email}</p>
-                          </div>
-                          <div className="text-[color:var(--text-muted)]">
-                            <p>Sourced {row.sourced} · Sub {row.submitted}</p>
-                            <p>Int {row.interviewed} · Offered {row.offered}</p>
-                            <p>Sel {row.selected} · Joined {row.joined}</p>
-                          </div>
-                          <div className="text-[color:var(--text-muted)]">
-                            <p>Join conversion {formatPercent(row.joinedConversionPercent)}</p>
-                          </div>
-                          <div className="text-[color:var(--text-muted)]">
-                            <p>Avg sub {formatMetric(row.avgDaysToSubmit)}</p>
-                            <p>Avg join {formatMetric(row.avgDaysToJoin)}</p>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                </div>
-              </SectionCard>
+                </SectionCard>
+              )}
             </div>
           )}
 
