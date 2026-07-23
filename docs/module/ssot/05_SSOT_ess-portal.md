@@ -1,5 +1,5 @@
 # SSOT - ess-portal Module
-## Status: Implemented (Foundation)
+## Status: Implemented and Extended
 
 **Module:** `ess-portal`  
 **Project:** UJustGrow  
@@ -29,18 +29,30 @@ The first pass supports:
 - one shared ESS shell for both employee and manager capability
 - manager capability derived from direct reports, not from a separate membership role
 - dashboard home at `/ess`
-- placeholder routes for:
+- live employee and manager surfaces for:
   - `/ess/attendance`
   - `/ess/leave`
   - `/ess/profile`
   - `/ess/team-attendance`
   - `/ess/approvals`
+- `/ess/announcements` and announcement detail/read flows
+- `/ess/notifications`
+- `/ess/holidays`
+- `/ess/celebrations`
+- `/ess/hr-policies`
+- `/ess/documents`
+- `/ess/payslips` and payslip detail
+- `/ess/performance` and employee/manager performance review flows
+- `/ess/helpdesk` and manager helpdesk views
+- `/ess/workspaces` and workspace project views
+- `/ess/work-management` and manager team task views
 
 Future module-provided ESS surfaces:
 - `/ess/projects` is owned by `scrum-task-management`
 - `/ess/projects/[projectId]` is the canonical Scrum project workspace surface, with tab/task views rendered in-component by Scrum module logic
 - legacy child routes under `/ess/projects/[projectId]/...` may be retained only as compatibility redirects to the canonical project workspace route
-- ESS shell/navigation may expose the Projects entry only when the current employee has active Scrum project membership
+- ESS shell/navigation exposes the Projects entry only when the current employee can access Scrum projects
+- workspace and work-management navigation is exposed only when the corresponding access capability is resolved for the session
 
 ## 3. Interface Contracts
 
@@ -57,6 +69,14 @@ Live UI surfaces:
 - `/ess/team-attendance`
 - `/ess/approvals`
 - shared sticky status/banner region that is visible across authenticated ESS pages
+
+Implemented cross-surface behavior:
+- tenant admins are redirected to `/app` and unauthenticated users are redirected to `/`
+- employee access requires a linked, non-terminated employee record
+- manager capability is derived from non-terminated direct reports through the employee relationship
+- manager-only pages verify direct-report capability before rendering
+- the shared shell carries the attendance state and active-break banner across ESS pages
+- navigation entries for projects, workspaces, work management, performance, approvals, team attendance, and team helpdesk are capability-aware
 
 Cross-module ESS surfaces:
 - `/ess/profile` renders employee-owned read views for profile, documents, payslips, and assets

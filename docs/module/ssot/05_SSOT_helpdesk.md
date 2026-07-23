@@ -30,8 +30,15 @@ It does not own:
 - ticket number is auto-generated and unique per tenant
 - ticket priorities: `low`, `medium`, `high`, `critical`
 - ticket statuses: `new`, `open`, `in_progress`, `resolved`, `closed`
-- ticket list supports search and filters
+- ticket list supports search, status, priority, category, and creation date-range filters (`dateFrom`, `dateTo`)
+- each tenant receives the configured default Helpdesk categories when the category set is initialized
 - attachments are supported on create and reply
+- each create or reply request accepts at most 10 attachments
+- each attachment is limited to 10 MB
+- supported attachment types are PDF, JPG/JPEG, PNG, WebP, TXT, and DOCX
+- attachment type and size limits are shown in the Helpdesk upload UI and checked before submission
+- the attachment picker supports adding files across multiple selections
+- the attachment picker prevents selecting the same file content more than once and reports the duplicate
 - activity timeline records all tracked events
 - role-based visibility is enforced at service level
 - in-app and email-capable notifications are triggered for key ticket events
@@ -155,11 +162,13 @@ Required UI surfaces:
 - managers can view tickets of direct-report employees only
 - tenant admins can view and manage all tenant tickets
 - only active categories can be used when creating tickets
+- ticket creation may optionally notify the employee's line manager when a line manager is available
 - ticket number is immutable after creation
 - status transitions are explicit and recorded in activity history
 - priority changes are recorded in activity history
 - closing a ticket sets `closed_at` and `closed_by_membership_id`
 - reopening a closed ticket clears close metadata and logs activity
+- attachment validation errors are displayed in the active drawer and the UI scrolls to the error message
 - all ticket reads and writes must enforce role + resource visibility
 
 ## 6. Notifications and Email

@@ -12,6 +12,9 @@ import {
   type HelpdeskTicketSummary,
   type ReplyFilePreview
 } from '@/components/helpdesk/helpdesk-workspace-sections';
+import {
+  getHelpdeskAttachmentValidationError
+} from '@/shared/helpdesk/helpdesk-attachment-policy';
 
 type HelpdeskWorkspaceProps = {
   mode: HelpdeskMode;
@@ -49,6 +52,13 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   }
 
   return data as T;
+};
+
+const getFileFingerprint = async (file: File) => {
+  const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+  return Array.from(new Uint8Array(digest))
+    .map((byte) => byte.toString(16).padStart(2, '0'))
+    .join('');
 };
 
 export function HelpdeskWorkspace({
@@ -91,9 +101,9 @@ export function HelpdeskWorkspace({
     message: '',
     notifyLineManager: false
   });
-  const [createFiles, setCreateFiles] = useState<FileList | null>(null);
+  const [createFiles, setCreateFiles] = useState<File[]>([]);
   const [replyMessage, setReplyMessage] = useState('');
-  const [replyFiles, setReplyFiles] = useState<FileList | null>(null);
+  const [replyFiles, setReplyFiles] = useState<File[]>([]);
   const [replyFilePreviews, setReplyFilePreviews] = useState<ReplyFilePreview[]>([]);
   const [statusDraft, setStatusDraft] = useState<HelpdeskTicketSummary['status']>('open');
   const [priorityDraft, setPriorityDraft] = useState<HelpdeskTicketSummary['priority']>('medium');
@@ -120,9 +130,74 @@ export function HelpdeskWorkspace({
     []
   );
 
-  const updateCreateFiles = useCallback((files: FileList | null) => {
+  const updateCreateFiles = useCallback(async (files: File[]) => {
+    const selectedFiles = [...createFiles, ...files];
+    const validationError = getHelpdeskAttachmentValidationError(selectedFiles);
+    setCreateError(validationError);
+    if (validationError) {
+      return;
+    }
+
+    const fingerprints = new Set<string>();
+    const uniqueFiles: File[] = [];
+    const duplicateNames: string[] = [];
+
+    for (const file of selectedFiles) {
+      const fingerprint = await getFileFingerprint(file);
+      if (fingerprints.has(fingerprint)) {
+        duplicateNames.push(file.name);
+        continue;
+      }
+      fingerprints.add(fingerprint);
+      uniqueFiles.push(file);
+    }
+
+    setCreateFiles(uniqueFiles);
+    setCreateError(
+      duplicateNames.length > 0
+        ? `Already selected: ${duplicateNames.join(', ')}`
+        : null
+    );
+  }, [createFiles]);
+
+  const updateReplyFiles = useCallback(async (files: File[]) => {
+    const selectedFiles = [...replyFiles, ...files];
+    const validationError = getHelpdeskAttachmentValidationError(selectedFiles);
+    setError(validationError);
+    if (validationError) {
+      return;
+    }
+
+    const fingerprints = new Set<string>();
+    const uniqueFiles: File[] = [];
+    const duplicateNames: string[] = [];
+
+    for (const file of selectedFiles) {
+      const fingerprint = await getFileFingerprint(file);
+      if (fingerprints.has(fingerprint)) {
+        duplicateNames.push(file.name);
+        continue;
+      }
+      fingerprints.add(fingerprint);
+      uniqueFiles.push(file);
+    }
+
+    setReplyFiles(uniqueFiles);
+    setError(
+      duplicateNames.length > 0
+        ? `Already selected: ${duplicateNames.join(', ')}`
+        : null
+    );
+  }, [replyFiles]);
+
+  const removeCreateFile = useCallback((index: number) => {
+    setCreateFiles((current) => current.filter((_, fileIndex) => fileIndex !== index));
     setCreateError(null);
-    setCreateFiles(files);
+  }, []);
+
+  const removeReplyFile = useCallback((index: number) => {
+    setReplyFiles((current) => current.filter((_, fileIndex) => fileIndex !== index));
+    setError(null);
   }, []);
 
   const buildTicketsUrl = useCallback((nextFilters: HelpdeskTicketFilters = appliedFilters) => {
@@ -218,7 +293,7 @@ export function HelpdeskWorkspace({
   useEffect(() => {
     const previewUrlsToRevoke: string[] = [];
 
-    if (!replyFiles || replyFiles.length === 0) {
+    if (replyFiles.length === 0) {
       setReplyFilePreviews([]);
       return () => {
         previewUrlsToRevoke.forEach((url) => {
@@ -227,7 +302,7 @@ export function HelpdeskWorkspace({
       };
     }
 
-    const previews = Array.from(replyFiles).map((file) => {
+    const previews = replyFiles.map((file) => {
       const previewUrl = file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
       if (previewUrl) {
         previewUrlsToRevoke.push(previewUrl);
@@ -285,10 +360,8 @@ export function HelpdeskWorkspace({
           formData.set('message', createForm.message);
           formData.set('notifyLineManager', String(createForm.notifyLineManager));
 
-          if (createFiles) {
-            for (const file of Array.from(createFiles)) {
-              formData.append('attachments[]', file);
-            }
+          for (const file of createFiles) {
+            formData.append('attachments[]', file);
           }
 
           const response = await fetch('/api/tenant/helpdesk/tickets', {
@@ -315,7 +388,7 @@ export function HelpdeskWorkspace({
             message: '',
             notifyLineManager: false
           }));
-          setCreateFiles(null);
+          setCreateFiles([]);
           setCreateDrawerOpen(false);
           setSelectedTicketId(createdTicket.id);
           setSelectedTicket(createdTicket);
@@ -353,10 +426,8 @@ export function HelpdeskWorkspace({
         try {
           const formData = new FormData();
           formData.set('message', replyMessage);
-          if (replyFiles) {
-            for (const file of Array.from(replyFiles)) {
-              formData.append('attachments[]', file);
-            }
+          for (const file of replyFiles) {
+            formData.append('attachments[]', file);
           }
 
           const response = await fetch(`/api/tenant/helpdesk/tickets/${selectedTicketId}/replies`, {
@@ -376,7 +447,7 @@ export function HelpdeskWorkspace({
           }
 
           setReplyMessage('');
-          setReplyFiles(null);
+          setReplyFiles([]);
           setStatusMessage('Reply added.');
           setSelectedTicket(nextTicket);
           setStatusDraft(nextTicket.status);
@@ -613,7 +684,7 @@ export function HelpdeskWorkspace({
           onClose={() => {
             setCreateDrawerOpen(false);
             setCreateError(null);
-            setCreateFiles(null);
+            setCreateFiles([]);
           }}
           categories={categories}
           createForm={createForm}
@@ -622,6 +693,8 @@ export function HelpdeskWorkspace({
           isBusy={isBusy}
           onCreateFormChange={updateCreateForm}
           onCreateFilesChange={updateCreateFiles}
+          createFiles={createFiles}
+          onRemoveCreateFile={removeCreateFile}
           onCreateTicket={createTicket}
         />
       ) : null}
@@ -647,7 +720,8 @@ export function HelpdeskWorkspace({
         onUpdatePriority={updatePriority}
         onCloseTicket={closeTicket}
         onReplyMessageChange={setReplyMessage}
-        onReplyFilesChange={setReplyFiles}
+        onReplyFilesChange={updateReplyFiles}
+        onRemoveReplyFile={removeReplyFile}
         onAddReply={addReply}
       />
     </div>

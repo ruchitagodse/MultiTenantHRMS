@@ -4,6 +4,12 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDateTime } from '@/shared/config/date-display';
+import {
+  DOCUMENT_UPLOAD_ACCEPT,
+  DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL,
+  DOCUMENT_UPLOAD_MAX_SIZE_LABEL,
+  getDocumentUploadValidationError
+} from '@/shared/documents/document-upload-policy';
 
 type TenantDocument = {
   id: string;
@@ -446,14 +452,26 @@ export function TenantDocumentsManager() {
                     <FormLabel required>File</FormLabel>
                     <input
                       type="file"
+                      accept={DOCUMENT_UPLOAD_ACCEPT}
                       className="control-input"
                       onChange={(event) => {
-                        setFile(event.target.files?.[0] ?? null);
+                        const selectedFile = event.target.files?.[0] ?? null;
+                        const validationError = selectedFile
+                          ? getDocumentUploadValidationError(selectedFile)
+                          : null;
+                        setError(validationError);
+                        setFile(validationError ? null : selectedFile);
                       }}
                     />
                   </label>
                 )}
               </div>
+
+              {!editingDocumentId ? (
+                <p className="text-xs text-[color:var(--text-muted)]">
+                  Allowed: {DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL}. Maximum size: {DOCUMENT_UPLOAD_MAX_SIZE_LABEL}.
+                </p>
+              ) : null}
 
               {file ? (
                 <p className="text-sm text-[color:var(--text-muted)]">Selected: {file.name}</p>

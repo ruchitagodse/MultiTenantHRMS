@@ -43,6 +43,7 @@ It does not own:
   - `helpdesk`
   - `asset_management`
   - `payroll`
+- channel decisions must be produced by the shared `resolveChannelsForEvent` helper rather than module-specific preference checks
 
 ## 3. Data Ownership
 
@@ -200,3 +201,9 @@ The current implementation logs retention cleanup, but mark-all-read does not ye
 
 ## 9. SSOT Rule
 Notification channel behavior, recipient visibility, and read/unread state must remain explicit, tenant-scoped, and aligned with upstream module side-effect contracts.
+
+## 10. Current Implementation Notes
+- `resolveChannelsForEvent` centrally maps an event to its preference category and returns the configured `inApp` and `email` decisions.
+- Generic `notifyEvent` currently persists in-app notifications and publishes realtime/push updates.
+- Asset lifecycle notifications currently use the shared channel resolver for their email-capable delivery path.
+- Other event-specific email deliveries require their approved template payload before they can use the common email delivery path.

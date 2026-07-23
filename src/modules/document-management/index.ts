@@ -7,3 +7,8 @@ export {
   listTenantDocuments,
   updateTenantDocumentRecord
 } from './document-management.service';
+
+export {
+  uploadDocumentFile,
+  uploadDocumentFiles
+} from './document-upload';

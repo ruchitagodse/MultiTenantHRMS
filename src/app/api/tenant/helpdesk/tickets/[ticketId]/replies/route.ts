@@ -67,10 +67,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         throw new ValidationError('Attachment size exceeds 10 MB limit');
       }
 
-      if (
-        fileEntry.type &&
-        !helpdeskUtils.ALLOWED_ATTACHMENT_TYPES.has(fileEntry.type)
-      ) {
+      if (!helpdeskUtils.isAllowedAttachmentType(fileEntry.type)) {
         throw new ValidationError('Unsupported attachment type');
       }
 

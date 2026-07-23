@@ -226,7 +226,7 @@ Implemented tenant-admin leave ledger surfaces:
 ## 5. Business Rules
 - leave policy defaults must resolve even when no tenant-specific policy row exists yet
 - leave types are tenant-scoped and admin-managed; archived leave types stay in history but should not be offered for new requests
-- leave request calculation must eventually consume leave policy settings rather than hardcoded tenant rules
+- leave request calculation must consume leave policy settings rather than hardcoded tenant rules
 - employees may submit leave only for themselves in standard flows
 - tenant admins may submit leave on behalf of an employee from `/app/leave`
 - tenant admins may manually refresh accrual for all eligible employees in a tenant from the leave-settings accrual-run flow
