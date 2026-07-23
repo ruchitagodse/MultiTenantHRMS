@@ -1005,13 +1005,15 @@ const hasPersistedEmployeePerformanceReviewValue = (
         valueText: string | null;
         valueNumber: Prisma.Decimal | null;
         valueDate: Date | null;
+        attachmentId: string | null;
       }
     | undefined
 ) =>
   cell !== undefined &&
   ((cell.valueText !== null && cell.valueText.trim().length > 0) ||
     cell.valueNumber !== null ||
-    cell.valueDate !== null);
+    cell.valueDate !== null ||
+    cell.attachmentId !== null);
 
 const ensureDefaultPerformanceReviewScoreBands = async (tenantId: string) => {
   const existingBands = await performanceSettingsRepository.listPerformanceReviewScoreBands(tenantId);
@@ -1255,6 +1257,7 @@ const buildEmployeeReviewCellMap = (
     valueText: string | null;
     valueNumber: Prisma.Decimal | null;
     valueDate: Date | null;
+    attachmentId: string | null;
   }>
 ) => {
   const persistedCellByKey = new Map(
@@ -1266,7 +1269,8 @@ const buildEmployeeReviewCellMap = (
           performanceReviewDefinitionColumnId: cell.performanceReviewDefinitionColumnId,
           valueText: cell.valueText,
           valueNumber: cell.valueNumber,
-          valueDate: cell.valueDate
+          valueDate: cell.valueDate,
+          attachmentId: cell.attachmentId
         }
       ] as const)
     )
@@ -1293,6 +1297,7 @@ const deriveStoredPerformanceReviewCompletion = (input: {
     valueText: string | null;
     valueNumber: Prisma.Decimal | null;
     valueDate: Date | null;
+    attachmentId: string | null;
   }>;
 }) => {
   const templatePreparation = formatPerformanceReviewTemplatePreparation(
@@ -2074,6 +2079,7 @@ const formatEmployeePerformanceReviewCellValue = (
         valueText: string | null;
         valueNumber: Prisma.Decimal | null;
         valueDate: Date | null;
+        attachmentId: string | null;
       }
     | undefined
 ) => {
@@ -2089,9 +2095,10 @@ const formatEmployeePerformanceReviewCellValue = (
     case PerformanceReviewColumnDataType.date:
       return cell.valueDate ? cell.valueDate.toISOString().slice(0, 10) : '';
     case PerformanceReviewColumnDataType.text:
-    case PerformanceReviewColumnDataType.attachment:
     default:
       return cell.valueText ?? '';
+    case PerformanceReviewColumnDataType.attachment:
+      return cell.attachmentId ?? '';
   }
 };
 
@@ -2123,7 +2130,8 @@ const assertActorCanEditCurrentWorkflowStage = (input: {
   }
 };
 
-const normalizeEmployeeReviewCellValue = (input: {
+const normalizeEmployeeReviewCellValue = async (input: {
+  tenantId: string;
   column: PerformanceReviewColumnRecord;
   rawValue: string | null | undefined;
   actor: PerformanceReviewWorkflowRole;
@@ -2145,9 +2153,10 @@ const normalizeEmployeeReviewCellValue = (input: {
 
   if (trimmedValue.length === 0) {
     return {
-      valueText: null,
-      valueNumber: null as Prisma.Decimal | null,
-      valueDate: null as Date | null
+        valueText: null,
+        valueNumber: null as Prisma.Decimal | null,
+        valueDate: null as Date | null,
+        attachmentId: null
     };
   }
 
@@ -2171,7 +2180,8 @@ const normalizeEmployeeReviewCellValue = (input: {
       return {
         valueText: null,
         valueNumber: new Prisma.Decimal(valueNumber),
-        valueDate: null
+        valueDate: null,
+        attachmentId: null
       };
     }
     case PerformanceReviewColumnDataType.number: {
@@ -2184,24 +2194,34 @@ const normalizeEmployeeReviewCellValue = (input: {
       return {
         valueText: null,
         valueNumber: new Prisma.Decimal(trimmedValue),
-        valueDate: null
+        valueDate: null,
+        attachmentId: null
       };
     }
     case PerformanceReviewColumnDataType.date:
       return {
         valueText: null,
         valueNumber: null,
-        valueDate: parseDateOnlyValue(trimmedValue)
+        valueDate: parseDateOnlyValue(trimmedValue),
+        attachmentId: null
       };
     case PerformanceReviewColumnDataType.computed:
       throw new ValidationError(`${input.column.columnName} is system-controlled and cannot be edited manually`);
     case PerformanceReviewColumnDataType.text:
-    case PerformanceReviewColumnDataType.attachment:
     default:
       return {
         valueText: trimmedValue,
         valueNumber: null,
-        valueDate: null
+        valueDate: null,
+        attachmentId: null
+      };
+    case PerformanceReviewColumnDataType.attachment:
+      await assertPerformanceAttachment(input.tenantId, trimmedValue);
+      return {
+        valueText: null,
+        valueNumber: null,
+        valueDate: null,
+        attachmentId: trimmedValue
       };
   }
 };
@@ -2212,6 +2232,7 @@ type PersistedEmployeeReviewCellValue = {
   valueText: string | null;
   valueNumber: Prisma.Decimal | null;
   valueDate: Date | null;
+  attachmentId: string | null;
 };
 
 const getPersistedCellMapKey = (rowOrder: number, columnId: string) => `${String(rowOrder)}:${columnId}`;
@@ -2223,6 +2244,7 @@ const readNumericCellValue = (
         valueText: string | null;
         valueNumber: Prisma.Decimal | null;
         valueDate: Date | null;
+        attachmentId: string | null;
       }
     | undefined
 ) => {
@@ -2274,10 +2296,12 @@ const hasPersistedTemplateCellValue = (cell: {
   valueText: string | null;
   valueNumber: Prisma.Decimal | null;
   valueDate: Date | null;
+  attachmentId: string | null;
 }) =>
   (cell.valueText !== null && cell.valueText.trim().length > 0) ||
   cell.valueNumber !== null ||
-  cell.valueDate !== null;
+  cell.valueDate !== null ||
+  cell.attachmentId !== null;
 
 const getUsedTemplateRowOrders = (template: PerformanceReviewTemplatePreparationRecord) => {
   const editableColumnIds = new Set(
@@ -2594,6 +2618,7 @@ const formatPrepareCellValue = (
         valueText: string | null;
         valueNumber: Prisma.Decimal | null;
         valueDate: Date | null;
+        attachmentId: string | null;
       }
     | undefined
 ) => {
@@ -2608,9 +2633,10 @@ const formatPrepareCellValue = (
     case PerformanceReviewColumnDataType.date:
       return cell.valueDate ? cell.valueDate.toISOString().slice(0, 10) : '';
     case PerformanceReviewColumnDataType.text:
-    case PerformanceReviewColumnDataType.attachment:
     default:
       return cell.valueText ?? '';
+    case PerformanceReviewColumnDataType.attachment:
+      return cell.attachmentId ?? '';
   }
 };
 
@@ -2968,7 +2994,23 @@ const parseDateOnlyValue = (value: string) => {
   return parsed;
 };
 
-const normalizePrepareCellValue = (input: {
+const assertPerformanceAttachment = async (tenantId: string, attachmentId: string) => {
+  const document = await prisma.tenantDocument.findFirst({
+    where: {
+      id: attachmentId,
+      tenantId,
+      archivedAt: null
+    },
+    select: { id: true }
+  });
+
+  if (!document) {
+    throw new ValidationError('Attachment must reference an active document in this tenant');
+  }
+};
+
+const normalizePrepareCellValue = async (input: {
+  tenantId: string;
   column: PerformanceReviewColumnRecord;
   rawValue: string | null | undefined;
 }) => {
@@ -2987,7 +3029,7 @@ const normalizePrepareCellValue = (input: {
       hasValue: false,
       persistedValue: null as
         | null
-        | { valueText: string | null; valueNumber: Prisma.Decimal | null; valueDate: Date | null }
+        | { valueText: string | null; valueNumber: Prisma.Decimal | null; valueDate: Date | null; attachmentId: string | null }
     };
   }
 
@@ -3001,14 +3043,26 @@ const normalizePrepareCellValue = (input: {
 
   switch (input.column.dataType) {
     case PerformanceReviewColumnDataType.text:
-    case PerformanceReviewColumnDataType.attachment:
       return {
         rawValue: trimmedValue,
         hasValue: true,
         persistedValue: {
           valueText: trimmedValue,
           valueNumber: null,
-          valueDate: null
+          valueDate: null,
+          attachmentId: null
+        }
+      };
+    case PerformanceReviewColumnDataType.attachment:
+      await assertPerformanceAttachment(input.tenantId, trimmedValue);
+      return {
+        rawValue: trimmedValue,
+        hasValue: true,
+        persistedValue: {
+          valueText: null,
+          valueNumber: null,
+          valueDate: null,
+          attachmentId: trimmedValue
         }
       };
     case PerformanceReviewColumnDataType.number: {
@@ -3024,7 +3078,8 @@ const normalizePrepareCellValue = (input: {
         persistedValue: {
           valueText: null,
           valueNumber: new Prisma.Decimal(trimmedValue),
-          valueDate: null
+          valueDate: null,
+          attachmentId: null
         }
       };
     }
@@ -3045,7 +3100,8 @@ const normalizePrepareCellValue = (input: {
         persistedValue: {
           valueText: null,
           valueNumber: new Prisma.Decimal(parsedValue),
-          valueDate: null
+          valueDate: null,
+          attachmentId: null
         }
       };
     }
@@ -3056,7 +3112,8 @@ const normalizePrepareCellValue = (input: {
         persistedValue: {
           valueText: null,
           valueNumber: null,
-          valueDate: parseDateOnlyValue(trimmedValue)
+          valueDate: parseDateOnlyValue(trimmedValue),
+          attachmentId: null
         }
       };
     case PerformanceReviewColumnDataType.computed:
@@ -3067,7 +3124,8 @@ const normalizePrepareCellValue = (input: {
   }
 };
 
-const buildPreparedTemplateRows = (input: {
+const buildPreparedTemplateRows = async (input: {
+  tenantId: string;
   columns: PerformanceReviewColumnRecord[];
   rows: Array<z.infer<typeof performanceReviewTemplatePrepareRowSchema>>;
 }) => {
@@ -3078,7 +3136,7 @@ const buildPreparedTemplateRows = (input: {
   const normalizedRows = input.rows
     .slice()
     .sort((left, right) => left.rowOrder - right.rowOrder)
-    .map((row) => {
+    .map(async (row) => {
       if (rowOrderSet.has(row.rowOrder)) {
         throw new ValidationError('Each prepare row order must be unique');
       }
@@ -3094,8 +3152,9 @@ const buildPreparedTemplateRows = (input: {
         incomingValues.set(cell.performanceReviewColumnId, cell.value);
       }
 
-      const normalizedEditableCells = editableColumns.map((column) => {
-        const normalized = normalizePrepareCellValue({
+      const normalizedEditableCells = await Promise.all(editableColumns.map(async (column) => {
+        const normalized = await normalizePrepareCellValue({
+          tenantId: input.tenantId,
           column,
           rawValue: incomingValues.get(column.id)
         });
@@ -3104,7 +3163,7 @@ const buildPreparedTemplateRows = (input: {
           columnId: column.id,
           ...normalized
         };
-      });
+      }));
 
       for (const [columnId, rawValue] of incomingValues.entries()) {
         const column = columnById.get(columnId);
@@ -3114,7 +3173,8 @@ const buildPreparedTemplateRows = (input: {
         }
 
         if (!isEditablePrepareColumn(column)) {
-          normalizePrepareCellValue({
+          await normalizePrepareCellValue({
+            tenantId: input.tenantId,
             column,
             rawValue
           });
@@ -3136,23 +3196,26 @@ const buildPreparedTemplateRows = (input: {
             performanceReviewDefinitionColumnId: cell.columnId,
             valueText: cell.persistedValue?.valueText ?? null,
             valueNumber: cell.persistedValue?.valueNumber ?? null,
-            valueDate: cell.persistedValue?.valueDate ?? null
+            valueDate: cell.persistedValue?.valueDate ?? null,
+            attachmentId: cell.persistedValue?.attachmentId ?? null
           }))
       };
     });
+
+  const resolvedRows = await Promise.all(normalizedRows);
 
   if (rowOrderSet.size !== PERFORMANCE_REVIEW_PREPARE_DEFAULT_ROW_COUNT) {
     throw new ValidationError('Prepare grid must include the default 10 rows');
   }
 
-  const usedRows = normalizedRows.filter((row) => row.isUsed);
+  const usedRows = resolvedRows.filter((row) => row.isUsed);
   const isComplete =
     editableColumns.length === 0
       ? true
       : usedRows.length > 0 && usedRows.every((row) => row.isComplete);
 
   return {
-    rows: normalizedRows,
+    rows: resolvedRows,
     isComplete
   };
 };
@@ -4396,7 +4459,8 @@ export const savePerformanceReviewTemplatePreparation = async (
     throw new ValidationError('Closed performance review templates cannot be prepared');
   }
 
-  const preparedRows = buildPreparedTemplateRows({
+  const preparedRows = await buildPreparedTemplateRows({
+    tenantId: parsedInput.tenantId,
     columns: template.performanceReviewDefinition.columns,
     rows: parsedInput.rows
   });
@@ -5371,32 +5435,35 @@ export const saveEssEmployeePerformanceReview = async (
     review.rows.map((row) => [row.rowOrder, row] as const)
   );
 
-  const persistedCells = parsedInput.cells.map((cell) => {
-    const column = columnsById.get(cell.performanceReviewColumnId);
+  const persistedCells = await Promise.all(
+    parsedInput.cells.map(async (cell) => {
+      const column = columnsById.get(cell.performanceReviewColumnId);
 
-    if (!column) {
-      throw new ValidationError('Performance review column is not part of this Performance Review');
-    }
+      if (!column) {
+        throw new ValidationError('Performance review column is not part of this Performance Review');
+      }
 
-    const employeeRow = employeeRowsByOrder.get(cell.rowOrder);
+      const employeeRow = employeeRowsByOrder.get(cell.rowOrder);
 
-    if (!employeeRow) {
-      throw new ValidationError('Performance Review row is not available');
-    }
+      if (!employeeRow) {
+        throw new ValidationError('Performance Review row is not available');
+      }
 
-    const normalizedValue = normalizeEmployeeReviewCellValue({
-      column,
-      rawValue: cell.value,
-      actor: PerformanceReviewWorkflowRole.employee,
-      review
-    });
+      const normalizedValue = await normalizeEmployeeReviewCellValue({
+        tenantId: parsedInput.tenantId,
+        column,
+        rawValue: cell.value,
+        actor: PerformanceReviewWorkflowRole.employee,
+        review
+      });
 
-    return {
-      employeePerformanceReviewRowId: employeeRow.id,
-      performanceReviewDefinitionColumnId: column.id,
-      ...normalizedValue
-    };
-  });
+      return {
+        employeePerformanceReviewRowId: employeeRow.id,
+        performanceReviewDefinitionColumnId: column.id,
+        ...normalizedValue
+      };
+    })
+  );
   const computedValues = deriveComputedPerformanceReviewValues(review, persistedCells);
   const computedPersistedCells = review.rows.flatMap((row) =>
     review.performanceReviewTemplate.performanceReviewDefinition.columns
@@ -5413,7 +5480,8 @@ export const saveEssEmployeePerformanceReview = async (
         valueText: null,
         valueNumber:
           computedValues.get(getPersistedCellMapKey(row.rowOrder, column.id)) ?? null,
-        valueDate: null
+        valueDate: null,
+        attachmentId: null
       }))
   );
   const finalScoreSnapshot = await deriveEmployeePerformanceReviewFinalScore({
@@ -5521,32 +5589,35 @@ export const saveEmployeePerformanceReview = async (
   );
   const employeeRowsByOrder = new Map(review.rows.map((row) => [row.rowOrder, row] as const));
 
-  const persistedCells = parsedInput.cells.map((cell) => {
-    const column = columnsById.get(cell.performanceReviewColumnId);
+  const persistedCells = await Promise.all(
+    parsedInput.cells.map(async (cell) => {
+      const column = columnsById.get(cell.performanceReviewColumnId);
 
-    if (!column) {
-      throw new ValidationError('Performance review column is not part of this Performance Review');
-    }
+      if (!column) {
+        throw new ValidationError('Performance review column is not part of this Performance Review');
+      }
 
-    const employeeRow = employeeRowsByOrder.get(cell.rowOrder);
+      const employeeRow = employeeRowsByOrder.get(cell.rowOrder);
 
-    if (!employeeRow) {
-      throw new ValidationError('Performance Review row is not available');
-    }
+      if (!employeeRow) {
+        throw new ValidationError('Performance Review row is not available');
+      }
 
-    const normalizedValue = normalizeEmployeeReviewCellValue({
-      column,
-      rawValue: cell.value,
-      actor,
-      review
-    });
+      const normalizedValue = await normalizeEmployeeReviewCellValue({
+        tenantId: parsedInput.tenantId,
+        column,
+        rawValue: cell.value,
+        actor,
+        review
+      });
 
-    return {
-      employeePerformanceReviewRowId: employeeRow.id,
-      performanceReviewDefinitionColumnId: column.id,
-      ...normalizedValue
-    };
-  });
+      return {
+        employeePerformanceReviewRowId: employeeRow.id,
+        performanceReviewDefinitionColumnId: column.id,
+        ...normalizedValue
+      };
+    })
+  );
   const computedValues = deriveComputedPerformanceReviewValues(review, persistedCells);
   const computedPersistedCells = review.rows.flatMap((row) =>
     review.performanceReviewTemplate.performanceReviewDefinition.columns
@@ -5563,7 +5634,8 @@ export const saveEmployeePerformanceReview = async (
         valueText: null,
         valueNumber:
           computedValues.get(getPersistedCellMapKey(row.rowOrder, column.id)) ?? null,
-        valueDate: null
+        valueDate: null,
+        attachmentId: null
       }))
   );
   const finalScoreSnapshot = await deriveEmployeePerformanceReviewFinalScore({

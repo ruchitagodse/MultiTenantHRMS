@@ -133,6 +133,7 @@ type PerformanceReviewTemplatePreparationRecord = {
       valueText: string | null;
       valueNumber: Prisma.Decimal | null;
       valueDate: Date | null;
+      attachmentId: string | null;
     }>;
   }>;
 };
@@ -198,6 +199,7 @@ type EmployeePerformanceReviewRecord = {
     valueText: string | null;
     valueNumber: Prisma.Decimal | null;
     valueDate: Date | null;
+    attachmentId: string | null;
     performanceReviewDefinitionColumn: {
       id: string;
       filledBy: PerformanceReviewColumnFilledBy;
@@ -261,6 +263,7 @@ type EmployeePerformanceReviewDetailRecord = {
       valueText: string | null;
       valueNumber: Prisma.Decimal | null;
       valueDate: Date | null;
+      attachmentId: string | null;
     }>;
   }>;
 };
@@ -432,7 +435,8 @@ const performanceReviewTemplatePreparationInclude = {
           performanceReviewDefinitionColumnId: true,
           valueText: true,
           valueNumber: true,
-          valueDate: true
+          valueDate: true,
+          attachmentId: true
         }
       }
     }
@@ -467,6 +471,7 @@ const employeePerformanceReviewListInclude = {
       valueText: true,
       valueNumber: true,
       valueDate: true,
+      attachmentId: true,
       performanceReviewDefinitionColumn: {
         select: {
           id: true,
@@ -543,6 +548,7 @@ const employeeSelfPerformanceReviewListInclude = {
       valueText: true,
       valueNumber: true,
       valueDate: true,
+      attachmentId: true,
       performanceReviewDefinitionColumn: {
         select: {
           id: true,
@@ -617,6 +623,7 @@ const employeePerformanceReviewDetailInclude = {
       valueText: true,
       valueNumber: true,
       valueDate: true,
+      attachmentId: true,
       performanceReviewDefinitionColumn: {
         select: {
           id: true,
@@ -638,7 +645,8 @@ const employeePerformanceReviewDetailInclude = {
           performanceReviewDefinitionColumnId: true,
           valueText: true,
           valueNumber: true,
-          valueDate: true
+          valueDate: true,
+          attachmentId: true
         }
       }
     }
@@ -1935,6 +1943,7 @@ const saveEmployeePerformanceReviewCells = async (input: {
     valueText: string | null;
     valueNumber: Prisma.Decimal | null;
     valueDate: Date | null;
+    attachmentId: string | null;
   }>;
 }) =>
   prisma.$transaction(async (transaction) => {
@@ -1971,7 +1980,8 @@ const saveEmployeePerformanceReviewCells = async (input: {
           update: {
             valueText: cell.valueText,
             valueNumber: cell.valueNumber,
-            valueDate: cell.valueDate
+            valueDate: cell.valueDate,
+            attachmentId: cell.attachmentId
           },
           create: {
             tenantId: input.tenantId,
@@ -1980,7 +1990,8 @@ const saveEmployeePerformanceReviewCells = async (input: {
             performanceReviewDefinitionColumnId: cell.performanceReviewDefinitionColumnId,
             valueText: cell.valueText,
             valueNumber: cell.valueNumber,
-            valueDate: cell.valueDate
+            valueDate: cell.valueDate,
+            attachmentId: cell.attachmentId
           }
         });
       }
@@ -2333,6 +2344,7 @@ const savePerformanceReviewTemplatePreparation = async (input: {
       valueText: string | null;
       valueNumber: Prisma.Decimal | null;
       valueDate: Date | null;
+      attachmentId: string | null;
     }>;
   }>;
 }) =>
@@ -2397,7 +2409,8 @@ const savePerformanceReviewTemplatePreparation = async (input: {
         performanceReviewDefinitionColumnId: cell.performanceReviewDefinitionColumnId,
         valueText: cell.valueText,
         valueNumber: cell.valueNumber,
-        valueDate: cell.valueDate
+        valueDate: cell.valueDate,
+        attachmentId: cell.attachmentId
       }));
     });
 
