@@ -36,6 +36,25 @@ const normalizeProvider = (provider?: string): IdentityProvider => {
   return 'unknown';
 };
 
+const isTenantProviderSupported = (provider: IdentityProvider) =>
+  provider === 'google.com' ||
+  provider === 'microsoft.com' ||
+  provider === 'password';
+
+const assertPlatformProviderSupported = (provider: IdentityProvider) => {
+  if (provider !== 'password') {
+    throw new ForbiddenError(
+      'Platform admin access requires password sign-in'
+    );
+  }
+};
+
+const assertTenantProviderSupported = (provider: IdentityProvider) => {
+  if (!isTenantProviderSupported(provider)) {
+    throw new ForbiddenError('Unsupported tenant sign-in provider');
+  }
+};
+
 const resolveProvider = (signInProvider?: string): IdentityProvider =>
   normalizeProvider(signInProvider);
 
@@ -276,6 +295,7 @@ export const verifyFirebaseIdToken = async (
 const createPlatformSession = async (
   identity: VerifiedIdentity
 ): Promise<AppSession> => {
+  assertPlatformProviderSupported(identity.provider);
   const user = await findOrCreateUserFromIdentity(identity);
   const platformAdminUser = await prisma.user.findUnique({
     where: {
@@ -311,6 +331,7 @@ const createTenantSession = async (
   identity: VerifiedIdentity,
   tenantId: string
 ): Promise<AppSession> => {
+  assertTenantProviderSupported(identity.provider);
   const normalizedIdentityEmail = normalizeEmail(identity.email);
   const user = await findOrCreateUserFromIdentity(identity);
   let claimedAtOverride: Date | null = null;

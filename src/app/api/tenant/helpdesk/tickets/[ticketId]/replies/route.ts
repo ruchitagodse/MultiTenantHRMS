@@ -53,7 +53,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       fileName: string;
       fileUrl: string;
       storagePath: string;
-      mimeType: string | null;
+      mimeType: string;
       fileSizeBytes: number;
     }> = [];
 
@@ -95,7 +95,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         fileName: originalName,
         fileUrl,
         storagePath,
-        mimeType: fileEntry.type || null,
+        mimeType: fileEntry.type,
         fileSizeBytes: fileEntry.size
       });
     }

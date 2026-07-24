@@ -484,6 +484,14 @@ const summarizeTask = (
       minutesSpent: number;
       logDate: Date;
     }>;
+    reviews?: Array<{
+      id: string;
+      status: WorkTaskReviewStatus;
+      comments: Array<{
+        id: string;
+        authorMembershipId: string;
+      }>;
+    }>;
   },
   permissions: {
     canEdit: boolean;
@@ -526,6 +534,14 @@ const summarizeTask = (
       entry.logDate.toISOString().slice(0, 10) === todayKey ? total + entry.minutesSpent : total,
     0
   ),
+  reviews: (task.reviews || []).map((r) => ({
+    id: r.id,
+    status: r.status,
+    comments: (r.comments || []).map((c) => ({
+      id: c.id,
+      authorMembershipId: c.authorMembershipId
+    }))
+  })),
   permissions
   };
 };
@@ -640,6 +656,16 @@ const workTaskInclude = {
     select: {
       minutesSpent: true,
       logDate: true
+    }
+  },
+  reviews: {
+    include: {
+      comments: {
+        select: {
+          id: true,
+          authorMembershipId: true
+        }
+      }
     }
   }
 } satisfies Prisma.WorkTaskInclude;

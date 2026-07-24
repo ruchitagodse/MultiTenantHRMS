@@ -45,6 +45,7 @@ import {
 } from '@/shared/config/timezone-date-time';
 import { DEFAULT_TIMEZONE, normalizeTimezone } from '@/shared/config/timezones';
 import { logger } from '@/shared/logging/logger';
+import { prisma } from '@/shared/db/prisma';
 
 type PerformanceSettingsContext = TenantScopedSession | PlatformAdminSession;
 
