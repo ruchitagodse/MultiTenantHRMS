@@ -63,4 +63,12 @@ describe('workManagementUtils', () => {
     expect(workManagementUtils.resolveCategoryShareWithDirectReports(true, 0)).toBe(false);
     expect(workManagementUtils.resolveCategoryShareWithDirectReports(undefined, 0, true)).toBe(true);
   });
+
+  it('requires the planned start date to be on or before the end date', () => {
+    expect(() => workManagementUtils.validateTaskDateRange(new Date('2026-07-02'), new Date('2026-07-01'))).toThrow(
+      'Start date cannot be after end date'
+    );
+    expect(() => workManagementUtils.validateTaskDateRange(new Date('2026-07-01'), new Date('2026-07-01'))).not.toThrow();
+    expect(() => workManagementUtils.validateTaskDateRange(null, new Date('2026-07-01'))).not.toThrow();
+  });
 });

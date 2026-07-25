@@ -59,7 +59,8 @@ Implementation rule:
 35. `module/ssot/05_SSOT_asset-management.md`
 36. `module/ssot/05_SSOT_reports.md`
 37. `module/ssot/05_SSOT_scrum-task-management.md`
-38. `module/ssot/05_SSOT_helpdesk.md`
+38. `module/ssot/05_SSOT_work-management.md`
+39. `module/ssot/05_SSOT_helpdesk.md`
 39. `module/ssot/05_SSOT_performance.md` (Draft â€” Performance/CREATE appraisal, family spine)
 40. `module/ssot/05_SSOT_performance-contribution.md` (Draft â€” Contribution attribute + Scrum)
 41. `module/ssot/05_SSOT_performance-attributes.md` (Draft â€” Alignment, Teamwork, Enhancement, Empowerment)
@@ -79,6 +80,7 @@ Implementation rule:
 - For document contracts (employee docs + HR Policies backbone): `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_hr-documents.md`
 - For HR operations contracts: `module/ssot/05_SSOT_holidays.md`, `module/ssot/05_SSOT_attendance.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_announcements.md`, `module/ssot/05_SSOT_notification-preferences.md`, `module/ssot/05_SSOT_subscription-billing.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_asset-category-master.md`, `module/ssot/05_SSOT_vendor-master.md`, `module/ssot/05_SSOT_inventory-management.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_reports.md`
 - For Scrum project execution contracts: `scrum-task-management-prd.md`, `module/ssot/05_SSOT_scrum-task-management.md`
+- For employee operational task contracts: `module/ssot/05_SSOT_work-management.md`, `module/ssot/05_SSOT_workspaces.md`
 - For Helpdesk ticketing contracts: `module/ssot/05_SSOT_helpdesk.md`
 - For Performance (Grow pillar) appraisal contracts: `module/ssot/05_SSOT_performance.md`, `module/ssot/05_SSOT_performance-contribution.md`, `module/ssot/05_SSOT_performance-attributes.md`, `module/ssot/05_SSOT_performance-dashboards.md`
 

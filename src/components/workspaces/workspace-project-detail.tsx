@@ -162,14 +162,15 @@ export function WorkspaceProjectDetail({
         actions={canManage ? <AddMemberDrawerButton projectId={project.id} apiBase={apiBase} employees={availableEmployees} /> : undefined}
       >
         <div className="table-shell">
-          <table className="w-full min-w-[760px] text-left text-sm">
+          <table className="w-full min-w-[1100px] text-left text-sm">
             <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
               <tr>
                 <th className="px-5 py-3 font-semibold">Member</th>
                 <th className="px-5 py-3 font-semibold">Job title</th>
                 <th className="px-5 py-3 font-semibold">Email</th>
+                <th className="px-5 py-3 font-semibold">Hours</th>
                 <th className="px-5 py-3 font-semibold">Note</th>
-                {canManage ? <th className="px-5 py-3 text-right font-semibold">Action</th> : null}
+                <th className="px-5 py-3 text-right font-semibold">Details{canManage ? ' / Action' : ''}</th>
               </tr>
             </thead>
             <tbody>
@@ -185,10 +186,21 @@ export function WorkspaceProjectDetail({
                   </td>
                   <td className="whitespace-nowrap px-5 py-4 text-slate-600">{member.employee.jobTitle ?? 'Not set'}</td>
                   <td className="px-5 py-4 text-slate-600">{member.employee.email}</td>
+                  <td className="whitespace-nowrap px-5 py-4 font-semibold text-slate-700">
+                    {formatMinutes(project.tasks
+                      .filter((task) => task.assignee.employeeId === member.employee.id)
+                      .reduce((total, task) => total + task.totalTimeLoggedMinutes, 0))}
+                  </td>
                   <td className="max-w-80 px-5 py-4 leading-6 text-slate-600">{member.note ?? 'No note added.'}</td>
-                  {canManage ? (
-                    <td className="px-5 py-4 text-right">
+                  <td className="px-5 py-4 text-right">
                       <div className="flex items-start justify-end gap-4">
+                        <Link
+                          href={`${basePath}/projects/${project.id}/members/${member.employee.id}`}
+                          className="text-sm font-semibold text-blue-700 hover:underline"
+                        >
+                          View details
+                        </Link>
+                        {canManage ? <>
                         <EditMemberNoteDrawerButton projectId={project.id} apiBase={apiBase} member={member} />
                         <WorkspaceMemberActions
                           apiBase={apiBase}
@@ -196,9 +208,9 @@ export function WorkspaceProjectDetail({
                           memberId={member.id}
                           memberName={member.employee.displayName}
                         />
+                        </> : null}
                       </div>
-                    </td>
-                  ) : null}
+                  </td>
                 </tr>
               ))}
             </tbody>
