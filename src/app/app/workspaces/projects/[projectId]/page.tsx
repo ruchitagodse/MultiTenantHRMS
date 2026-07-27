@@ -1,5 +1,5 @@
 import { WorkspaceProjectDetail } from '@/components/workspaces/workspace-project-detail';
-import { getWorkspaceProjectView, listWorkspaceAssignableEmployees, listWorkspaceTaskAssignableEmployees } from '@/modules/workspaces';
+import { getWorkspaceProjectPageView, listWorkspaceAssignableEmployees, listWorkspaceTaskAssignableEmployees } from '@/modules/workspaces';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 
@@ -7,7 +7,7 @@ export default async function WorkspaceProjectDetailPage({ params }: { params: P
   const session = assertTenantSession(await getCurrentServerSession());
   const { projectId } = await params;
   const [response, employees, taskEmployees] = await Promise.all([
-    getWorkspaceProjectView(projectId, session),
+    getWorkspaceProjectPageView(projectId, session),
     listWorkspaceAssignableEmployees(session),
     listWorkspaceTaskAssignableEmployees(session, projectId)
   ]);

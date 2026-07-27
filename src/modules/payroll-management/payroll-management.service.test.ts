@@ -433,10 +433,12 @@ describe('payrollManagementUtils.calculatePayrollComponentProration', () => {
     joiningAdjustmentDays: 0,
     exitAdjustmentDays: 0,
     halfDayDays: 1,
+    halfDayCount: 2,
     paidLeaveDays: 3,
     presentDays: 18,
     absentDays: 4,
     lateMarkCount: 0,
+    lateMarkHalfDayLopDays: 0,
     notes: 'Frozen'
   };
 

@@ -1,6 +1,5 @@
 import Link from 'next/link';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
-import type { WorkspaceProjectDetailResponse } from '@/modules/workspaces';
 import { WorkspaceMemberActions } from '@/components/workspaces/workspace-member-actions';
 import { WorkspaceProjectTasks } from '@/components/workspaces/workspace-project-tasks';
 import {
@@ -9,12 +8,20 @@ import {
   EditMemberNoteDrawerButton,
   EditProjectDrawerButton
 } from '@/components/workspaces/workspace-project-drawers';
+import type { WorkspaceProjectPageResponse } from '@/modules/workspaces';
 
-const formatDate = (value: string | null) => value
-  ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value))
-  : 'Not set';
+const formatDate = (value: string | null) =>
+  value
+    ? new Intl.DateTimeFormat('en-GB', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        timeZone: 'UTC'
+      }).format(new Date(value))
+    : 'Not set';
 
-const label = (value: string) => value.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
+const label = (value: string) =>
+  value.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
 
 const formatMinutes = (minutes: number) => {
   const hours = Math.floor(minutes / 60);
@@ -29,7 +36,7 @@ export function WorkspaceProjectDetail({
   employees = [],
   taskEmployees = []
 }: {
-  response: WorkspaceProjectDetailResponse;
+  response: WorkspaceProjectPageResponse;
   basePath?: string;
   canManage?: boolean;
   employees?: Array<{ id: string; label: string }>;
@@ -37,17 +44,19 @@ export function WorkspaceProjectDetail({
 }) {
   const project = response.data;
   const apiBase = basePath.startsWith('/ess') ? '/api/ess/workspaces' : '/api/tenant/workspaces';
-  const availableEmployees = employees.filter((employee) => !project.members.some((member) => member.employee.id === employee.id));
   const taskApiBase = basePath.startsWith('/ess') ? '/api/ess/work-management' : '/api/tenant/work-management';
+  const availableEmployees = employees.filter(
+    (employee) => !project.members.some((member) => member.employee.id === employee.id)
+  );
 
   return (
     <div className="space-y-6">
       <Link href={`${basePath}/projects`} className="text-sm font-semibold text-blue-700 hover:underline">
-        ← Back to projects
+        Back to projects
       </Link>
 
       <PageHeader
-        label={`Project · ${project.projectCode}`}
+        label={`Project - ${project.projectCode}`}
         title={project.name}
         subtitle={project.description ?? 'No description added.'}
         actions={canManage ? <EditProjectDrawerButton project={project} apiBase={apiBase} /> : undefined}
@@ -61,56 +70,79 @@ export function WorkspaceProjectDetail({
       </nav>
 
       <section id="dashboard" className="scroll-mt-6 space-y-6">
-      <SectionCard title="Project dashboard" description="The project summary shown immediately after opening this project.">
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {[
-            ['Client', project.client.displayName],
-            ['Manager assigned', project.manager.displayName],
-            ['Status', label(project.status)],
-            ['Type', project.projectType ?? 'Not set'],
-            ['Delivery model', project.deliveryModel ?? 'Not set'],
-            ['Start date', formatDate(project.startDate)],
-            ['Target date', formatDate(project.targetDate)]
-          ].map(([name, value]) => (
-            <div key={name}>
-              <p className="text-sm text-slate-500">{name}</p>
-              <p className="mt-1 font-semibold text-slate-900">{value}</p>
-            </div>
-          ))}
+        <SectionCard title="Project dashboard" description="The project summary shown immediately after opening this project.">
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              ['Client', project.client.displayName],
+              ['Manager assigned', project.manager.displayName],
+              ['Status', label(project.status)],
+              ['Type', project.projectType ?? 'Not set'],
+              ['Delivery model', project.deliveryModel ?? 'Not set'],
+              ['Start date', formatDate(project.startDate)],
+              ['Target date', formatDate(project.targetDate)]
+            ].map(([name, value]) => (
+              <div key={name}>
+                <p className="text-sm text-slate-500">{name}</p>
+                <p className="mt-1 font-semibold text-slate-900">{value}</p>
+              </div>
+            ))}
+          </div>
+        </SectionCard>
+
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          <div className="kpi-card">
+            <p className="section-label">Open tasks</p>
+            <p className="mt-4 text-3xl font-semibold text-slate-900">{project.taskSummary.activeTasks}</p>
+            <p className="mt-2 text-sm text-slate-500">Pending or in progress work</p>
+          </div>
+          <div className="kpi-card">
+            <p className="section-label">Completed tasks</p>
+            <p className="mt-4 text-3xl font-semibold text-slate-900">{project.taskSummary.completedTasks}</p>
+            <p className="mt-2 text-sm text-slate-500">
+              {project.taskSummary.totalTasks
+                ? `${String(Math.round((project.taskSummary.completedTasks / project.taskSummary.totalTasks) * 100))}% completion rate`
+                : 'No tasks yet'}
+            </p>
+          </div>
+          <div className="kpi-card">
+            <p className="section-label">Logged hours</p>
+            <p className="mt-4 text-3xl font-semibold text-slate-900">
+              {formatMinutes(project.taskSummary.totalTimeLoggedMinutes)}
+            </p>
+            <p className="mt-2 text-sm text-slate-500">Recorded against project tasks</p>
+          </div>
+          <div className="kpi-card">
+            <p className="section-label">Team members</p>
+            <p className="mt-4 text-3xl font-semibold text-slate-900">{project.members.length}</p>
+            <p className="mt-2 text-sm text-slate-500">{project.taskSummary.categoryCount} categories in use</p>
+          </div>
         </div>
-      </SectionCard>
-      <div className="grid gap-4 sm:grid-cols-3">
-        <div className="kpi-card"><p className="section-label">Categories</p><p className="mt-4 text-3xl font-semibold text-slate-900">{project.categories.length}</p><p className="mt-2 text-sm text-slate-500">Project work classifications</p></div>
-        <div className="kpi-card"><p className="section-label">Completed tasks</p><p className="mt-4 text-3xl font-semibold text-slate-900">{project.categories.reduce((total, item) => total + item.completedTaskCount, 0)}</p><p className="mt-2 text-sm text-slate-500">Tasks completed</p></div>
-        <div className="kpi-card"><p className="section-label">Team members</p><p className="mt-4 text-3xl font-semibold text-slate-900">{project.members.length}</p><p className="mt-2 text-sm text-slate-500">Employees added</p></div>
-      </div>
       </section>
 
       <section id="categories" className="scroll-mt-6">
-      <SectionCard
-        label="Project work classification"
-        title="Work categories"
-        description="Categories are the project activities used to classify work-management tasks."
-        actions={canManage ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} /> : undefined}
-      >
-        <div className="table-shell">
-          <table className="w-full min-w-[1100px] text-left text-sm">
-            <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-              <tr>
-                <th className="px-5 py-3 font-semibold">Category</th>
-                <th className="px-5 py-3 text-center font-semibold">Members</th>
-                <th className="px-5 py-3 font-semibold">Tasks</th>
-                <th className="px-5 py-3 font-semibold">Completed</th>
-                <th className="px-5 py-3 font-semibold">Completed time</th>
-                <th className="px-5 py-3 text-center font-semibold">Open issues</th>
-                <th className="px-5 py-3 font-semibold">Note</th>
-                <th className="px-5 py-3 font-semibold">Latest update</th>
-                <th className="px-5 py-3 text-right font-semibold">Action</th>
-              </tr>
-            </thead>
-            <tbody>
-              {project.categories.map((category) => {
-                return (
+        <SectionCard
+          label="Project work classification"
+          title="Work categories"
+          description="Categories are the project activities used to classify work-management tasks."
+          actions={canManage ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} /> : undefined}
+        >
+          <div className="table-shell">
+            <table className="w-full min-w-[1100px] text-left text-sm">
+              <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                <tr>
+                  <th className="px-5 py-3 font-semibold">Category</th>
+                  <th className="px-5 py-3 text-center font-semibold">Members</th>
+                  <th className="px-5 py-3 font-semibold">Tasks</th>
+                  <th className="px-5 py-3 font-semibold">Completed</th>
+                  <th className="px-5 py-3 font-semibold">Completed time</th>
+                  <th className="px-5 py-3 text-center font-semibold">Open issues</th>
+                  <th className="px-5 py-3 font-semibold">Note</th>
+                  <th className="px-5 py-3 font-semibold">Latest update</th>
+                  <th className="px-5 py-3 text-right font-semibold">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {project.categories.map((category) => (
                   <tr key={category.id} className="border-t border-[color:var(--border)]">
                     <td className="max-w-64 px-5 py-4">
                       <p className="font-semibold text-slate-900">{category.name}</p>
@@ -121,21 +153,22 @@ export function WorkspaceProjectDetail({
                     <td className="px-5 py-4 font-semibold text-slate-700">{category.completedTaskCount}</td>
                     <td className="px-5 py-4 font-semibold text-slate-700">{formatMinutes(category.completedTaskTimeMinutes)}</td>
                     <td className="px-5 py-4 text-center">
-                      <span className="text-slate-500">—</span>
+                      <span className="text-slate-500">-</span>
                     </td>
-                    <td className="max-w-56 px-5 py-4 text-slate-600">—</td>
+                    <td className="max-w-56 px-5 py-4 text-slate-600">-</td>
                     <td className="whitespace-nowrap px-5 py-4 text-slate-600">{formatDate(category.latestWorkUpdateAt)}</td>
                     <td className="px-5 py-4 text-right">
-                      {canManage ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} category={category} /> : '—'}
+                      {canManage ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} category={category} /> : '-'}
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {project.categories.length === 0 ? <p className="py-8 text-sm text-slate-500">No work categories have been linked to this project.</p> : null}
-        </div>
-      </SectionCard>
+                ))}
+              </tbody>
+            </table>
+            {project.categories.length === 0 ? (
+              <p className="py-8 text-sm text-slate-500">No work categories have been linked to this project.</p>
+            ) : null}
+          </div>
+        </SectionCard>
       </section>
 
       <section id="tasks" className="scroll-mt-6">
@@ -146,53 +179,56 @@ export function WorkspaceProjectDetail({
         >
           <WorkspaceProjectTasks
             projectId={project.id}
-            tasks={project.tasks}
+            initialData={response}
             categories={project.categories}
             employees={taskEmployees}
             canManage={canManage}
+            workspaceApiBase={apiBase}
             taskApiBase={taskApiBase}
           />
         </SectionCard>
       </section>
 
       <section id="team" className="scroll-mt-6">
-      <SectionCard
-        title="Members"
-        description="Add employees involved in this project with an optional note. Roles and allocation are intentionally excluded."
-        actions={canManage ? <AddMemberDrawerButton projectId={project.id} apiBase={apiBase} employees={availableEmployees} /> : undefined}
-      >
-        <div className="table-shell">
-          <table className="w-full min-w-[1100px] text-left text-sm">
-            <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-              <tr>
-                <th className="px-5 py-3 font-semibold">Member</th>
-                <th className="px-5 py-3 font-semibold">Job title</th>
-                <th className="px-5 py-3 font-semibold">Email</th>
-                <th className="px-5 py-3 font-semibold">Hours</th>
-                <th className="px-5 py-3 font-semibold">Note</th>
-                <th className="px-5 py-3 text-right font-semibold">Details{canManage ? ' / Action' : ''}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {project.members.map((member) => (
-                <tr key={member.id} className="border-t border-[color:var(--border)]">
-                  <td className="px-5 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 font-semibold text-blue-700">
-                        {member.employee.displayName.split(' ').map((part) => part[0]).join('').slice(0, 2)}
+        <SectionCard
+          title="Members"
+          description="Add employees involved in this project with an optional note. Roles and allocation are intentionally excluded."
+          actions={canManage ? <AddMemberDrawerButton projectId={project.id} apiBase={apiBase} employees={availableEmployees} /> : undefined}
+        >
+          <div className="table-shell">
+            <table className="w-full min-w-[1100px] text-left text-sm">
+              <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                <tr>
+                  <th className="px-5 py-3 font-semibold">Member</th>
+                  <th className="px-5 py-3 font-semibold">Job title</th>
+                  <th className="px-5 py-3 font-semibold">Email</th>
+                  <th className="px-5 py-3 font-semibold">Hours</th>
+                  <th className="px-5 py-3 font-semibold">Note</th>
+                  <th className="px-5 py-3 text-right font-semibold">Details{canManage ? ' / Action' : ''}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {project.members.map((member) => (
+                  <tr key={member.id} className="border-t border-[color:var(--border)]">
+                    <td className="px-5 py-4">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 font-semibold text-blue-700">
+                          {member.employee.displayName
+                            .split(' ')
+                            .map((part) => part[0])
+                            .join('')
+                            .slice(0, 2)}
+                        </div>
+                        <p className="font-semibold text-slate-900">{member.employee.displayName}</p>
                       </div>
-                      <p className="font-semibold text-slate-900">{member.employee.displayName}</p>
-                    </div>
-                  </td>
-                  <td className="whitespace-nowrap px-5 py-4 text-slate-600">{member.employee.jobTitle ?? 'Not set'}</td>
-                  <td className="px-5 py-4 text-slate-600">{member.employee.email}</td>
-                  <td className="whitespace-nowrap px-5 py-4 font-semibold text-slate-700">
-                    {formatMinutes(project.tasks
-                      .filter((task) => task.assignee.employeeId === member.employee.id)
-                      .reduce((total, task) => total + task.totalTimeLoggedMinutes, 0))}
-                  </td>
-                  <td className="max-w-80 px-5 py-4 leading-6 text-slate-600">{member.note ?? 'No note added.'}</td>
-                  <td className="px-5 py-4 text-right">
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-4 text-slate-600">{member.employee.jobTitle ?? 'Not set'}</td>
+                    <td className="px-5 py-4 text-slate-600">{member.employee.email}</td>
+                    <td className="whitespace-nowrap px-5 py-4 font-semibold text-slate-700">
+                      {formatMinutes(member.totalTimeLoggedMinutes ?? 0)}
+                    </td>
+                    <td className="max-w-80 px-5 py-4 leading-6 text-slate-600">{member.note ?? 'No note added.'}</td>
+                    <td className="px-5 py-4 text-right">
                       <div className="flex items-start justify-end gap-4">
                         <Link
                           href={`${basePath}/projects/${project.id}/members/${member.employee.id}`}
@@ -200,24 +236,28 @@ export function WorkspaceProjectDetail({
                         >
                           View details
                         </Link>
-                        {canManage ? <>
-                        <EditMemberNoteDrawerButton projectId={project.id} apiBase={apiBase} member={member} />
-                        <WorkspaceMemberActions
-                          apiBase={apiBase}
-                          projectId={project.id}
-                          memberId={member.id}
-                          memberName={member.employee.displayName}
-                        />
-                        </> : null}
+                        {canManage ? (
+                          <>
+                            <EditMemberNoteDrawerButton projectId={project.id} apiBase={apiBase} member={member} />
+                            <WorkspaceMemberActions
+                              apiBase={apiBase}
+                              projectId={project.id}
+                              memberId={member.id}
+                              memberName={member.employee.displayName}
+                            />
+                          </>
+                        ) : null}
                       </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {project.members.length === 0 ? <p className="py-8 text-sm text-slate-500">No members have been added to this project.</p> : null}
-        </div>
-      </SectionCard>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {project.members.length === 0 ? (
+              <p className="py-8 text-sm text-slate-500">No members have been added to this project.</p>
+            ) : null}
+          </div>
+        </SectionCard>
       </section>
 
       <details className="surface-card p-6">
@@ -226,7 +266,9 @@ export function WorkspaceProjectDetail({
           {project.history.map((event) => (
             <div key={event.id} className="border-l-2 border-slate-200 pl-4">
               <p className="text-sm font-semibold text-slate-800">{event.summary}</p>
-              <p className="mt-1 text-xs text-slate-500">{event.actor.displayName} · {formatDate(event.occurredAt)}</p>
+              <p className="mt-1 text-xs text-slate-500">
+                {event.actor.displayName} - {formatDate(event.occurredAt)}
+              </p>
             </div>
           ))}
           {project.history.length === 0 ? <p className="text-sm text-slate-500">No history recorded.</p> : null}

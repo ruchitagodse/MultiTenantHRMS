@@ -1,11 +1,32 @@
 import { WorkspaceMemberDetail } from '@/components/workspaces/workspace-member-detail';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
-import { getWorkspaceProjectView } from '@/modules/workspaces';
+import { getWorkspaceProjectMemberView } from '@/modules/workspaces';
 
-export default async function WorkspaceMemberDetailPage({ params }: { params: Promise<{ projectId: string; employeeId: string }> }) {
+const parsePageNumber = (value: string | undefined, fallback: number) => {
+  const parsed = Number(value ?? '');
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+};
+
+export default async function WorkspaceMemberDetailPage({
+  params,
+  searchParams
+}: {
+  params: Promise<{ projectId: string; employeeId: string }>;
+  searchParams?: Promise<{ page?: string; pageSize?: string }>;
+}) {
   const session = assertTenantSession(await getCurrentServerSession());
   const { projectId, employeeId } = await params;
-  const response = await getWorkspaceProjectView(projectId, session);
-  return <WorkspaceMemberDetail response={response} employeeId={employeeId} />;
+  const query = (await searchParams) ?? {};
+  const response = await getWorkspaceProjectMemberView(projectId, employeeId, session, {
+    page: parsePageNumber(query.page, 1),
+    pageSize: parsePageNumber(query.pageSize, 10)
+  });
+  return (
+    <WorkspaceMemberDetail
+      initialData={response}
+      projectId={projectId}
+      employeeId={employeeId}
+    />
+  );
 }
