@@ -157,13 +157,23 @@ const assertUniqueGeneratedIdentifier = async (
 export const listAssetCategories = async (
   tenantId: string,
   session: AssetCategoryContext,
-  options?: { includeArchived?: boolean }
+  options?: { includeArchived?: boolean; search?: string }
 ) => {
   ensureTenantAdmin(tenantId, session);
+
+  const search = options?.search?.trim();
 
   const categories = await prisma.assetCategory.findMany({
     where: {
       tenantId,
+      ...(search
+        ? {
+            OR: [
+              { categoryName: { contains: search, mode: 'insensitive' } },
+              { categoryCode: { contains: search, mode: 'insensitive' } }
+            ]
+          }
+        : {}),
       ...(options?.includeArchived
         ? {}
         : {
@@ -488,6 +498,32 @@ export const previewGeneratedAssetCategoryIdentifier = (
     category.counterNextValue,
     category.counterPadding
   );
+
+export const previewGeneratedAssetIdentifier = async (
+  categoryId: string,
+  tenantId: string,
+  session: AssetCategoryContext
+) => {
+  ensureTenantAdmin(tenantId, session);
+
+  const category = await prisma.assetCategory.findFirst({
+    where: { id: categoryId, tenantId }
+  });
+
+  if (!category) {
+    throw new NotFoundError('Asset category', categoryId);
+  }
+
+  if (!category.isActive || category.archivedAt) {
+    throw new ConflictError('Archived asset category cannot generate new identifiers');
+  }
+
+  return {
+    categoryId: category.id,
+    categoryCode: category.categoryCode,
+    previewAssetIdentifier: previewGeneratedAssetCategoryIdentifier(category)
+  };
+};
 
 export const assetCategoryUtils = {
   assetCategoryIdSchema,

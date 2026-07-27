@@ -10,7 +10,7 @@ This module manages reusable tenant-scoped job titles and designation catalogs.
 
 It owns:
 - job title create/update/list/archive operations
-- active/inactive state for reusable titles
+- active/archived state for reusable titles
 - title metadata used by employee management
 
 It does not own:
@@ -22,8 +22,9 @@ It does not own:
 Job titles in the first pass support:
 - title
 - optional description
-- active/inactive state
+- active/archived state
 - employee count summary in admin list views
+- title and description search in admin list views
 
 Later planned scope:
 - grade/band linkage
@@ -50,7 +51,7 @@ Required behaviors:
 - `listJobTitles(tenantId, ctx)`
 - `createJobTitle(input, ctx)`
 - `updateJobTitle(input, ctx)`
-- `archiveJobTitle(jobTitleId, ctx)`
+- `archiveJobTitle(jobTitleId, tenantId, ctx)`
 - `getJobTitleById(jobTitleId, tenantId, ctx)`
 
 HTTP surfaces implemented:
@@ -66,8 +67,13 @@ Tenant admin UI surfaces implemented:
 
 ## 5. Business Rules
 - job titles must be unique within a tenant
+- titles are normalized to title case before persistence
 - archived job titles cannot be assigned in new employee flows
+- archived job titles can be reactivated by updating their status back to `active`
 - employee counts in settings are summaries, not ownership of employee records
+- renaming a job title synchronizes legacy employee designation values while preserving the job-title relation
+- tenant admins can manage job titles in v1
+- platform-admin sessions may manage job titles only through an explicitly authorized platform workflow
 
 ## 6. Failure Cases
 - duplicate job title in tenant -> conflict

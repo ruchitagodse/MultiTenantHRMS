@@ -113,6 +113,7 @@ Minimum `employee_asset_events` fields:
 - `event_at`
 - `actor_membership_id`
 - `payload_json` (optional structured metadata)
+- `idempotency_key` (optional tenant-scoped retry key for employee allocation mutations)
 - `created_at`
 
 Minimum `asset_images` fields:
@@ -178,8 +179,8 @@ Required behaviors:
 - `releaseAssetFromSpace(input, ctx)`
 - `listAssetStatusEvents(assetId, tenantId, ctx)`
 - `listEmployeeAssets(employeeId, tenantId, ctx)`
-- `listEmployeeAssetHistory(employeeId, tenantId, ctx)`
-- `listAssetAllocationHistory(assetId, tenantId, ctx)`
+- `listEmployeeAssetHistory(employeeId, tenantId, ctx, { status, dateFrom, dateTo })`
+- `listAssetAllocationHistory(assetId, tenantId, ctx, { status, dateFrom, dateTo })`
 - `listEssMyAssets(ctx)`
 - `listEssMyAssetHistory(ctx)`
 
@@ -203,6 +204,7 @@ Required tenant API surfaces:
 - `POST /api/tenant/employees/[employeeId]/assets/replace`
 - `POST /api/tenant/employees/[employeeId]/assets/deallocate`
 - `GET /api/tenant/employees/[employeeId]/assets/history`
+- employee and asset history endpoints accept `status`, `dateFrom`, and `dateTo` query filters and apply them server-side
 
 Required ESS API surfaces:
 - `GET /api/ess/profile/assets`
@@ -222,6 +224,7 @@ Required UI surfaces:
   - status filter
   - live search (type-to-filter; no required apply click for search text)
   - paginated navigation for larger datasets
+- combined asset search and employee-name filters must be applied together rather than one overwriting the other
 - common-space management drawer must provide:
   - list of existing common spaces with status (`active`/`archived`)
   - warning visibility when archived common spaces exist
@@ -243,6 +246,7 @@ Required UI surfaces:
 - each asset may have zero or more images
 - asset image uploads must be tenant-scoped and tied to asset ownership
 - max image count per asset in v1: `10`
+- max image size per file in v1: `10 MB`
 - allowed image mime types in v1: `image/jpeg`, `image/png`, `image/webp`
 - `available` assets can be newly allocated
 - an asset can have at most one active holder at a time:
@@ -315,6 +319,7 @@ Audit events required for:
 - deallocation stamps return date and updates statuses correctly
 - tenant asset-master list returns allocation snapshot for allocated rows
 - tenant asset-master filter/search/pagination contracts return stable scoped results
+- employee and asset allocation history filters apply status and allocation date bounds server-side
 - employee detail `Assets` tab returns current and historical records
 - ESS employee can only view own assigned assets and history
 - ESS assets tab filter/search behavior is applied correctly on assigned-assets and history tables
@@ -335,7 +340,10 @@ Asset-management code must follow this contract and remain compatible with emplo
   - employee asset history by date range and status
 - prefer soft-archive (`archived_at`) over hard delete for compliance and historical references
 - enforce idempotency keys on allocate/replace/deallocate write endpoints to avoid duplicate actions from retries
+- employee allocate/replace/deallocate currently accept `Idempotency-Key` and persist it on the event record; common-space allocate/release still require the same protection
 - include optimistic concurrency guard (`updated_at` or version column) for high-contention asset updates
+- optimistic concurrency guards are not yet implemented for general asset edits/status/archive/restore operations and remain a gap
+- durable audit persistence currently covers employee allocate/replace/deallocate; create/update/archive/status/restore and common-space operations still require durable audit coverage
 - use `asset_categories` as the governed category source of truth for new assets
 - preserve legacy free-text category values on historical rows until approved backfill maps them
 - mirror generated asset tag into `asset_code` for compatibility with existing exports, imports, and legacy views

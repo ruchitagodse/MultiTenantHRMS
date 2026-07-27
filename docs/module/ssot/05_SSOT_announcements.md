@@ -1,5 +1,5 @@
 # SSOT - announcements Module
-## Status: Draft
+## Status: Implemented; durable audit integration pending
 
 **Module:** `announcements`  
 **Project:** UJustGrow  
@@ -51,6 +51,8 @@ It does not own:
   - selected employees
 - ESS view supports latest-first ordering, search, type filter, attachment visibility, and read tracking
 - announcement body is authored as rich text HTML with a limited allowlist of formatting tags and must be sanitized before persistence
+- attachments allow up to 10 files per request, with a 10 MB per-file limit and validated document/image MIME types
+- banner uploads accept JPEG, PNG, or WebP images up to 8 MB
 - announcement create/update/publish/schedule/expire events trigger notification side effects through `notifications`
 
 ## 3. Data Ownership
@@ -164,9 +166,10 @@ Required ESS behaviors:
 
 Required system behaviors:
 - `resolveAnnouncementAudienceMembershipIds(input, ctx)`
-- `publishScheduledAnnouncements(now)`
-- `expireAnnouncements(now)`
+- lifecycle synchronization for scheduled publishing and expiry is performed internally by announcement list/detail flows
 - `emitAnnouncementNotification(eventInput)`
+
+The implementation consolidates active-state, draft, and archive transitions under `setAnnouncementState(input, ctx)` rather than exposing separate state functions.
 
 Required API surfaces:
 - `GET /api/tenant/announcements`
@@ -220,6 +223,7 @@ Notification payload contract:
 - `entityType` -> `announcement`
 - `entityId` -> announcement id
 - `actionUrl` -> announcement detail route
+- scheduled or expired announcement notifications expose no actionable detail URL
 
 Recipient contract:
 - recipients are all active memberships resolved from `announcement_audiences`
@@ -255,6 +259,8 @@ Service-level audit logging must also emit structured logger records with:
 - tenant id
 - announcement id
 - actor membership id
+
+The current implementation emits these structured records through application logging. They must be routed through the durable shared audit writer before this requirement is considered complete.
 
 ## 8. Tests Required
 - tenant admin can create/update/delete within own tenant only

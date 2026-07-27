@@ -15,6 +15,12 @@ import {
 } from '@/shared/config/timezones';
 import { formatDisplayDate } from '@/shared/config/date-display';
 import {
+  DOCUMENT_UPLOAD_ACCEPT,
+  DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL,
+  DOCUMENT_UPLOAD_MAX_SIZE_LABEL,
+  getDocumentUploadValidationError
+} from '@/shared/documents/document-upload-policy';
+import {
   createEmptyPhoneInputValue,
   normalizeInternationalPhoneInput,
   parseStoredPhoneNumber,
@@ -255,6 +261,10 @@ type PersonalTabData = {
   spouseDateOfBirth: string | null;
   marriageAnniversaryDate: string | null;
   bloodGroup: string | null;
+};
+
+type HealthTabData = {
+  bloodGroup: string | null;
   medicalContactPersonName: string | null;
   emergencyMedicalContactNumber: string | null;
   medicalConditions: string | null;
@@ -477,6 +487,7 @@ type EmployeeTabDataResponse = {
   shell: EmployeeShellResponse;
   general?: GeneralTabData;
   personal?: PersonalTabData;
+  health?: HealthTabData;
   employment?: EmploymentTabData;
   manager?: ManagerOption | null;
   compliance?: ComplianceTabData;
@@ -1398,7 +1409,7 @@ export function EmployeeDetail({
           setPayrollForm(buildPayrollFormFromAssignment(currentAssignment));
         } else if (tab === 'leave') {
           const response = await requestJson<EmployeeTabDataResponse>(
-            `/api/tenant/employees/${employeeId}?tab=leave`
+            `/api/tenant/employees/${employeeId}/leave`
           );
           const defaultBucketId = response.leave?.bucketBalances[0]?.bucketId ?? '';
           setEmployeeShell(response.shell);
@@ -1417,7 +1428,7 @@ export function EmployeeDetail({
         } else if (tab === 'scheduleOverride') {
           const [scheduleResponse, optionsResponse] = await Promise.all([
             requestJson<EmployeeTabDataResponse>(
-              `/api/tenant/employees/${employeeId}?tab=scheduleOverride`
+              `/api/tenant/employees/${employeeId}/schedule-override`
             ),
             requestJson<{ workSchedules: WorkScheduleOption[] }>('/api/tenant/work-schedules')
           ]);
@@ -1439,14 +1450,14 @@ export function EmployeeDetail({
                 : ''
           });
         } else {
-          const querySuffix =
+          const tabPath =
             tab === 'employment'
-              ? '?tab=employment&includeOptions=1'
+              ? 'employment?includeOptions=1'
               : tab === 'health'
-                ? '?tab=personal'
-                : `?tab=${tab}`;
+                ? 'health'
+                : tab;
           const response = await requestJson<EmployeeTabDataResponse>(
-            `/api/tenant/employees/${employeeId}${querySuffix}`
+            `/api/tenant/employees/${employeeId}/${tabPath}`
           );
 
           setEmployeeShell(response.shell);
@@ -1469,7 +1480,7 @@ export function EmployeeDetail({
             });
           }
 
-          if ((tab === 'personal' || tab === 'health') && response.personal) {
+          if (tab === 'personal' && response.personal) {
             setPersonalForm({
               professionalReferences: response.personal.professionalReferences.map(
                 normalizeProfessionalReferenceForm
@@ -1491,26 +1502,51 @@ export function EmployeeDetail({
               marriageAnniversaryDate:
                 response.personal.marriageAnniversaryDate?.slice(0, 10) ?? '',
               bloodGroup: response.personal.bloodGroup ?? '',
-              medicalContactPersonName: response.personal.medicalContactPersonName ?? '',
-              emergencyMedicalContactNumber:
-                normalizePhoneField(response.personal.emergencyMedicalContactNumber),
-              medicalConditions: response.personal.medicalConditions ?? '',
-              allergies: response.personal.allergies ?? '',
-              currentMedicationsOrSupplements:
-                response.personal.currentMedicationsOrSupplements ?? '',
-              pastSurgeriesOrProcedures: response.personal.pastSurgeriesOrProcedures ?? '',
-              mentalHealthHistory: response.personal.mentalHealthHistory ?? '',
-              immunizationStatus: response.personal.immunizationStatus ?? '',
-              tobaccoUse: response.personal.tobaccoUse ?? '',
-              tobaccoFrequencyType: response.personal.tobaccoFrequencyType ?? '',
-              alcoholUse: response.personal.alcoholUse ?? '',
-              alcoholFrequencyQuantity: response.personal.alcoholFrequencyQuantity ?? '',
-              exerciseFrequency: response.personal.exerciseFrequency ?? '',
-              exerciseRoutineDetails: response.personal.exerciseRoutineDetails ?? '',
-              wakeUpTime: response.personal.wakeUpTime ?? '',
-              sleepTime: response.personal.sleepTime ?? '',
-              medicalNotes: response.personal.medicalNotes ?? ''
+              medicalContactPersonName: '',
+              emergencyMedicalContactNumber: normalizePhoneField(''),
+              medicalConditions: '',
+              allergies: '',
+              currentMedicationsOrSupplements: '',
+              pastSurgeriesOrProcedures: '',
+              mentalHealthHistory: '',
+              immunizationStatus: '',
+              tobaccoUse: '',
+              tobaccoFrequencyType: '',
+              alcoholUse: '',
+              alcoholFrequencyQuantity: '',
+              exerciseFrequency: '',
+              exerciseRoutineDetails: '',
+              wakeUpTime: '',
+              sleepTime: '',
+              medicalNotes: ''
             });
+          }
+
+          if (tab === 'health' && response.health) {
+            setPersonalForm((current) => ({
+              ...current,
+              bloodGroup: response.health?.bloodGroup ?? '',
+              medicalContactPersonName: response.health?.medicalContactPersonName ?? '',
+              emergencyMedicalContactNumber: normalizePhoneField(
+                response.health?.emergencyMedicalContactNumber
+              ),
+              medicalConditions: response.health?.medicalConditions ?? '',
+              allergies: response.health?.allergies ?? '',
+              currentMedicationsOrSupplements:
+                response.health?.currentMedicationsOrSupplements ?? '',
+              pastSurgeriesOrProcedures: response.health?.pastSurgeriesOrProcedures ?? '',
+              mentalHealthHistory: response.health?.mentalHealthHistory ?? '',
+              immunizationStatus: response.health?.immunizationStatus ?? '',
+              tobaccoUse: response.health?.tobaccoUse ?? '',
+              tobaccoFrequencyType: response.health?.tobaccoFrequencyType ?? '',
+              alcoholUse: response.health?.alcoholUse ?? '',
+              alcoholFrequencyQuantity: response.health?.alcoholFrequencyQuantity ?? '',
+              exerciseFrequency: response.health?.exerciseFrequency ?? '',
+              exerciseRoutineDetails: response.health?.exerciseRoutineDetails ?? '',
+              wakeUpTime: response.health?.wakeUpTime ?? '',
+              sleepTime: response.health?.sleepTime ?? '',
+              medicalNotes: response.health?.medicalNotes ?? ''
+            }));
           }
 
           if (tab === 'employment' && response.employment) {
@@ -1785,7 +1821,7 @@ export function EmployeeDetail({
       startTransition(async () => {
         try {
           const response = await requestJson<{ employee?: { displayName?: string } }>(
-            `/api/tenant/employees/${employeeId}`,
+            `/api/tenant/employees/${employeeId}/${tab}`,
             {
               method: 'PATCH',
               body: JSON.stringify(body)
@@ -1900,7 +1936,7 @@ export function EmployeeDetail({
     startTransition(async () => {
       try {
         await requestJson<{ employee?: { displayName?: string } }>(
-          `/api/tenant/employees/${employeeId}`,
+          `/api/tenant/employees/${employeeId}/banking`,
           {
             method: 'PATCH',
             body: JSON.stringify(payload)
@@ -2048,14 +2084,26 @@ export function EmployeeDetail({
       return;
     }
 
+    const invalidFile = files.find((file) => getDocumentUploadValidationError(file));
+    if (invalidFile) {
+      updateTabState('documents', {
+        error: getDocumentUploadValidationError(invalidFile)
+      });
+    }
+
+    const validFiles = files.filter((file) => !getDocumentUploadValidationError(file));
+    if (validFiles.length === 0) {
+      return;
+    }
+
     setDocumentDraftFiles((current) => [
       ...current,
-      ...files.map((file) => ({
+      ...validFiles.map((file) => ({
         id: `${String(Date.now())}-${Math.random().toString(36).slice(2)}`,
         file
       }))
     ]);
-  }, []);
+  }, [updateTabState]);
 
   const removeDocumentDraftFile = useCallback((draftFileId: string) => {
     setDocumentDraftFiles((current) => current.filter((item) => item.id !== draftFileId));
@@ -5469,13 +5517,16 @@ function DocumentsTab({
                         Add doc/img files to this document. You can remove a selected file before saving,
                         or mark an existing attachment for removal.
                       </p>
+                      <p className="mt-2 text-xs text-[color:var(--text-muted)]">
+                        Allowed: {DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL}. Maximum size per file: {DOCUMENT_UPLOAD_MAX_SIZE_LABEL}.
+                      </p>
                     </div>
                     <label className="btn-secondary cursor-pointer">
                       Add doc/img
                       <input
                         type="file"
                         multiple
-                        accept="image/*,application/pdf"
+                        accept={DOCUMENT_UPLOAD_ACCEPT}
                         className="sr-only"
                         onChange={(event) => {
                           const nextFiles = Array.from(event.target.files ?? []);

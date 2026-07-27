@@ -23,7 +23,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const { assetId } = await params;
-    const allocations = await listAssetAllocationHistory(assetId, tenant.tenantId, session);
+    const statusParam = request.nextUrl.searchParams.get('status');
+    const status = ['active', 'returned', 'replaced', 'cancelled'].includes(statusParam ?? '')
+      ? (statusParam as 'active' | 'returned' | 'replaced' | 'cancelled')
+      : undefined;
+    const allocations = await listAssetAllocationHistory(assetId, tenant.tenantId, session, {
+      status,
+      dateFrom: request.nextUrl.searchParams.get('dateFrom') ?? undefined,
+      dateTo: request.nextUrl.searchParams.get('dateTo') ?? undefined
+    });
     return NextResponse.json({ allocations });
   } catch (error) {
     return toErrorResponse(error);

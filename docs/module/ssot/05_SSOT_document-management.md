@@ -1,5 +1,5 @@
 # SSOT - document-management Module
-## Status: Implemented (Shared Document Metadata Backbone)
+## Status: Implemented; shared upload foundation added, reusable access and durable audit expansion pending
 
 **Module:** `document-management`  
 **Project:** UJustGrow  
@@ -31,6 +31,7 @@ v1 scope includes:
 - shared metadata for tenant-wide HR Policies uploaded from work navigation (`HR Policies`, currently routed through `/app/documents`)
 - employee access to tenant-visible HR Policies from `/ess/documents`
 - reusable version history for tenant documents and HR Policies
+- one shared upload foundation for HR Policies and employee documents, with business-specific wrappers retained at each owning module
 - future-ready attachment support for employee and leave-related workflows
 - additive document lifecycle extensions must remain backward-compatible with existing tenant data; when legacy rows need to be materialized into attachment or version tables, the rollout must preserve the original records and avoid destructive cleanup
 
@@ -58,6 +59,8 @@ Minimum shared metadata fields:
 ## 4. Interface Contracts
 
 Required shared behaviors:
+- `uploadDocumentFile(file, tenantId, storageScope, options?)`
+- `uploadDocumentFiles(files, tenantId, storageScope, options?)`
 - `createDocumentRecord(input, ctx)`
 - `getDocumentById(documentId, ctx)`
 - `listDocumentsForOwner(ownerType, ownerId, ctx)`
@@ -72,6 +75,12 @@ Required shared behaviors:
 - file metadata lives in Postgres and binary files live in object storage
 - access to a document must be derived from tenant scope plus owner/resource authorization
 - storage keys must avoid exposing sensitive information unnecessarily
+- HR Policy and Employee Document uploads use the shared uploader for size validation, filename normalization, tenant-scoped storage paths, signed read URLs, and persisted file metadata
+- HR Policy and Employee Document uploads accept only `application/pdf`, `image/jpeg`, `image/png`, and `image/webp`
+- HR Policy and Employee Document uploads are limited to `25 MB` per file
+- the same allowed types and size limit are displayed in the HR Policy and Employee Document upload UI
+- the shared uploader validates the file signature against the declared PDF/JPEG/PNG/WebP type
+- permanent document storage uses tenant-scoped paths and downloads use signed read URLs
 - this module must remain reusable by `employees`, `hr-documents`, and workflow modules instead of duplicating file metadata logic
 - this module must not take over business ownership from `employees` or `hr-documents`
 - archival history is the preferred mechanism for document replacement and must preserve prior file versions for read-only access when a business module enables that lifecycle
@@ -83,6 +92,12 @@ Required shared behaviors:
 - invalid owner reference -> validation/conflict
 - unauthorized document read -> forbidden/not found depending on resource pattern
 - unsupported file metadata -> validation error
+- file content does not match its declared type -> validation error
+- file content does not match its declared type -> validation error
+
+Current implementation gaps:
+- generic owner/resource document access primitives are not yet centralized
+- document audit events are still operational logs in the current document services and require durable audit-writer integration
 
 ## 7. Audit Requirements
 Audit events required for:

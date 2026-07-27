@@ -1102,6 +1102,7 @@ type EmployeeSettingsRecord = Prisma.EmployeeGetPayload<{
 export type EmployeeDetailTab =
   | 'general'
   | 'personal'
+  | 'health'
   | 'employment'
   | 'compliance'
   | 'banking'
@@ -1224,7 +1225,6 @@ const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => {
 
 const formatEmployeePersonal = (employee: EmployeePersonalRecord) => {
   const personal = employee.personalDetails;
-  const health = employee.healthDetails;
 
   return {
     professionalReferences: parseProfessionalReferences(personal?.professionalReferences),
@@ -1241,6 +1241,15 @@ const formatEmployeePersonal = (employee: EmployeePersonalRecord) => {
     spouseContactNumber: personal?.spouseContactNumber ?? null,
     spouseDateOfBirth: formatDate(personal?.spouseDateOfBirth ?? null),
     marriageAnniversaryDate: formatDate(personal?.marriageAnniversaryDate ?? null),
+    bloodGroup: personal?.bloodGroup ?? null
+  };
+};
+
+const formatEmployeeHealth = (employee: EmployeePersonalRecord) => {
+  const personal = employee.personalDetails;
+  const health = employee.healthDetails;
+
+  return {
     bloodGroup: personal?.bloodGroup ?? null,
     medicalContactPersonName: health?.medicalContactPersonName ?? null,
     emergencyMedicalContactNumber: health?.emergencyMedicalContactNumber ?? null,
@@ -2187,6 +2196,19 @@ export const getEmployeeTabDataById = async (
     };
   }
 
+  if (tab === 'health') {
+    const employee = await getEmployeeRecordBySelect(
+      employeeId,
+      tenantId,
+      employeePersonalSelect
+    );
+
+    return {
+      shell: formatEmployeeShell(employee),
+      health: formatEmployeeHealth(employee)
+    };
+  }
+
   if (tab === 'employment') {
     const employee = await getEmployeeRecordBySelect(
       employeeId,
@@ -2448,13 +2470,10 @@ export const createEmployee = async (
       allowMicrosoftLogin: allowedLoginMethods.allowMicrosoftLogin,
       employeeCode: normalizedEmployeeCode,
       namePrefix: parsedInput.namePrefix ?? null,
-      professionalReferences: normalizedProfessionalReferences,
       firstName: normalizedFirstName,
       lastName: normalizedLastName,
       displayName,
       email: normalizedEmail,
-      dateOfBirth: toNullableDate(parsedInput.dateOfBirth),
-      gender: parsedInput.gender ?? null,
       joiningCompanyName: normalizedJoiningCompanyName,
       designation: jobTitle?.title ?? null,
       office: office?.name ?? null,
@@ -2467,7 +2486,6 @@ export const createEmployee = async (
       oneYearSalaryRevisionDate: toNullableDate(parsedInput.oneYearSalaryRevisionDate),
       lineManagerName: manager?.displayName ?? normalizedLineManagerName,
       managerEmployeeId: manager?.id ?? null,
-      phone: normalizedPhone,
       timezone: normalizedTimezone,
       personalDetails: {
         create: {
@@ -2541,61 +2559,6 @@ export const createEmployee = async (
           medicalNotes: normalizedMedicalNotes
         }
       },
-      currentAddressStreetName: normalizedCurrentAddressStreetName,
-      currentAddressLandmark: normalizedCurrentAddressLandmark,
-      currentAddressCity: normalizedCurrentAddressCity,
-      currentAddressDistrict: normalizedCurrentAddressDistrict,
-      currentAddressState: normalizedCurrentAddressState,
-      currentAddressPostalCode: normalizedCurrentAddressPostalCode,
-      currentAddressCountry: normalizedCurrentAddressCountry,
-      commuteAddressStreetName:
-        commuteAddressSameAsCurrent ? normalizedCurrentAddressStreetName : normalizedCommuteAddressStreetName,
-      commuteAddressLandmark:
-        commuteAddressSameAsCurrent ? normalizedCurrentAddressLandmark : normalizedCommuteAddressLandmark,
-      commuteAddressCity:
-        commuteAddressSameAsCurrent ? normalizedCurrentAddressCity : normalizedCommuteAddressCity,
-      commuteAddressDistrict:
-        commuteAddressSameAsCurrent
-          ? normalizedCurrentAddressDistrict
-          : normalizedCommuteAddressDistrict,
-      commuteAddressState:
-        commuteAddressSameAsCurrent ? normalizedCurrentAddressState : normalizedCommuteAddressState,
-      commuteAddressPostalCode:
-        commuteAddressSameAsCurrent
-          ? normalizedCurrentAddressPostalCode
-          : normalizedCommuteAddressPostalCode,
-      commuteAddressCountry:
-        commuteAddressSameAsCurrent ? normalizedCurrentAddressCountry : normalizedCommuteAddressCountry,
-      commuteAddressSameAsCurrent,
-      parentGuardianName: normalizedParentGuardianName,
-      parentGuardianPhone: normalizedParentGuardianPhone,
-      parentGuardianDateOfBirth: normalizedParentGuardianDateOfBirth,
-      secondParentGuardianName: normalizedSecondParentGuardianName,
-      secondParentGuardianPhone: normalizedSecondParentGuardianPhone,
-      secondParentGuardianDateOfBirth: normalizedSecondParentGuardianDateOfBirth,
-      maritalStatus: normalizedMaritalStatus,
-      spouseName: normalizedSpouseName,
-      spouseContactNumber: normalizedSpouseContactNumber,
-      spouseDateOfBirth: normalizedSpouseDateOfBirth,
-      marriageAnniversaryDate: normalizedMarriageAnniversaryDate,
-      bloodGroup: normalizedBloodGroup,
-      medicalContactPersonName: normalizedMedicalContactPersonName,
-      emergencyMedicalContactNumber: normalizedEmergencyMedicalContactNumber,
-      medicalConditions: normalizedMedicalConditions,
-      allergies: normalizedAllergies,
-      currentMedicationsOrSupplements: normalizedCurrentMedicationsOrSupplements,
-      pastSurgeriesOrProcedures: normalizedPastSurgeriesOrProcedures,
-      mentalHealthHistory: normalizedMentalHealthHistory,
-      immunizationStatus: normalizedImmunizationStatus,
-      tobaccoUse: normalizedTobaccoUse,
-      tobaccoFrequencyType: normalizedTobaccoFrequencyType,
-      alcoholUse: normalizedAlcoholUse,
-      alcoholFrequencyQuantity: normalizedAlcoholFrequencyQuantity,
-      exerciseFrequency: normalizedExerciseFrequency,
-      exerciseRoutineDetails: normalizedExerciseRoutineDetails,
-      wakeUpTime: normalizedWakeUpTime,
-      sleepTime: normalizedSleepTime,
-      medicalNotes: normalizedMedicalNotes,
       joinDate: toNullableDate(parsedInput.joinDate),
       employeeStatus: parsedInput.employeeStatus,
       employmentStatus: isExitEmployeeStatus(parsedInput.employeeStatus)
@@ -3499,13 +3462,935 @@ export const updateEmployee = async (
   return formatEmployeeDetail(refreshedEmployee, ctx);
 };
 
+const assertEmployeePersonalHealthMigrated = (employee: EmployeeRecord) => {
+  if (!employee.personalDetails || !employee.healthDetails) {
+    throw new ValidationError('Employee personal and health details must be migrated before update');
+  }
+
+  return {
+    personal: employee.personalDetails,
+    health: employee.healthDetails
+  };
+};
+
+const finalizeEmployeeUpdate = async (
+  employeeId: string,
+  tenantId: string,
+  ctx: EmployeeContext
+) => {
+  const refreshedEmployee = await getEmployeeRecord(employeeId, tenantId);
+
+  logAuditEvent('Employee updated', {
+    actorUserId: ctx.userId,
+    tenantId,
+    employeeId: refreshedEmployee.id
+  });
+
+  return formatEmployeeDetail(refreshedEmployee, ctx);
+};
+
+export const updateEmployeeGeneral = async (
+  input: z.input<typeof updateEmployeeSchema>,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const parsedInput = updateEmployeeSchema.parse(input);
+  const existingEmployee = await getEmployeeRecord(
+    parsedInput.employeeId,
+    parsedInput.tenantId
+  );
+  const { personal: existingPersonal } =
+    assertEmployeePersonalHealthMigrated(existingEmployee);
+
+  const nextFirstName =
+    parsedInput.firstName === undefined
+      ? existingEmployee.firstName
+      : normalizePersonName(parsedInput.firstName);
+  const nextLastName =
+    parsedInput.lastName === undefined
+      ? existingEmployee.lastName
+      : normalizePersonName(parsedInput.lastName);
+  const nextEmail = parsedInput.email
+    ? normalizeEmail(parsedInput.email)
+    : existingEmployee.email;
+  const nextNamePrefix =
+    parsedInput.namePrefix === undefined ? existingEmployee.namePrefix : parsedInput.namePrefix;
+  const nextDateOfBirth =
+    parsedInput.dateOfBirth === undefined
+      ? existingPersonal.dateOfBirth
+      : toNullableDate(parsedInput.dateOfBirth);
+  const nextGender =
+    parsedInput.gender === undefined ? existingPersonal.gender : parsedInput.gender;
+  const nextPhone =
+    parsedInput.phone === undefined
+      ? existingPersonal.phone
+      : normalizePhoneValue(parsedInput.phone);
+  const nextCurrentAddressStreetName =
+    parsedInput.currentAddressStreetName === undefined
+      ? existingPersonal.currentAddressStreetName
+      : normalizeValue(parsedInput.currentAddressStreetName);
+  const nextCurrentAddressLandmark =
+    parsedInput.currentAddressLandmark === undefined
+      ? existingPersonal.currentAddressLandmark
+      : normalizeValue(parsedInput.currentAddressLandmark);
+  const nextCurrentAddressCity =
+    parsedInput.currentAddressCity === undefined
+      ? existingPersonal.currentAddressCity
+      : normalizeValue(parsedInput.currentAddressCity);
+  const nextCurrentAddressDistrict =
+    parsedInput.currentAddressDistrict === undefined
+      ? existingPersonal.currentAddressDistrict
+      : normalizeValue(parsedInput.currentAddressDistrict);
+  const nextCurrentAddressState =
+    parsedInput.currentAddressState === undefined
+      ? existingPersonal.currentAddressState
+      : normalizeValue(parsedInput.currentAddressState);
+  const nextCurrentAddressPostalCode =
+    parsedInput.currentAddressPostalCode === undefined
+      ? existingPersonal.currentAddressPostalCode
+      : normalizeValue(parsedInput.currentAddressPostalCode);
+  const nextCurrentAddressCountry =
+    parsedInput.currentAddressCountry === undefined
+      ? existingPersonal.currentAddressCountry
+      : normalizeValue(parsedInput.currentAddressCountry);
+  const nextCommuteAddressSameAsCurrent =
+    parsedInput.commuteAddressSameAsCurrent === undefined
+      ? existingPersonal.commuteAddressSameAsCurrent
+      : parsedInput.commuteAddressSameAsCurrent;
+  const nextCommuteAddressStreetName =
+    parsedInput.commuteAddressStreetName === undefined
+      ? existingPersonal.commuteAddressStreetName
+      : normalizeValue(parsedInput.commuteAddressStreetName);
+  const nextCommuteAddressLandmark =
+    parsedInput.commuteAddressLandmark === undefined
+      ? existingPersonal.commuteAddressLandmark
+      : normalizeValue(parsedInput.commuteAddressLandmark);
+  const nextCommuteAddressCity =
+    parsedInput.commuteAddressCity === undefined
+      ? existingPersonal.commuteAddressCity
+      : normalizeValue(parsedInput.commuteAddressCity);
+  const nextCommuteAddressDistrict =
+    parsedInput.commuteAddressDistrict === undefined
+      ? existingPersonal.commuteAddressDistrict
+      : normalizeValue(parsedInput.commuteAddressDistrict);
+  const nextCommuteAddressState =
+    parsedInput.commuteAddressState === undefined
+      ? existingPersonal.commuteAddressState
+      : normalizeValue(parsedInput.commuteAddressState);
+  const nextCommuteAddressPostalCode =
+    parsedInput.commuteAddressPostalCode === undefined
+      ? existingPersonal.commuteAddressPostalCode
+      : normalizeValue(parsedInput.commuteAddressPostalCode);
+  const nextCommuteAddressCountry =
+    parsedInput.commuteAddressCountry === undefined
+      ? existingPersonal.commuteAddressCountry
+      : normalizeValue(parsedInput.commuteAddressCountry);
+  const nextProfessionalReferences =
+    parsedInput.professionalReferences === undefined
+      ? existingPersonal.professionalReferences
+      : normalizeProfessionalReferences(parsedInput.professionalReferences);
+
+  const displayName = buildDisplayName({
+    firstName: nextFirstName,
+    lastName: nextLastName
+  });
+
+  await assertEmployeeUniqueness({
+    tenantId: parsedInput.tenantId,
+    email: nextEmail,
+    employeeCode: existingEmployee.employeeCode,
+    employeeId: existingEmployee.id
+  });
+
+  await prisma.employee.update({
+    where: {
+      id: existingEmployee.id
+    },
+    data: {
+      namePrefix: nextNamePrefix,
+      firstName: nextFirstName,
+      lastName: nextLastName,
+      displayName,
+      email: nextEmail
+    }
+  });
+
+  await prisma.employeePersonalDetails.upsert({
+    where: { employeeId: existingEmployee.id },
+    update: {
+      dateOfBirth: nextDateOfBirth,
+      gender: nextGender,
+      phone: nextPhone,
+      currentAddressStreetName: nextCurrentAddressStreetName,
+      currentAddressLandmark: nextCurrentAddressLandmark,
+      currentAddressCity: nextCurrentAddressCity,
+      currentAddressDistrict: nextCurrentAddressDistrict,
+      currentAddressState: nextCurrentAddressState,
+      currentAddressPostalCode: nextCurrentAddressPostalCode,
+      currentAddressCountry: nextCurrentAddressCountry,
+      commuteAddressStreetName: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressStreetName
+        : nextCommuteAddressStreetName,
+      commuteAddressLandmark: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressLandmark
+        : nextCommuteAddressLandmark,
+      commuteAddressCity: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressCity
+        : nextCommuteAddressCity,
+      commuteAddressDistrict: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressDistrict
+        : nextCommuteAddressDistrict,
+      commuteAddressState: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressState
+        : nextCommuteAddressState,
+      commuteAddressPostalCode: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressPostalCode
+        : nextCommuteAddressPostalCode,
+      commuteAddressCountry: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressCountry
+        : nextCommuteAddressCountry,
+      commuteAddressSameAsCurrent: nextCommuteAddressSameAsCurrent,
+      professionalReferences: nextProfessionalReferences ?? Prisma.JsonNull
+    },
+    create: {
+      tenantId: parsedInput.tenantId,
+      employeeId: existingEmployee.id,
+      dateOfBirth: nextDateOfBirth,
+      gender: nextGender,
+      phone: nextPhone,
+      currentAddressStreetName: nextCurrentAddressStreetName,
+      currentAddressLandmark: nextCurrentAddressLandmark,
+      currentAddressCity: nextCurrentAddressCity,
+      currentAddressDistrict: nextCurrentAddressDistrict,
+      currentAddressState: nextCurrentAddressState,
+      currentAddressPostalCode: nextCurrentAddressPostalCode,
+      currentAddressCountry: nextCurrentAddressCountry,
+      commuteAddressStreetName: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressStreetName
+        : nextCommuteAddressStreetName,
+      commuteAddressLandmark: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressLandmark
+        : nextCommuteAddressLandmark,
+      commuteAddressCity: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressCity
+        : nextCommuteAddressCity,
+      commuteAddressDistrict: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressDistrict
+        : nextCommuteAddressDistrict,
+      commuteAddressState: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressState
+        : nextCommuteAddressState,
+      commuteAddressPostalCode: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressPostalCode
+        : nextCommuteAddressPostalCode,
+      commuteAddressCountry: nextCommuteAddressSameAsCurrent
+        ? nextCurrentAddressCountry
+        : nextCommuteAddressCountry,
+      commuteAddressSameAsCurrent: nextCommuteAddressSameAsCurrent,
+      professionalReferences: nextProfessionalReferences ?? Prisma.JsonNull
+    }
+  });
+
+  return finalizeEmployeeUpdate(existingEmployee.id, parsedInput.tenantId, ctx);
+};
+
+export const updateEmployeePersonal = async (
+  input: z.input<typeof updateEmployeeSchema>,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const parsedInput = updateEmployeeSchema.parse(input);
+  const existingEmployee = await getEmployeeRecord(
+    parsedInput.employeeId,
+    parsedInput.tenantId
+  );
+  const { personal: existingPersonal, health: existingHealth } =
+    assertEmployeePersonalHealthMigrated(existingEmployee);
+
+  const nextProfessionalReferences =
+    parsedInput.professionalReferences === undefined
+      ? existingPersonal.professionalReferences
+      : normalizeProfessionalReferences(parsedInput.professionalReferences);
+  const nextParentGuardianName =
+    parsedInput.parentGuardianName === undefined
+      ? existingPersonal.parentGuardianName ?? null
+      : normalizeValue(parsedInput.parentGuardianName);
+  const nextParentGuardianPhone =
+    parsedInput.parentGuardianPhone === undefined
+      ? existingPersonal.parentGuardianPhone ?? null
+      : normalizePhoneValue(parsedInput.parentGuardianPhone);
+  const nextParentGuardianDateOfBirth =
+    parsedInput.parentGuardianDateOfBirth === undefined
+      ? existingPersonal.parentGuardianDateOfBirth ?? null
+      : toNullableDate(parsedInput.parentGuardianDateOfBirth);
+  const nextSecondParentGuardianName =
+    parsedInput.secondParentGuardianName === undefined
+      ? existingPersonal.secondParentGuardianName ?? null
+      : normalizeValue(parsedInput.secondParentGuardianName);
+  const nextSecondParentGuardianPhone =
+    parsedInput.secondParentGuardianPhone === undefined
+      ? existingPersonal.secondParentGuardianPhone ?? null
+      : normalizePhoneValue(parsedInput.secondParentGuardianPhone);
+  const nextSecondParentGuardianDateOfBirth =
+    parsedInput.secondParentGuardianDateOfBirth === undefined
+      ? existingPersonal.secondParentGuardianDateOfBirth ?? null
+      : toNullableDate(parsedInput.secondParentGuardianDateOfBirth);
+  const nextMaritalStatus =
+    parsedInput.maritalStatus === undefined
+      ? existingPersonal.maritalStatus ?? null
+      : normalizeValue(parsedInput.maritalStatus);
+  const nextSpouseName =
+    parsedInput.spouseName === undefined
+      ? existingPersonal.spouseName ?? null
+      : normalizeValue(parsedInput.spouseName);
+  const nextSpouseContactNumber =
+    parsedInput.spouseContactNumber === undefined
+      ? existingPersonal.spouseContactNumber ?? null
+      : normalizePhoneValue(parsedInput.spouseContactNumber);
+  const nextSpouseDateOfBirth =
+    parsedInput.spouseDateOfBirth === undefined
+      ? existingPersonal.spouseDateOfBirth ?? null
+      : toNullableDate(parsedInput.spouseDateOfBirth);
+  const nextMarriageAnniversaryDate =
+    parsedInput.marriageAnniversaryDate === undefined
+      ? existingPersonal.marriageAnniversaryDate ?? null
+      : toNullableDate(parsedInput.marriageAnniversaryDate);
+  const nextBloodGroup =
+    parsedInput.bloodGroup === undefined
+      ? existingPersonal.bloodGroup ?? null
+      : normalizeValue(parsedInput.bloodGroup);
+
+  await prisma.employeePersonalDetails.upsert({
+      where: { employeeId: existingEmployee.id },
+      update: {
+        professionalReferences: nextProfessionalReferences ?? Prisma.JsonNull,
+        parentGuardianName: nextParentGuardianName,
+        parentGuardianPhone: nextParentGuardianPhone,
+        parentGuardianDateOfBirth: nextParentGuardianDateOfBirth,
+        secondParentGuardianName: nextSecondParentGuardianName,
+        secondParentGuardianPhone: nextSecondParentGuardianPhone,
+        secondParentGuardianDateOfBirth: nextSecondParentGuardianDateOfBirth,
+        maritalStatus: nextMaritalStatus,
+        spouseName: nextSpouseName,
+        spouseContactNumber: nextSpouseContactNumber,
+        spouseDateOfBirth: nextSpouseDateOfBirth,
+        marriageAnniversaryDate: nextMarriageAnniversaryDate,
+        bloodGroup: nextBloodGroup
+      },
+      create: {
+        tenantId: parsedInput.tenantId,
+        employeeId: existingEmployee.id,
+        professionalReferences: nextProfessionalReferences ?? Prisma.JsonNull,
+        parentGuardianName: nextParentGuardianName,
+        parentGuardianPhone: nextParentGuardianPhone,
+        parentGuardianDateOfBirth: nextParentGuardianDateOfBirth,
+        secondParentGuardianName: nextSecondParentGuardianName,
+        secondParentGuardianPhone: nextSecondParentGuardianPhone,
+        secondParentGuardianDateOfBirth: nextSecondParentGuardianDateOfBirth,
+        maritalStatus: nextMaritalStatus,
+        spouseName: nextSpouseName,
+        spouseContactNumber: nextSpouseContactNumber,
+        spouseDateOfBirth: nextSpouseDateOfBirth,
+        marriageAnniversaryDate: nextMarriageAnniversaryDate,
+        bloodGroup: nextBloodGroup
+      }
+    });
+
+  return finalizeEmployeeUpdate(existingEmployee.id, parsedInput.tenantId, ctx);
+};
+
+export const updateEmployeeHealth = async (
+  input: z.input<typeof updateEmployeeSchema>,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const parsedInput = updateEmployeeSchema.parse(input);
+  const existingEmployee = await getEmployeeRecord(
+    parsedInput.employeeId,
+    parsedInput.tenantId
+  );
+  const { personal: existingPersonal, health: existingHealth } =
+    assertEmployeePersonalHealthMigrated(existingEmployee);
+
+  const nextBloodGroup =
+    parsedInput.bloodGroup === undefined
+      ? existingPersonal.bloodGroup ?? null
+      : normalizeValue(parsedInput.bloodGroup);
+  const nextMedicalContactPersonName =
+    parsedInput.medicalContactPersonName === undefined
+      ? existingHealth.medicalContactPersonName ?? null
+      : normalizeValue(parsedInput.medicalContactPersonName);
+  const nextEmergencyMedicalContactNumber =
+    parsedInput.emergencyMedicalContactNumber === undefined
+      ? existingHealth.emergencyMedicalContactNumber ?? null
+      : normalizePhoneValue(parsedInput.emergencyMedicalContactNumber);
+  const nextMedicalConditions =
+    parsedInput.medicalConditions === undefined
+      ? existingHealth.medicalConditions ?? null
+      : normalizeValue(parsedInput.medicalConditions);
+  const nextAllergies =
+    parsedInput.allergies === undefined
+      ? existingHealth.allergies ?? null
+      : normalizeValue(parsedInput.allergies);
+  const nextCurrentMedicationsOrSupplements =
+    parsedInput.currentMedicationsOrSupplements === undefined
+      ? existingHealth.currentMedicationsOrSupplements ?? null
+      : normalizeValue(parsedInput.currentMedicationsOrSupplements);
+  const nextPastSurgeriesOrProcedures =
+    parsedInput.pastSurgeriesOrProcedures === undefined
+      ? existingHealth.pastSurgeriesOrProcedures ?? null
+      : normalizeValue(parsedInput.pastSurgeriesOrProcedures);
+  const nextMentalHealthHistory =
+    parsedInput.mentalHealthHistory === undefined
+      ? existingHealth.mentalHealthHistory ?? null
+      : normalizeValue(parsedInput.mentalHealthHistory);
+  const nextImmunizationStatus =
+    parsedInput.immunizationStatus === undefined
+      ? existingHealth.immunizationStatus ?? null
+      : normalizeValue(parsedInput.immunizationStatus);
+  const nextTobaccoUse =
+    parsedInput.tobaccoUse === undefined
+      ? existingHealth.tobaccoUse ?? null
+      : normalizeValue(parsedInput.tobaccoUse);
+  const nextTobaccoFrequencyType =
+    parsedInput.tobaccoFrequencyType === undefined
+      ? existingHealth.tobaccoFrequencyType ?? null
+      : normalizeValue(parsedInput.tobaccoFrequencyType);
+  const nextAlcoholUse =
+    parsedInput.alcoholUse === undefined
+      ? existingHealth.alcoholUse ?? null
+      : normalizeValue(parsedInput.alcoholUse);
+  const nextAlcoholFrequencyQuantity =
+    parsedInput.alcoholFrequencyQuantity === undefined
+      ? existingHealth.alcoholFrequencyQuantity ?? null
+      : normalizeValue(parsedInput.alcoholFrequencyQuantity);
+  const nextExerciseFrequency =
+    parsedInput.exerciseFrequency === undefined
+      ? existingHealth.exerciseFrequency ?? null
+      : normalizeValue(parsedInput.exerciseFrequency);
+  const nextExerciseRoutineDetails =
+    parsedInput.exerciseRoutineDetails === undefined
+      ? existingHealth.exerciseRoutineDetails ?? null
+      : normalizeValue(parsedInput.exerciseRoutineDetails);
+  const nextWakeUpTime =
+    parsedInput.wakeUpTime === undefined
+      ? existingHealth.wakeUpTime ?? null
+      : normalizeValue(parsedInput.wakeUpTime);
+  const nextSleepTime =
+    parsedInput.sleepTime === undefined
+      ? existingHealth.sleepTime ?? null
+      : normalizeValue(parsedInput.sleepTime);
+  const nextMedicalNotes =
+    parsedInput.medicalNotes === undefined
+      ? existingHealth.medicalNotes ?? null
+      : normalizeValue(parsedInput.medicalNotes);
+
+  await Promise.all([
+    prisma.employeePersonalDetails.upsert({
+      where: { employeeId: existingEmployee.id },
+      update: {
+        bloodGroup: nextBloodGroup
+      },
+      create: {
+        tenantId: parsedInput.tenantId,
+        employeeId: existingEmployee.id,
+        bloodGroup: nextBloodGroup
+      }
+    }),
+    prisma.employeeHealthDetails.upsert({
+      where: { employeeId: existingEmployee.id },
+      update: {
+        medicalContactPersonName: nextMedicalContactPersonName,
+        emergencyMedicalContactNumber: nextEmergencyMedicalContactNumber,
+        medicalConditions: nextMedicalConditions,
+        allergies: nextAllergies,
+        currentMedicationsOrSupplements: nextCurrentMedicationsOrSupplements,
+        pastSurgeriesOrProcedures: nextPastSurgeriesOrProcedures,
+        mentalHealthHistory: nextMentalHealthHistory,
+        immunizationStatus: nextImmunizationStatus,
+        tobaccoUse: nextTobaccoUse,
+        tobaccoFrequencyType: nextTobaccoFrequencyType,
+        alcoholUse: nextAlcoholUse,
+        alcoholFrequencyQuantity: nextAlcoholFrequencyQuantity,
+        exerciseFrequency: nextExerciseFrequency,
+        exerciseRoutineDetails: nextExerciseRoutineDetails,
+        wakeUpTime: nextWakeUpTime,
+        sleepTime: nextSleepTime,
+        medicalNotes: nextMedicalNotes
+      },
+      create: {
+        tenantId: parsedInput.tenantId,
+        employeeId: existingEmployee.id,
+        medicalContactPersonName: nextMedicalContactPersonName,
+        emergencyMedicalContactNumber: nextEmergencyMedicalContactNumber,
+        medicalConditions: nextMedicalConditions,
+        allergies: nextAllergies,
+        currentMedicationsOrSupplements: nextCurrentMedicationsOrSupplements,
+        pastSurgeriesOrProcedures: nextPastSurgeriesOrProcedures,
+        mentalHealthHistory: nextMentalHealthHistory,
+        immunizationStatus: nextImmunizationStatus,
+        tobaccoUse: nextTobaccoUse,
+        tobaccoFrequencyType: nextTobaccoFrequencyType,
+        alcoholUse: nextAlcoholUse,
+        alcoholFrequencyQuantity: nextAlcoholFrequencyQuantity,
+        exerciseFrequency: nextExerciseFrequency,
+        exerciseRoutineDetails: nextExerciseRoutineDetails,
+        wakeUpTime: nextWakeUpTime,
+        sleepTime: nextSleepTime,
+        medicalNotes: nextMedicalNotes
+      }
+    })
+  ]);
+
+  return finalizeEmployeeUpdate(existingEmployee.id, parsedInput.tenantId, ctx);
+};
+
+export const updateEmployeeEmployment = async (
+  input: z.input<typeof updateEmployeeSchema>,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const parsedInput = updateEmployeeSchema.parse(input);
+  const existingEmployee = await getEmployeeRecord(
+    parsedInput.employeeId,
+    parsedInput.tenantId
+  );
+
+  const nextEmployeeCode =
+    parsedInput.employeeCode === undefined
+      ? existingEmployee.employeeCode
+      : normalizeEmployeeCode(parsedInput.employeeCode);
+  const nextJoiningCompanyName =
+    parsedInput.joiningCompanyName === undefined
+      ? existingEmployee.joiningCompanyName
+      : normalizeValue(parsedInput.joiningCompanyName);
+  const resolvedNextJobTitle =
+    parsedInput.designation === undefined
+      ? null
+      : await resolveJobTitle(parsedInput.designation, parsedInput.tenantId);
+  const nextJobTitleId =
+    parsedInput.designation === undefined
+      ? existingEmployee.jobTitleId
+      : resolvedNextJobTitle?.id ?? null;
+  const nextDesignation =
+    parsedInput.designation === undefined
+      ? existingEmployee.designation
+      : resolvedNextJobTitle?.title ?? null;
+  const nextEmploymentType =
+    parsedInput.employmentType === undefined
+      ? existingEmployee.employmentType
+      : parsedInput.employmentType;
+  const resolvedNextOffice =
+    parsedInput.office === undefined
+      ? null
+      : await resolveOffice(parsedInput.office, parsedInput.tenantId);
+  const nextOffice =
+    parsedInput.office === undefined
+      ? existingEmployee.office
+      : resolvedNextOffice?.name ?? null;
+  const nextOfficeId =
+    parsedInput.office === undefined
+      ? existingEmployee.officeId
+      : resolvedNextOffice?.id ?? null;
+  const nextLineManagerName =
+    parsedInput.lineManagerName === undefined
+      ? existingEmployee.lineManagerName
+      : normalizePersonName(parsedInput.lineManagerName);
+  const manager =
+    parsedInput.managerEmployeeId === undefined
+      ? existingEmployee.manager
+      : await resolveManager(
+          parsedInput.managerEmployeeId,
+          parsedInput.tenantId,
+          existingEmployee.id
+        );
+  const nextWorkMode =
+    parsedInput.workMode === undefined ? existingEmployee.workMode : parsedInput.workMode;
+  const nextStandardWorkingDays =
+    parsedInput.standardWorkingDays === undefined
+      ? existingEmployee.standardWorkingDays
+      : parsedInput.standardWorkingDays;
+  const nextPlannedConfirmationDate =
+    parsedInput.plannedConfirmationDate === undefined
+      ? existingEmployee.plannedConfirmationDate
+      : toNullableDate(parsedInput.plannedConfirmationDate);
+  const nextActualConfirmationDate =
+    parsedInput.actualConfirmationDate === undefined
+      ? existingEmployee.actualConfirmationDate
+      : toNullableDate(parsedInput.actualConfirmationDate);
+  const nextOneYearCompletionDate =
+    parsedInput.oneYearCompletionDate === undefined
+      ? existingEmployee.oneYearCompletionDate
+      : toNullableDate(parsedInput.oneYearCompletionDate);
+  const nextOneYearSalaryRevisionDate =
+    parsedInput.oneYearSalaryRevisionDate === undefined
+      ? existingEmployee.oneYearSalaryRevisionDate
+      : toNullableDate(parsedInput.oneYearSalaryRevisionDate);
+  const nextJoinDate =
+    parsedInput.joinDate === undefined
+      ? existingEmployee.joinDate
+      : toNullableDate(parsedInput.joinDate);
+  const department =
+    parsedInput.departmentId === undefined
+      ? existingEmployee.department
+      : await resolveDepartment(parsedInput.departmentId, parsedInput.tenantId);
+
+  await assertEmployeeUniqueness({
+    tenantId: parsedInput.tenantId,
+    email: existingEmployee.email,
+    employeeCode: nextEmployeeCode,
+    employeeId: existingEmployee.id
+  });
+
+  await prisma.employee.update({
+    where: {
+      id: existingEmployee.id
+    },
+    data: {
+      departmentId: department?.id ?? null,
+      officeId: nextOfficeId,
+      jobTitleId: nextJobTitleId,
+      employeeCode: nextEmployeeCode,
+      joiningCompanyName: nextJoiningCompanyName,
+      designation: nextDesignation,
+      office: nextOffice,
+      employmentType: nextEmploymentType,
+      workMode: nextWorkMode,
+      standardWorkingDays: nextStandardWorkingDays,
+      plannedConfirmationDate: nextPlannedConfirmationDate,
+      actualConfirmationDate: nextActualConfirmationDate,
+      oneYearCompletionDate: nextOneYearCompletionDate,
+      oneYearSalaryRevisionDate: nextOneYearSalaryRevisionDate,
+      lineManagerName: manager?.displayName ?? nextLineManagerName,
+      managerEmployeeId: manager?.id ?? null,
+      joinDate: nextJoinDate,
+      employeeStatus:
+        parsedInput.employeeStatus ?? existingEmployee.employeeStatus
+    } as unknown as Prisma.EmployeeUncheckedUpdateInput
+  });
+
+  return finalizeEmployeeUpdate(existingEmployee.id, parsedInput.tenantId, ctx);
+};
+
+export const updateEmployeeCompliance = async (
+  input: z.input<typeof updateEmployeeSchema>,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const parsedInput = updateEmployeeSchema.parse(input);
+  const existingEmployee = await getEmployeeRecord(
+    parsedInput.employeeId,
+    parsedInput.tenantId
+  );
+
+  const nextPanNumber =
+    parsedInput.panNumber === undefined
+      ? normalizePanNumber(existingEmployee.statutoryDetails?.panNumber ?? null)
+      : normalizePanNumber(parsedInput.panNumber);
+  const nextAadhaarNumber =
+    parsedInput.aadhaarNumber === undefined
+      ? normalizeAadhaarNumber(existingEmployee.statutoryDetails?.aadhaarNumber ?? null)
+      : normalizeAadhaarNumber(parsedInput.aadhaarNumber);
+  const nextUanNumber =
+    parsedInput.uanNumber === undefined
+      ? existingEmployee.statutoryDetails?.uanNumber ?? null
+      : normalizeValue(parsedInput.uanNumber);
+  const nextEsicNumber =
+    parsedInput.esicNumber === undefined
+      ? existingEmployee.statutoryDetails?.esicNumber ?? null
+      : normalizeValue(parsedInput.esicNumber);
+  const nextEpsAccountNumber =
+    parsedInput.epsAccountNumber === undefined
+      ? existingEmployee.statutoryDetails?.epsAccountNumber ?? null
+      : normalizeValue(parsedInput.epsAccountNumber);
+
+  validatePanNumber(nextPanNumber);
+  validateAadhaarNumber(nextAadhaarNumber);
+
+  if (nextPanNumber || nextAadhaarNumber || nextUanNumber || nextEsicNumber || nextEpsAccountNumber) {
+    await prisma.employeeStatutoryDetails.upsert({
+      where: {
+        employeeId: existingEmployee.id
+      },
+      update: {
+        panNumber: nextPanNumber,
+        aadhaarNumber: nextAadhaarNumber,
+        uanNumber: nextUanNumber,
+        esicNumber: nextEsicNumber,
+        epsAccountNumber: nextEpsAccountNumber
+      },
+      create: {
+        tenantId: parsedInput.tenantId,
+        employeeId: existingEmployee.id,
+        panNumber: nextPanNumber,
+        aadhaarNumber: nextAadhaarNumber,
+        uanNumber: nextUanNumber,
+        esicNumber: nextEsicNumber,
+        epsAccountNumber: nextEpsAccountNumber
+      }
+    });
+  } else if (existingEmployee.statutoryDetails) {
+    await prisma.employeeStatutoryDetails.delete({
+      where: {
+        employeeId: existingEmployee.id
+      }
+    });
+  }
+
+  return finalizeEmployeeUpdate(existingEmployee.id, parsedInput.tenantId, ctx);
+};
+
+export const updateEmployeeBanking = async (
+  input: z.input<typeof updateEmployeeSchema>,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const parsedInput = updateEmployeeSchema.parse(input);
+  const existingEmployee = await getEmployeeRecord(
+    parsedInput.employeeId,
+    parsedInput.tenantId
+  );
+
+  const nextBankName =
+    parsedInput.bankName === undefined
+      ? existingEmployee.bankDetails?.bankName ?? null
+      : normalizeValue(parsedInput.bankName);
+  const nextBankIfscCode =
+    parsedInput.bankIfscCode === undefined
+      ? existingEmployee.bankDetails?.bankIfscCode ?? null
+      : normalizeValue(parsedInput.bankIfscCode);
+  const nextBankAccountNumber =
+    parsedInput.bankAccountNumber === undefined
+      ? existingEmployee.bankDetails?.bankAccountNumber ?? null
+      : normalizeValue(parsedInput.bankAccountNumber);
+  const nextAccountHolderName =
+    parsedInput.accountHolderName === undefined
+      ? (existingEmployee.bankDetails as { accountHolderName?: string | null } | null)
+          ?.accountHolderName ?? null
+      : normalizeValue(parsedInput.accountHolderName);
+  const nextBankBranch =
+    parsedInput.bankBranch === undefined
+      ? existingEmployee.bankDetails?.bankBranch ?? null
+      : normalizeValue(parsedInput.bankBranch);
+
+  await saveEmployeeBankDetails({
+    employeeId: existingEmployee.id,
+    tenantId: parsedInput.tenantId,
+    ctx,
+    values: {
+      bankName: nextBankName,
+      bankIfscCode: nextBankIfscCode,
+      bankAccountNumber: nextBankAccountNumber,
+      accountHolderName: nextAccountHolderName,
+      bankBranch: nextBankBranch,
+      cancelledChequeFileName: existingEmployee.bankDetails?.cancelledChequeFileName ?? null,
+      cancelledChequeFileUrl: existingEmployee.bankDetails?.cancelledChequeFileUrl ?? null,
+      cancelledChequeStoragePath:
+        existingEmployee.bankDetails?.cancelledChequeStoragePath ?? null,
+      cancelledChequeMimeType: existingEmployee.bankDetails?.cancelledChequeMimeType ?? null,
+      cancelledChequeFileSizeBytes:
+        existingEmployee.bankDetails?.cancelledChequeFileSizeBytes ?? null
+    }
+  });
+
+  return finalizeEmployeeUpdate(existingEmployee.id, parsedInput.tenantId, ctx);
+};
+
+export const updateEmployeeExit = async (
+  input: z.input<typeof updateEmployeeSchema>,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const parsedInput = updateEmployeeSchema.parse(input);
+  const existingEmployee = await getEmployeeRecord(
+    parsedInput.employeeId,
+    parsedInput.tenantId
+  );
+
+  const nextResignationDate =
+    parsedInput.resignationDate === undefined
+      ? existingEmployee.exitDetails?.resignationDate ?? null
+      : toNullableDate(parsedInput.resignationDate);
+  const nextLastWorkingDay =
+    parsedInput.lastWorkingDay === undefined
+      ? existingEmployee.exitDetails?.lastWorkingDay ?? null
+      : toNullableDate(parsedInput.lastWorkingDay);
+  const nextFullAndFinalSettlementDate =
+    parsedInput.fullAndFinalSettlementDate === undefined
+      ? existingEmployee.exitDetails?.fullAndFinalSettlementDate ?? null
+      : toNullableDate(parsedInput.fullAndFinalSettlementDate);
+  const nextExperienceLetterSerialNumber =
+    parsedInput.experienceLetterSerialNumber === undefined
+      ? existingEmployee.exitDetails?.experienceLetterSerialNumber ?? null
+      : normalizeValue(parsedInput.experienceLetterSerialNumber);
+  const nextRelievingLetterSerialNumber =
+    parsedInput.relievingLetterSerialNumber === undefined
+      ? existingEmployee.exitDetails?.relievingLetterSerialNumber ?? null
+      : normalizeValue(parsedInput.relievingLetterSerialNumber);
+  const nextEmploymentStatus =
+    parsedInput.employmentStatus ?? existingEmployee.employmentStatus;
+
+  await prisma.employee.update({
+    where: {
+      id: existingEmployee.id
+    },
+    data: {
+      employmentStatus: nextEmploymentStatus
+    }
+  });
+
+  if (
+    nextResignationDate ||
+    nextLastWorkingDay ||
+    nextFullAndFinalSettlementDate ||
+    nextExperienceLetterSerialNumber ||
+    nextRelievingLetterSerialNumber
+  ) {
+    await prisma.employeeExitDetails.upsert({
+      where: {
+        employeeId: existingEmployee.id
+      },
+      update: {
+        resignationDate: nextResignationDate,
+        lastWorkingDay: nextLastWorkingDay,
+        fullAndFinalSettlementDate: nextFullAndFinalSettlementDate,
+        experienceLetterSerialNumber: nextExperienceLetterSerialNumber,
+        relievingLetterSerialNumber: nextRelievingLetterSerialNumber
+      },
+      create: {
+        tenantId: parsedInput.tenantId,
+        employeeId: existingEmployee.id,
+        resignationDate: nextResignationDate,
+        lastWorkingDay: nextLastWorkingDay,
+        fullAndFinalSettlementDate: nextFullAndFinalSettlementDate,
+        experienceLetterSerialNumber: nextExperienceLetterSerialNumber,
+        relievingLetterSerialNumber: nextRelievingLetterSerialNumber
+      }
+    });
+  } else if (existingEmployee.exitDetails) {
+    await prisma.employeeExitDetails.delete({
+      where: {
+        employeeId: existingEmployee.id
+      }
+    });
+  }
+
+  return finalizeEmployeeUpdate(existingEmployee.id, parsedInput.tenantId, ctx);
+};
+
+export const updateEmployeeSettings = async (
+  input: z.input<typeof updateEmployeeSchema>,
+  ctx: EmployeeContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+
+  const parsedInput = updateEmployeeSchema.parse(input);
+  const existingEmployee = await getEmployeeRecord(
+    parsedInput.employeeId,
+    parsedInput.tenantId
+  );
+
+  const nextTimezone =
+    parsedInput.timezone === undefined
+      ? existingEmployee.timezone
+      : normalizeValue(parsedInput.timezone);
+  const loginAccessEnabled =
+    parsedInput.loginAccessEnabled ?? hasAnyAllowedLoginMethod(existingEmployee);
+  const allowedLoginMethods = resolveAllowedLoginMethods({
+    loginAccessEnabled,
+    allowPasswordLogin:
+      parsedInput.allowPasswordLogin ?? existingEmployee.allowPasswordLogin,
+    allowGoogleLogin:
+      parsedInput.allowGoogleLogin ?? existingEmployee.allowGoogleLogin,
+    allowMicrosoftLogin:
+      parsedInput.allowMicrosoftLogin ?? existingEmployee.allowMicrosoftLogin
+  });
+  const loginEmail = normalizeEmail(
+    parsedInput.loginEmail ?? existingEmployee.membership?.user.email ?? existingEmployee.email
+  );
+  const nextAccessRole =
+    loginAccessEnabled
+      ? (() => {
+          const resolvedRole =
+            parsedInput.loginRole ??
+            existingEmployee.accessRole ??
+            existingEmployee.membership?.role;
+
+          return resolvedRole === 'tenant_admin' ? 'tenant_admin' : 'employee';
+        })()
+      : null;
+
+  if (
+    allowedLoginMethods.allowPasswordLogin &&
+    !existingEmployee.allowPasswordLogin &&
+    !parsedInput.loginPassword
+  ) {
+    throw new ValidationError(
+      'Temporary password is required when password login is enabled'
+    );
+  }
+
+  let nextMembershipId = existingEmployee.membershipId;
+
+  if (loginAccessEnabled) {
+    const membership = await provisionTenantAccess(
+      {
+        tenantId: parsedInput.tenantId,
+        email: loginEmail,
+        displayName: existingEmployee.displayName,
+        role: nextAccessRole ?? 'employee',
+        employeeId: existingEmployee.id,
+        allowPasswordLogin: allowedLoginMethods.allowPasswordLogin,
+        password: parsedInput.loginPassword
+      },
+      ctx
+    );
+
+    nextMembershipId = membership?.id ?? existingEmployee.membershipId;
+  } else if (existingEmployee.membershipId) {
+    await disableMembership(existingEmployee.membershipId, parsedInput.tenantId, ctx);
+    nextMembershipId = null;
+  }
+
+  await prisma.employee.update({
+    where: {
+      id: existingEmployee.id
+    },
+    data: {
+      membershipId: nextMembershipId,
+      accessRole: nextAccessRole,
+      allowPasswordLogin: allowedLoginMethods.allowPasswordLogin,
+      allowGoogleLogin: allowedLoginMethods.allowGoogleLogin,
+      allowMicrosoftLogin: allowedLoginMethods.allowMicrosoftLogin,
+      timezone: nextTimezone
+    }
+  });
+
+  return finalizeEmployeeUpdate(existingEmployee.id, parsedInput.tenantId, ctx);
+};
+
 export const assignDepartment = async (
   employeeId: string,
   departmentId: string,
   tenantId: string,
   ctx: EmployeeContext
 ) =>
-  updateEmployee(
+  updateEmployeeEmployment(
     {
       employeeId,
       tenantId,
@@ -3520,7 +4405,7 @@ export const changeEmploymentStatus = async (
   tenantId: string,
   ctx: EmployeeContext
 ) =>
-  updateEmployee(
+  updateEmployeeExit(
     {
       employeeId,
       tenantId,

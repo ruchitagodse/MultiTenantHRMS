@@ -54,7 +54,7 @@ Required behaviors:
 - `createDepartment(input, ctx)`
 - `updateDepartment(input, ctx)`
 - `archiveDepartment(departmentId, ctx)`
-- `restoreDepartment(departmentId, ctx)`
+- `restoreDepartment(departmentId, tenantId, ctx)`
 - `getDepartmentById(departmentId, tenantId, ctx)`
 
 HTTP surfaces implemented:
@@ -73,16 +73,20 @@ Tenant admin UI surfaces implemented:
 
 ## 5. Business Rules
 - department names must be unique within a tenant
+- department codes, when provided, must be unique within a tenant
+- department codes are normalized to uppercase
 - department timezone must be a valid IANA timezone
 - archived departments cannot be assigned to new employees
 - archived departments cannot receive new work-schedule assignments
 - archived departments may be restored back to `active` by tenant admins
 - existing employee associations to archived departments must remain readable historically
-- only tenant admin can manage departments in v1
+- tenant admins can manage departments in v1
+- platform-admin sessions may manage departments only through an explicitly authorized platform workflow
 - department data is tenant-scoped and never global
 
 ## 6. Failure Cases
 - duplicate department name in tenant -> conflict
+- duplicate department code in tenant -> conflict
 - cross-tenant department lookup -> not found
 - assigning archived department in downstream flows -> conflict
 - assigning work schedule to archived department -> conflict
@@ -110,4 +114,5 @@ Department management code must match this contract and remain compatible with e
 - UI is tenant-admin only and exposed from the tenant settings workspace
 - employee assignment is not yet implemented, but department records already support future employee linking
 - department settings now also expose direct work-schedule assignment as the department layer in schedule fallback
+- settings UI supports department search by name or code while retaining active and archived records
 - hierarchy, parent-child editing, and org-chart visualization are explicitly planned but not fully implemented in the first pass

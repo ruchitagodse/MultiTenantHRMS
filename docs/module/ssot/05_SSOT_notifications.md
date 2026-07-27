@@ -1,5 +1,5 @@
 # SSOT - notifications Module
-## Status: Draft
+## Status: Implemented; durable audit integration pending
 
 **Module:** `notifications`  
 **Project:** UJustGrow  
@@ -39,13 +39,18 @@ It does not own:
   - `announcements`
   - `onboarding`
   - `leave_management`
+  - `attendance`
   - `helpdesk`
+  - `asset_management`
+  - `payroll`
+- channel decisions must be produced by the shared `resolveChannelsForEvent` helper rather than module-specific preference checks
 
 ## 3. Data Ownership
 
 Primary tables:
 - `notifications`
 - optionally `notification_recipients` if read state is not stored directly on `notifications`
+- `push_devices`
 
 Minimum `notifications` fields:
 - `id`
@@ -60,6 +65,20 @@ Minimum `notifications` fields:
 - `expires_at` or cleanup-compatible timestamp policy for 60-day retention
 - `created_at`
 
+Minimum `push_devices` fields:
+- `id`
+- `tenant_id`
+- `membership_id`
+- `employee_id` nullable where available
+- `token`
+- `platform`
+- `origin`
+- `user_agent`
+- `disabled_at`
+- `last_seen_at`
+- `created_at`
+- `updated_at`
+
 Minimum recipient-scoped fields:
 - `id`
 - `tenant_id`
@@ -73,12 +92,14 @@ Minimum recipient-scoped fields:
 
 Required behaviors:
 - `listNotificationsForRecipient(input, ctx)`
-- `markNotificationRead(notificationId, ctx)`
-- `markAllNotificationsRead(ctx)`
-- `getUnreadNotificationCount(ctx)`
+- `markNotificationRead(notificationId, tenantId, ctx)`
+- `markAllNotificationsRead(tenantId, ctx)`
+- `getUnreadNotificationCount(tenantId, ctx)`
 - `notifyEvent(input)`
-- `resolveChannelsForEvent(eventType)`
-- `resolveRecipientsForEvent(eventType, payload, ctx)`
+- internal event-to-category and recipient-resolution helpers used by `notifyEvent(input)` and event-specific notification functions
+- `registerPushDevice(input, ctx)`
+- `getPushDeviceStatus(input, ctx)`
+- `disablePushDevice(input, ctx)`
 
 Minimum `resolveChannelsForEvent` behavior:
 - map event type to preference category
@@ -126,6 +147,7 @@ Realtime delivery:
 - HR maps to `tenant_admin` for v1, but recipient resolution must leave room for a future HR-specific role
 - channel resolution logic must remain explicit and configurable in code/SSOT, not hidden in ad hoc conditionals
 - category-to-event mapping must remain explicit and versioned in code/SSOT
+- current implementation resolves event categories and recipients internally before dispatching notifications; these mappings remain part of this module's explicit contract
 - notification delivery failure should not corrupt primary business records
 - when email delivery is enabled for an event, failure handling must be observable without leaking secrets
 - notification read/unread changes affect only the current recipient's notification state
@@ -155,6 +177,8 @@ Audit events required for:
 - notification read-state bulk update if mark-all-read is supported
 - notification retention cleanup summary
 
+The current implementation logs retention cleanup, but mark-all-read does not yet emit a durable audit event. Both events must use the durable shared audit writer before this requirement is considered complete.
+
 ## 8. Tests Required
 - tenant-scoped user can list only own notifications
 - cross-tenant notification access is rejected
@@ -177,3 +201,9 @@ Audit events required for:
 
 ## 9. SSOT Rule
 Notification channel behavior, recipient visibility, and read/unread state must remain explicit, tenant-scoped, and aligned with upstream module side-effect contracts.
+
+## 10. Current Implementation Notes
+- `resolveChannelsForEvent` centrally maps an event to its preference category and returns the configured `inApp` and `email` decisions.
+- Generic `notifyEvent` currently persists in-app notifications and publishes realtime/push updates.
+- Asset lifecycle notifications currently use the shared channel resolver for their email-capable delivery path.
+- Other event-specific email deliveries require their approved template payload before they can use the common email delivery path.

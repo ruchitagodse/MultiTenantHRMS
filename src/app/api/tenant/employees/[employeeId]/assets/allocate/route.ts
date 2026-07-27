@@ -19,6 +19,7 @@ type RouteParams = {
 
 type AllocateBody = {
   assetId?: string;
+  idempotencyKey?: string | null;
   allocationDate?: string | null;
   expectedReturnDate?: string | null;
   notes?: string | null;
@@ -41,6 +42,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const formData = await request.formData();
       body = {
         assetId: typeof formData.get('assetId') === 'string' ? (formData.get('assetId') as string) : undefined,
+        idempotencyKey:
+          request.headers.get('Idempotency-Key') ??
+          (typeof formData.get('idempotencyKey') === 'string'
+            ? (formData.get('idempotencyKey') as string)
+            : null),
         allocationDate:
           typeof formData.get('allocationDate') === 'string'
             ? (formData.get('allocationDate') as string)
@@ -70,6 +76,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         tenantId: tenant.tenantId,
         employeeId,
         assetId: body.assetId ?? '',
+        idempotencyKey: body.idempotencyKey ?? request.headers.get('Idempotency-Key'),
         allocationDate: body.allocationDate ?? null,
         expectedReturnDate: body.expectedReturnDate ?? null,
         notes: body.notes ?? null,

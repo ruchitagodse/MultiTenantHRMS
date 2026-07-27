@@ -8,6 +8,7 @@ export {
   helpdeskUtils,
   listHelpdeskCategories,
   listHelpdeskTickets,
+  setHelpdeskCategoryActiveState,
   updateHelpdeskCategory,
   updateHelpdeskTicketPriority,
   updateHelpdeskTicketStatus

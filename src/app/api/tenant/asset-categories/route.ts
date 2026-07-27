@@ -34,9 +34,11 @@ export async function GET(request: NextRequest) {
       includeArchivedParam === '1' ||
       includeArchivedParam === 'true' ||
       includeArchivedParam === 'yes';
+    const search = request.nextUrl.searchParams.get('search')?.trim() || undefined;
 
     const assetCategories = await listAssetCategories(tenant.tenantId, session, {
-      includeArchived
+      includeArchived,
+      search
     });
 
     return NextResponse.json({ assetCategories });

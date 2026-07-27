@@ -13,8 +13,7 @@ type EssHolidaysWorkspaceProps = {
 const formatHolidayScopeLabel = (scope: EssHolidayRecord['scope']) =>
   scope === 'tenant' ? 'Tenant-wide' : 'Department';
 
-const formatHolidayTypeLabel = (holidayType: EssHolidayRecord['holidayType']) =>
-  holidayType === 'compulsory' ? 'Compulsory' : 'Optional';
+const formatHolidayTypeLabel = () => 'Compulsory';
 
 export function EssHolidaysWorkspace({ data }: EssHolidaysWorkspaceProps) {
   const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
@@ -119,12 +118,10 @@ export function EssHolidaysWorkspace({ data }: EssHolidaysWorkspaceProps) {
                       </span>
                       <span
                         className={
-                          holiday.holidayType === 'compulsory'
-                            ? 'status-pill-warning'
-                            : 'status-pill-neutral'
+                          'status-pill-warning'
                         }
                       >
-                        {formatHolidayTypeLabel(holiday.holidayType)}
+                        {formatHolidayTypeLabel()}
                       </span>
                       {holiday.isToday ? <span className="status-pill-warning">Today</span> : null}
                       {holiday.isUpcoming && !holiday.isToday ? (

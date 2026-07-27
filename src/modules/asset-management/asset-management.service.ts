@@ -8,6 +8,7 @@ import {
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import { notifyEmployeeAssetLifecycle } from '@/modules/notifications';
 import { prisma } from '@/shared/db/prisma';
+import { writeAuditEvent } from '@/shared/audit/audit-writer';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
 
@@ -191,6 +192,7 @@ const allocateAssetSchema = z.object({
   allocationDate: z.string().datetime().optional().nullable(),
   expectedReturnDate: z.string().datetime().optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
+  idempotencyKey: z.string().trim().min(8).max(120).optional().nullable(),
   evidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([])
 });
 
@@ -202,6 +204,7 @@ const replaceAssetSchema = z.object({
   allocationDate: z.string().datetime().optional().nullable(),
   expectedReturnDate: z.string().datetime().optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
+  idempotencyKey: z.string().trim().min(8).max(120).optional().nullable(),
   returnEvidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([]),
   handoverEvidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([]),
   previousAssetNextStatus: z
@@ -215,6 +218,7 @@ const deallocateAssetSchema = z.object({
   allocationId: z.string().min(1),
   returnDate: z.string().datetime().optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
+  idempotencyKey: z.string().trim().min(8).max(120).optional().nullable(),
   evidence: z.array(employeeAssetEvidenceImageSchema).max(10).optional().default([]),
   nextAssetStatus: z
     .enum(['available', 'under_maintenance'])
@@ -1999,6 +2003,7 @@ const createEmployeeAssetEventWithImages = async (
       | 'image_removed'
       | 'image_reordered';
     actorMembershipId: string;
+    idempotencyKey?: string | null;
     payloadJson?: Prisma.InputJsonValue;
     images?: EmployeeAssetEvidenceImage[];
   }
@@ -2011,6 +2016,7 @@ const createEmployeeAssetEventWithImages = async (
       allocationId: params.allocationId,
       eventType: params.eventType,
       actorMembershipId: params.actorMembershipId,
+      idempotencyKey: params.idempotencyKey ?? null,
       ...(params.payloadJson !== undefined ? { payloadJson: params.payloadJson } : {})
     }
   });
@@ -2461,7 +2467,7 @@ export const listAssetsWithFilter = async (
       : sortBy === 'status'
         ? [{ status: sortDirection }, { updatedAt: 'desc' as const }]
         : [{ updatedAt: sortDirection }];
-  const where =
+  let where: Prisma.AssetWhereInput =
     status === 'all'
         ? {
             tenantId,
@@ -2593,6 +2599,35 @@ export const listAssetsWithFilter = async (
                 }
               : {})
           };
+
+  if (searchTerm && employeeName) {
+    where.AND = [
+      {
+        OR: [
+          { assetName: { contains: searchTerm, mode: 'insensitive' } },
+          { assetCategory: { contains: searchTerm, mode: 'insensitive' } },
+          { assetCode: { contains: searchTerm, mode: 'insensitive' } },
+          { serialNumber: { contains: searchTerm, mode: 'insensitive' } }
+        ]
+      },
+      {
+        OR: [
+          { currentUserDisplayName: { contains: employeeName, mode: 'insensitive' } },
+          {
+            allocations: {
+              some: {
+                status: 'active',
+                employee: {
+                  displayName: { contains: employeeName, mode: 'insensitive' }
+                }
+              }
+            }
+          }
+        ]
+      }
+    ];
+    delete where.OR;
+  }
 
   const assets = await prisma.asset.findMany({
     where,
@@ -5073,6 +5108,26 @@ export const allocateAssetToEmployee = async (
   ensureTenantAdmin(parsed.tenantId, session);
   await ensureEmployeeInTenant(parsed.employeeId, parsed.tenantId);
 
+  if (parsed.idempotencyKey) {
+    const priorEvent = await prisma.employeeAssetEvent.findFirst({
+      where: {
+        tenantId: parsed.tenantId,
+        idempotencyKey: parsed.idempotencyKey
+      },
+      select: { allocationId: true }
+    });
+
+    if (priorEvent?.allocationId) {
+      const priorAllocation = await prisma.employeeAssetAllocation.findFirst({
+        where: { id: priorEvent.allocationId, tenantId: parsed.tenantId },
+        include: employeeAssetAllocationInclude
+      });
+      if (priorAllocation) {
+        return formatAllocation(priorAllocation);
+      }
+    }
+  }
+
   const allocationResult = await prisma.$transaction(async (tx) => {
     const asset = await tx.asset.findFirst({
       where: {
@@ -5149,6 +5204,7 @@ export const allocateAssetToEmployee = async (
       allocationId: created.id,
       eventType: 'allocated',
       actorMembershipId: session.membershipId,
+      idempotencyKey: parsed.idempotencyKey,
       images: parsed.evidence
     });
 
@@ -5170,6 +5226,24 @@ export const allocateAssetToEmployee = async (
     actorUserId: session.userId,
     assetId: parsed.assetId,
     employeeId: parsed.employeeId
+  });
+
+  await writeAuditEvent(prisma, {
+    tenantId: parsed.tenantId,
+    module: 'asset-management',
+    action: 'asset_allocated_to_employee',
+    entityType: 'employee_asset_allocation',
+    entityId: allocationResult.allocation.id,
+    summary: 'Asset allocated to employee',
+    actor: {
+      userId: session.userId,
+      membershipId: session.membershipId,
+      role: session.role
+    },
+    metadata: {
+      assetId: parsed.assetId,
+      employeeId: parsed.employeeId
+    }
   });
 
   await notifyEmployeeAssetLifecycle({
@@ -5202,6 +5276,26 @@ export const replaceEmployeeAsset = async (
   const parsed = replaceAssetSchema.parse(input);
   ensureTenantAdmin(parsed.tenantId, session);
   await ensureEmployeeInTenant(parsed.employeeId, parsed.tenantId);
+
+  if (parsed.idempotencyKey) {
+    const priorEvent = await prisma.employeeAssetEvent.findFirst({
+      where: {
+        tenantId: parsed.tenantId,
+        idempotencyKey: parsed.idempotencyKey
+      },
+      select: { allocationId: true }
+    });
+
+    if (priorEvent?.allocationId) {
+      const priorAllocation = await prisma.employeeAssetAllocation.findFirst({
+        where: { id: priorEvent.allocationId, tenantId: parsed.tenantId },
+        include: employeeAssetAllocationInclude
+      });
+      if (priorAllocation) {
+        return formatAllocation(priorAllocation);
+      }
+    }
+  }
 
   const allocationResult = await prisma.$transaction(async (tx) => {
     const currentAllocation = await tx.employeeAssetAllocation.findFirst({
@@ -5314,6 +5408,7 @@ export const replaceEmployeeAsset = async (
       allocationId: created.id,
       eventType: 'allocated',
       actorMembershipId: session.membershipId,
+      idempotencyKey: parsed.idempotencyKey,
       payloadJson: {
         replacementOfAllocationId: currentAllocation.id
       },
@@ -5344,6 +5439,25 @@ export const replaceEmployeeAsset = async (
     employeeId: parsed.employeeId,
     allocationId: parsed.allocationId,
     replacementAssetId: parsed.replacementAssetId
+  });
+
+  await writeAuditEvent(prisma, {
+    tenantId: parsed.tenantId,
+    module: 'asset-management',
+    action: 'employee_asset_replaced',
+    entityType: 'employee_asset_allocation',
+    entityId: allocationResult.allocation.id,
+    summary: 'Employee asset replaced',
+    actor: {
+      userId: session.userId,
+      membershipId: session.membershipId,
+      role: session.role
+    },
+    metadata: {
+      employeeId: parsed.employeeId,
+      allocationId: parsed.allocationId,
+      replacementAssetId: parsed.replacementAssetId
+    }
   });
 
   await notifyEmployeeAssetLifecycle({
@@ -5378,6 +5492,26 @@ export const deallocateEmployeeAsset = async (
   const parsed = deallocateAssetSchema.parse(input);
   ensureTenantAdmin(parsed.tenantId, session);
   await ensureEmployeeInTenant(parsed.employeeId, parsed.tenantId);
+
+  if (parsed.idempotencyKey) {
+    const priorEvent = await prisma.employeeAssetEvent.findFirst({
+      where: {
+        tenantId: parsed.tenantId,
+        idempotencyKey: parsed.idempotencyKey
+      },
+      select: { allocationId: true }
+    });
+
+    if (priorEvent?.allocationId) {
+      const priorAllocation = await prisma.employeeAssetAllocation.findFirst({
+        where: { id: priorEvent.allocationId, tenantId: parsed.tenantId },
+        include: employeeAssetAllocationInclude
+      });
+      if (priorAllocation) {
+        return formatAllocation(priorAllocation);
+      }
+    }
+  }
 
   const allocationResult = await prisma.$transaction(async (tx) => {
     const currentAllocation = await tx.employeeAssetAllocation.findFirst({
@@ -5418,6 +5552,7 @@ export const deallocateEmployeeAsset = async (
       allocationId: currentAllocation.id,
       eventType: 'returned',
       actorMembershipId: session.membershipId,
+      idempotencyKey: parsed.idempotencyKey,
       payloadJson: {
         nextAssetStatus: parsed.nextAssetStatus
       },
@@ -5442,6 +5577,25 @@ export const deallocateEmployeeAsset = async (
     actorUserId: session.userId,
     employeeId: parsed.employeeId,
     allocationId: parsed.allocationId
+  });
+
+  await writeAuditEvent(prisma, {
+    tenantId: parsed.tenantId,
+    module: 'asset-management',
+    action: 'employee_asset_deallocated',
+    entityType: 'employee_asset_allocation',
+    entityId: allocationResult.allocation.id,
+    summary: 'Employee asset deallocated',
+    actor: {
+      userId: session.userId,
+      membershipId: session.membershipId,
+      role: session.role
+    },
+    metadata: {
+      employeeId: parsed.employeeId,
+      allocationId: parsed.allocationId,
+      nextAssetStatus: parsed.nextAssetStatus
+    }
   });
 
   await notifyEmployeeAssetLifecycle({
@@ -5858,14 +6012,31 @@ export const listEmployeeAssets = async (
 export const listEmployeeAssetHistory = async (
   employeeId: string,
   tenantId: string,
-  session: TenantScopedSession
+  session: TenantScopedSession,
+  filter?: {
+    status?: z.infer<typeof allocationStatusSchema>;
+    dateFrom?: string;
+    dateTo?: string;
+  }
 ) => {
   ensureTenantAdmin(tenantId, session);
+
+  const dateFrom = filter?.dateFrom ? parseDateOrNull(filter.dateFrom) : null;
+  const dateTo = filter?.dateTo ? parseDateOrNull(filter.dateTo) : null;
 
   const allocations = await prisma.employeeAssetAllocation.findMany({
     where: {
       tenantId,
-      employeeId
+      employeeId,
+      ...(filter?.status ? { status: filter.status } : {}),
+      ...(dateFrom || dateTo
+        ? {
+            allocationDate: {
+              ...(dateFrom ? { gte: dateFrom } : {}),
+              ...(dateTo ? { lte: dateTo } : {})
+            }
+          }
+        : {})
     },
     include: employeeAssetAllocationInclude,
     orderBy: [{ allocationDate: 'desc' }]
@@ -5877,9 +6048,17 @@ export const listEmployeeAssetHistory = async (
 export const listAssetAllocationHistory = async (
   assetId: string,
   tenantId: string,
-  session: TenantScopedSession
+  session: TenantScopedSession,
+  filter?: {
+    status?: z.infer<typeof allocationStatusSchema>;
+    dateFrom?: string;
+    dateTo?: string;
+  }
 ) => {
   ensureTenantAdmin(tenantId, session);
+
+  const dateFrom = filter?.dateFrom ? parseDateOrNull(filter.dateFrom) : null;
+  const dateTo = filter?.dateTo ? parseDateOrNull(filter.dateTo) : null;
 
   const asset = await prisma.asset.findFirst({
     where: {
@@ -5896,7 +6075,16 @@ export const listAssetAllocationHistory = async (
   const allocations = await prisma.employeeAssetAllocation.findMany({
     where: {
       tenantId,
-      assetId
+      assetId,
+      ...(filter?.status ? { status: filter.status } : {}),
+      ...(dateFrom || dateTo
+        ? {
+            allocationDate: {
+              ...(dateFrom ? { gte: dateFrom } : {}),
+              ...(dateTo ? { lte: dateTo } : {})
+            }
+          }
+        : {})
     },
     include: employeeAssetAllocationInclude,
     orderBy: [{ allocationDate: 'desc' }]

@@ -12,7 +12,6 @@ type UpdateHolidayBody = {
   name?: string;
   holidayDate?: string;
   scope?: 'tenant' | 'department';
-  holidayType?: 'compulsory' | 'optional';
   departmentId?: string | null;
 };
 
@@ -45,7 +44,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
-  // Note: The holiday type box is hidden in the frontend, and by default, all new/updated holidays are set to compulsory.
   try {
     const session = assertTenantSession(await getCurrentSessionFromRequest(request));
     const tenant = await getTenantContextFromRequest(request, {
@@ -65,7 +63,6 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         name: body.name,
         holidayDate: body.holidayDate,
         scope: body.scope,
-        // holidayType: body.holidayType,
         holidayType: 'compulsory',
         departmentId: body.departmentId
       },

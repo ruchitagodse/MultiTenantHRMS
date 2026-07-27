@@ -10,6 +10,17 @@ let cachedFirebaseAdminFirestore: Firestore | undefined;
 let cachedFirebaseAdminMessaging: Messaging | undefined;
 let cachedFirebaseAdminStorage: Storage | undefined;
 
+const normalizeFirebasePrivateKey = (privateKey: string) => {
+  const trimmedPrivateKey = privateKey.trim();
+  const unwrappedPrivateKey =
+    (trimmedPrivateKey.startsWith('"') && trimmedPrivateKey.endsWith('"')) ||
+    (trimmedPrivateKey.startsWith("'") && trimmedPrivateKey.endsWith("'"))
+      ? trimmedPrivateKey.slice(1, -1)
+      : trimmedPrivateKey;
+
+  return unwrappedPrivateKey.replace(/\r\n/g, '\n').replace(/\\n/g, '\n');
+};
+
 const getFirebaseAdminApp = (): App => {
   const env = getEnv();
 
@@ -19,7 +30,7 @@ const getFirebaseAdminApp = (): App => {
       credential: cert({
         projectId: env.FIREBASE_PROJECT_ID,
         clientEmail: env.FIREBASE_ADMIN_CLIENT_EMAIL,
-        privateKey: env.FIREBASE_ADMIN_PRIVATE_KEY.replace(/\\n/g, '\n')
+        privateKey: normalizeFirebasePrivateKey(env.FIREBASE_ADMIN_PRIVATE_KEY)
       }),
       storageBucket: env.FIREBASE_STORAGE_BUCKET
     })

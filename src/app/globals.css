@@ -290,6 +290,10 @@ textarea {
   max-height: 600px;
   overflow-x: auto;
 }
+.table-shell thead{
+  background: var(--surface-muted) !important;
+  color: var(--text-muted) !important;
+}
   .table-row {
     @apply flex flex-wrap items-start justify-between gap-3 px-5 py-4;
     border-top: 1px solid var(--border);

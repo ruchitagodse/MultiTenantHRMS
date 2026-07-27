@@ -1,0 +1,135 @@
+# SSOT - exit-cases Module
+## Status: Proposed
+
+**Module:** `exit-cases`
+**Project:** UJustGrow
+**Depends On:** `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_offices.md`
+
+## 1. Purpose
+This module defines the primary case-management surface for employee exits.
+
+It owns:
+- the operational list of exit cases
+- case initiation and case-owner assignment
+- key exit metadata such as reason, dates, and status progression
+- the timeline and note trail needed to manage an exit through completion
+
+It does not own:
+- employee master-record truth
+- detailed asset recovery truth
+- final settlement computation truth
+
+## 2. v1 Scope
+Exit cases support:
+- a tenant-scoped master list of all exit cases
+- creation of a new exit case
+- viewing and editing case metadata
+- assigning or reassigning case owner
+- recording resignation date when applicable
+- recording notice-period context where applicable
+- proposing and confirming last working day
+- tracking case status until completion
+- case-level notes and internal follow-up history
+
+Future-ready but deferred:
+- multi-step approval chains for exit initiation
+- bulk exit-case creation
+- configurable SLA timers by exit reason
+- separate legal-review or grievance subflow
+
+## 3. Data Ownership
+Primary references:
+- `employee_exit_details` for employee-side exit detail fields
+- `employees`
+
+Where a unified exit-case abstraction is introduced, minimum fields should include:
+- `id`
+- `tenant_id`
+- `employee_id`
+- `exit_reason_id` or normalized reason value
+- `resignation_date` (nullable)
+- `notice_period_days` (nullable)
+- `proposed_last_working_day` (nullable)
+- `confirmed_last_working_day` (nullable)
+- `case_owner_membership_id`
+- `status`
+- `remarks`
+- `created_at`
+- `updated_at`
+
+Recommended statuses:
+- `Initiated`
+- `In Progress`
+- `Pending Clearance`
+- `Pending Settlement`
+- `Pending Documents`
+- `Completed`
+- optional `Cancelled` only if reversal policy is approved
+
+## 4. Interface Contracts
+
+Required behaviors:
+- `listExitCases(filters, ctx)`
+- `getExitCaseById(exitCaseId, ctx)`
+- `initiateExitCase(input, ctx)`
+- `updateExitCase(exitCaseId, input, ctx)`
+- `assignExitCaseOwner(exitCaseId, ownerId, ctx)`
+- `confirmExitCaseLwd(exitCaseId, input, ctx)`
+- `addExitCaseNote(exitCaseId, input, ctx)`
+
+Required case-list filters:
+- search
+- department
+- office
+- case owner
+- exit reason
+- status
+- last working day range
+
+Representative HTTP surfaces:
+- `GET /api/tenant/exit/cases`
+- `POST /api/tenant/exit/cases`
+- `GET /api/tenant/exit/cases/[exitCaseId]`
+- `PATCH /api/tenant/exit/cases/[exitCaseId]`
+- `POST /api/tenant/exit/cases/[exitCaseId]/notes`
+
+Tenant admin / HR UI surfaces:
+- `/app/exit/cases`
+- `/app/exit/cases/[exitCaseId]`
+
+## 5. Business Rules
+- every exit case must be tenant-scoped
+- one continuous employee exit event should map to one primary exit case
+- case initiation must capture an exit reason and employee reference
+- confirmed last working day must be historically preserved once set, with audit on later changes
+- case-owner assignment must reference an active tenant member with permitted HR/admin authority
+- status progression must not bypass mandatory downstream obligations such as clearance, settlement, or required documents
+- case notes are internal operational records and must not replace formal audit events
+
+## 6. Failure Cases
+- cross-tenant exit-case access -> not found
+- initiating a duplicate primary exit case for the same continuous exit event -> conflict
+- assigning an unauthorized or inactive case owner -> validation error / forbidden
+- setting completion before required downstream readiness -> conflict
+- updating a completed case without an allowed reopening path -> conflict
+
+## 7. Audit Requirements
+Audit events required for:
+- exit case created
+- exit reason updated
+- case owner assigned or changed
+- last working day confirmed or changed
+- exit case completed
+- exit case cancelled or reopened if those flows are approved
+
+## 8. Tests Required
+- exit case can be created for a valid tenant employee
+- tenant scoping prevents cross-tenant case access
+- case list supports search and filter combinations correctly
+- duplicate primary-case creation is rejected
+- case-owner assignment is permission-gated
+- status cannot advance to completed when downstream blockers remain
+- notes attach to the correct case without cross-case leakage
+
+## 9. SSOT Rule
+Exit case code must keep one tenant-scoped operational record per continuous exit event, preserve authoritative reason and date history, and coordinate downstream completion gates without replacing the source-of-truth rules owned by employees and downstream operational modules.
