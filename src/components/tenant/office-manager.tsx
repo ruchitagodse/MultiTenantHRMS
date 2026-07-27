@@ -6,7 +6,6 @@ import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { formatDisplayDate } from '@/shared/config/date-display';
 import {
-  DEFAULT_TIMEZONE,
   getInitialTimezoneOptions,
   getTimezoneOptions,
   mergeTimezoneOptions,
@@ -64,7 +63,7 @@ type OfficeFormState = {
 const DEFAULT_FORM_STATE: OfficeFormState = {
   name: '',
   country: '',
-  timezone: DEFAULT_TIMEZONE,
+  timezone: '',
   contactNumber: '',
   contactEmail: '',
   isHq: false,
@@ -96,7 +95,7 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
   const [offices, setOffices] = useState<Office[]>(
     (initialData?.offices ?? []).map((office) => ({
       ...office,
-      timezone: normalizeTimezone(office.timezone) || DEFAULT_TIMEZONE
+      timezone: normalizeTimezone(office.timezone) || ''
     }))
   );
   const [assignments, setAssignments] = useState<WorkScheduleAssignment[]>(
@@ -139,7 +138,7 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
         setOffices(
           officeResponse.offices.map((office) => ({
             ...office,
-            timezone: normalizeTimezone(office.timezone) || DEFAULT_TIMEZONE
+            timezone: normalizeTimezone(office.timezone) || ''
           }))
         );
         setWorkSchedules(
@@ -203,7 +202,7 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
     setFormState({
       name: office.name,
       country: office.country,
-      timezone: normalizeTimezone(office.timezone) || DEFAULT_TIMEZONE,
+      timezone: normalizeTimezone(office.timezone) || '',
       contactNumber: office.contactNumber ?? '',
       contactEmail: office.contactEmail ?? '',
       isHq: office.isHq,
@@ -728,7 +727,9 @@ export function OfficeManager({ initialData }: { initialData?: OfficeManagerInit
                       updateForm('timezone', event.target.value);
                     }}
                     className="control-input"
+                    required
                   >
+                    <option value="">Select timezone</option>
                     {timezoneOptions.map((option) => (
                       <option key={option} value={option}>
                         {option}

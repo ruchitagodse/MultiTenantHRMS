@@ -9,6 +9,10 @@ import { prisma } from '@/shared/db/prisma';
 import { ConflictError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
 import type { PlatformAdminSession } from '@/modules/auth-session/types';
+import {
+  writeMembershipAccessState,
+  writeTenantAccessState
+} from '@/modules/auth-session/session-access-state';
 import { sendTenantOnboardingInviteEmail } from '@/modules/email/tenant-onboarding-email';
 import { getEnv } from '@/shared/config/env';
 import { deriveTenantOnboardingState } from '@/modules/tenant-onboarding';
@@ -283,6 +287,11 @@ export const updateTenantStatus = async (
     data: {
       status: parsedInput.status
     }
+  });
+
+  await writeTenantAccessState({
+    tenantId: updatedTenant.id,
+    status: updatedTenant.status
   });
 
   logAuditEvent(
@@ -560,6 +569,19 @@ export const assignInitialTenantAdmin = async (
       status: 'active' satisfies MembershipStatus
     }
   });
+
+  await Promise.all([
+    writeMembershipAccessState({
+      membershipId: membership.id,
+      tenantId: membership.tenantId,
+      role: membership.role,
+      status: membership.status
+    }),
+    writeTenantAccessState({
+      tenantId: tenant.id,
+      status: tenant.status
+    })
+  ]);
 
   logAuditEvent('Initial tenant admin assigned', {
     actorUserId: ctx.userId,

@@ -89,6 +89,55 @@ export const getWorkspaceProject = async (id: string, ctx: TenantScopedSession) 
   return project;
 };
 
+export const getWorkspaceProjectBase = async (id: string, ctx: TenantScopedSession) => {
+  await getManagedProject(id, ctx);
+  const project = await prisma.workspaceProject.findFirst({
+    where: { id, tenantId: ctx.tenantId },
+    include: {
+      client: true,
+      managerEmployee: {
+        select: {
+          id: true,
+          displayName: true,
+          email: true
+        }
+      },
+      members: {
+        where: { removedAt: null },
+        include: {
+          addedByMembership: {
+            include: {
+              employee: {
+                select: {
+                  id: true,
+                  displayName: true,
+                  email: true
+                }
+              },
+              user: {
+                select: {
+                  displayName: true,
+                  email: true
+                }
+              }
+            }
+          },
+          employee: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true,
+              designation: true
+            }
+          }
+        }
+      }
+    }
+  });
+  if (!project) throw new NotFoundError('Workspace project');
+  return project;
+};
+
 export const listWorkspaceClients = async (ctx: TenantScopedSession) => {
   const employee = await getEmployeeContext(ctx);
   const accessibleProjects = ctx.role === 'tenant_admin'

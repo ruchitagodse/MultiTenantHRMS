@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useTransition } from 'react';
+import { PerformanceAttachmentInput } from '@/components/performance/performance-attachment-input';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
 type ReviewColumn = {
@@ -163,6 +164,10 @@ const renderEditableInput = (input: {
   pending: boolean;
   onChange: (value: string) => void;
 }) => {
+  if (input.column.dataType === 'attachment') {
+    return <PerformanceAttachmentInput value={input.value} pending={input.pending} onChange={input.onChange} />;
+  }
+
   if (input.column.dataType === 'text') {
     return (
       <textarea

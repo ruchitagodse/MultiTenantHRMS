@@ -86,6 +86,7 @@ Tenant admin UI surfaces implemented:
 - restoring an office returns it to active status
 - renaming an office synchronizes legacy employee office-name values while preserving the office relation
 - timezone must be a valid IANA timezone value
+- timezone is required when creating an office; partial updates may retain the existing timezone, but neither the API nor UI may apply a default timezone
 
 ## 6. Failure Cases
 - duplicate office name in tenant -> conflict
@@ -102,6 +103,8 @@ Audit events required for:
 - office archived
 - HQ office changes are included in the office-updated audit event
 - office restored
+
+The current implementation emits office audit events through application logging. These events must be routed through the durable shared audit writer before this requirement is considered complete.
 
 ## 8. Dependency Notes
 - employees should later consume office selection from this module

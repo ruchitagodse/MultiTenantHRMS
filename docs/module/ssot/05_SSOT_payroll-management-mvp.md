@@ -1,5 +1,5 @@
 # SSOT - payroll-management MVP Module
-## Status: Proposed
+## Status: Implemented; durable audit integration pending
 
 **Module:** `payroll-management`  
 **Project:** UJustGrow  
@@ -39,14 +39,15 @@ Payroll MVP supports:
 - payslip generation and employee ESS visibility
 
 Tenant/admin behavior:
-- tenant admin or payroll operator can define salary components
-- tenant admin or payroll operator can define salary structures
-- tenant admin or payroll operator can assign salary structures to employees
+- tenant admin can define salary components in current v1
+- tenant admin can define salary structures in current v1
+- tenant admin can assign salary structures to employees in current v1
 - payroll run can calculate payroll from fixed salary + monthly inputs
 - payroll run can consume payable-days / LOP summary instead of raw attendance sessions
 - each proratable salary component can use Calendar Days, Working Days, or Fixed 30 Days as its divisor method
 - payroll can be reviewed before finalization
 - finalized payroll remains locked unless an explicit rerun/unlock flow is introduced later
+- a separate `payroll_operator` role is deferred until the planned RBAC expansion
 
 MVP statutory scope:
 - architecture must be ready for India statutory rules
@@ -191,7 +192,11 @@ Minimum supported payroll period statuses:
 Required behaviors:
 - `listPayrollPeriods(tenantId, ctx)`
 - `createPayrollPeriod(input, ctx)`
+- `getPayrollPeriodDetail(periodId, ctx)`
+- `deletePayrollPeriod(periodId, ctx)`
 - `freezePayrollAttendance(periodId, ctx)`
+- `recalculatePayrollAttendance(periodId, ctx)`
+- `restorePayrollCheckpoint(periodId, ctx)`
 - `freezePayrollInputs(periodId, ctx)`
 - `listSalaryComponents(tenantId, ctx)`
 - `createSalaryComponent(input, ctx)`
@@ -200,7 +205,10 @@ Required behaviors:
 - `createSalaryStructure(input, ctx)`
 - `updateSalaryStructure(input, ctx)`
 - `assignEmployeeSalaryStructure(input, ctx)`
+- `updateEmployeeSalaryAssignment(input, ctx)`
+- `deleteEmployeeSalaryAssignment(assignmentId, ctx)`
 - `capturePayrollInput(input, ctx)`
+- `deletePayrollInput(inputId, ctx)`
 - `runPayrollCalculation(periodId, ctx)`
 - `reviewPayrollRun(runId, ctx)`
 - `finalizePayrollRun(runId, ctx)`
@@ -209,7 +217,11 @@ Required behaviors:
 Required tenant API surfaces:
 - `GET /api/tenant/payroll/periods`
 - `POST /api/tenant/payroll/periods`
+- `GET /api/tenant/payroll/periods/[periodId]`
+- `DELETE /api/tenant/payroll/periods/[periodId]`
 - `POST /api/tenant/payroll/periods/[periodId]/freeze-attendance`
+- `POST /api/tenant/payroll/periods/[periodId]/recalculate-attendance`
+- `POST /api/tenant/payroll/periods/[periodId]/restore-checkpoint`
 - `POST /api/tenant/payroll/periods/[periodId]/freeze-inputs`
 - `GET /api/tenant/payroll/salary-components`
 - `POST /api/tenant/payroll/salary-components`
@@ -218,8 +230,12 @@ Required tenant API surfaces:
 - `POST /api/tenant/payroll/salary-structures`
 - `PATCH /api/tenant/payroll/salary-structures/[structureId]`
 - `POST /api/tenant/payroll/salary-assignments`
+- `PATCH /api/tenant/payroll/salary-assignments/[assignmentId]`
+- `DELETE /api/tenant/payroll/salary-assignments/[assignmentId]`
 - `POST /api/tenant/payroll/inputs`
+- `DELETE /api/tenant/payroll/inputs`
 - `POST /api/tenant/payroll/periods/[periodId]/run`
+- `POST /api/tenant/payroll/runs/[runId]/review`
 - `POST /api/tenant/payroll/runs/[runId]/finalize`
 - `GET /api/tenant/payroll/runs/[runId]`
 
@@ -362,6 +378,8 @@ Explicit policy decisions required before implementation:
 - cross-tenant payroll access -> not found
 - employee salary assignment missing for payroll employee -> validation error / partial-run failure handling
 - finalized payroll modification attempt -> conflict
+
+The current implementation emits payroll audit events through application logging. These events must be routed through the durable shared audit writer before the audit requirement is considered complete.
 
 ## 7. Audit Requirements
 Audit events required for:

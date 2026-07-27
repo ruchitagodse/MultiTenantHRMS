@@ -15,6 +15,12 @@ import {
 } from '@/shared/config/timezones';
 import { formatDisplayDate } from '@/shared/config/date-display';
 import {
+  DOCUMENT_UPLOAD_ACCEPT,
+  DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL,
+  DOCUMENT_UPLOAD_MAX_SIZE_LABEL,
+  getDocumentUploadValidationError
+} from '@/shared/documents/document-upload-policy';
+import {
   createEmptyPhoneInputValue,
   normalizeInternationalPhoneInput,
   parseStoredPhoneNumber,
@@ -2048,14 +2054,26 @@ export function EmployeeDetail({
       return;
     }
 
+    const invalidFile = files.find((file) => getDocumentUploadValidationError(file));
+    if (invalidFile) {
+      updateTabState('documents', {
+        error: getDocumentUploadValidationError(invalidFile)
+      });
+    }
+
+    const validFiles = files.filter((file) => !getDocumentUploadValidationError(file));
+    if (validFiles.length === 0) {
+      return;
+    }
+
     setDocumentDraftFiles((current) => [
       ...current,
-      ...files.map((file) => ({
+      ...validFiles.map((file) => ({
         id: `${String(Date.now())}-${Math.random().toString(36).slice(2)}`,
         file
       }))
     ]);
-  }, []);
+  }, [updateTabState]);
 
   const removeDocumentDraftFile = useCallback((draftFileId: string) => {
     setDocumentDraftFiles((current) => current.filter((item) => item.id !== draftFileId));
@@ -5469,13 +5487,16 @@ function DocumentsTab({
                         Add doc/img files to this document. You can remove a selected file before saving,
                         or mark an existing attachment for removal.
                       </p>
+                      <p className="mt-2 text-xs text-[color:var(--text-muted)]">
+                        Allowed: {DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL}. Maximum size per file: {DOCUMENT_UPLOAD_MAX_SIZE_LABEL}.
+                      </p>
                     </div>
                     <label className="btn-secondary cursor-pointer">
                       Add doc/img
                       <input
                         type="file"
                         multiple
-                        accept="image/*,application/pdf"
+                        accept={DOCUMENT_UPLOAD_ACCEPT}
                         className="sr-only"
                         onChange={(event) => {
                           const nextFiles = Array.from(event.target.files ?? []);

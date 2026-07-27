@@ -69,6 +69,7 @@ Tenant admin UI surfaces implemented:
 - job titles must be unique within a tenant
 - titles are normalized to title case before persistence
 - archived job titles cannot be assigned in new employee flows
+- archived job titles can be reactivated by updating their status back to `active`
 - employee counts in settings are summaries, not ownership of employee records
 - renaming a job title synchronizes legacy employee designation values while preserving the job-title relation
 - tenant admins can manage job titles in v1

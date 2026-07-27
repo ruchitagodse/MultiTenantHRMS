@@ -61,7 +61,7 @@ const getExpiryDate = () => {
 
 const dedupe = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
 
-const resolvePreferenceCategoryForEvent = (
+export const resolvePreferenceCategoryForEvent = (
   eventType: string
 ):
   | 'announcements'
@@ -101,6 +101,32 @@ const resolvePreferenceCategoryForEvent = (
   }
 
   return null;
+};
+
+export const resolveChannelsForEvent = async (
+  tenantId: string,
+  eventType: string
+) => {
+  const preferenceCategory = resolvePreferenceCategoryForEvent(eventType);
+
+  if (!preferenceCategory) {
+    return {
+      preferenceCategory: null,
+      inApp: true,
+      email: false
+    };
+  }
+
+  const [inApp, email] = await Promise.all([
+    isNotificationChannelEnabled(tenantId, preferenceCategory, 'in_app'),
+    isNotificationChannelEnabled(tenantId, preferenceCategory, 'email')
+  ]);
+
+  return {
+    preferenceCategory,
+    inApp,
+    email
+  };
 };
 
 const serializeNotificationRecipient = (recipient: {
@@ -561,11 +587,8 @@ export const notifyEvent = async (
 ) => {
   void ctx;
   const parsedInput = notifyEventSchema.parse(input);
-  const preferenceCategory = resolvePreferenceCategoryForEvent(parsedInput.eventType);
-  if (
-    preferenceCategory &&
-    !(await isNotificationChannelEnabled(parsedInput.tenantId, preferenceCategory, 'in_app'))
-  ) {
+  const channels = await resolveChannelsForEvent(parsedInput.tenantId, parsedInput.eventType);
+  if (!channels.inApp) {
     return null;
   }
 
@@ -844,13 +867,12 @@ export const notifyEmployeeAssetLifecycle = async (
       })
     : null;
 
-  const emailEnabled = await isNotificationChannelEnabled(
+  const channels = await resolveChannelsForEvent(
     input.tenantId,
-    'asset_management',
-    'email'
+    content.notificationEventType
   );
   const emailDelivery =
-    emailEnabled && employee.email
+    channels.email && employee.email
       ? await sendConfiguredEmail({
           tenantId: input.tenantId,
           category: 'asset_management' as EmailTemplateCategory,

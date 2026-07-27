@@ -6,6 +6,7 @@ import type {
   TenantScopedSession,
   VerifiedIdentity
 } from '@/modules/auth-session/types';
+import { writeMembershipAccessState } from '@/modules/auth-session/session-access-state';
 import { prisma } from '@/shared/db/prisma';
 import {
   ConflictError,
@@ -453,6 +454,13 @@ export const createMembership = async (
     });
   }
 
+  await writeMembershipAccessState({
+    membershipId: membership.id,
+    tenantId: membership.tenantId,
+    role: membership.role,
+    status: membership.status
+  });
+
   logAuditEvent('Membership created', {
     actorUserId: ctx.userId,
     tenantId: parsedInput.tenantId,
@@ -516,6 +524,13 @@ export const updateMembershipRole = async (
     });
   }
 
+  await writeMembershipAccessState({
+    membershipId: updatedMembership.id,
+    tenantId: updatedMembership.tenantId,
+    role: updatedMembership.role,
+    status: updatedMembership.status
+  });
+
   logAuditEvent('Membership role changed', {
     actorUserId: ctx.userId,
     tenantId: parsedInput.tenantId,
@@ -563,6 +578,13 @@ export const disableMembership = async (
     include: {
       user: true
     }
+  });
+
+  await writeMembershipAccessState({
+    membershipId: disabledMembership.id,
+    tenantId: disabledMembership.tenantId,
+    role: disabledMembership.role,
+    status: disabledMembership.status
   });
 
   logAuditEvent('Membership disabled', {
@@ -651,6 +673,13 @@ export const provisionTenantAccess = async (
       membershipId: membership.id
     });
   }
+
+  await writeMembershipAccessState({
+    membershipId: membership.id,
+    tenantId: membership.tenantId,
+    role: membership.role,
+    status: membership.status
+  });
 
   logAuditEvent('Tenant access provisioned', {
     actorUserId: ctx.userId,

@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
       fileName: string;
       fileUrl: string;
       storagePath: string;
-      mimeType: string | null;
+      mimeType: string;
       fileSizeBytes: number;
     }> = [];
 
@@ -135,10 +135,7 @@ export async function POST(request: NextRequest) {
         throw new ValidationError('Attachment size exceeds 10 MB limit');
       }
 
-      if (
-        fileEntry.type &&
-        !helpdeskUtils.ALLOWED_ATTACHMENT_TYPES.has(fileEntry.type)
-      ) {
+      if (!helpdeskUtils.isAllowedAttachmentType(fileEntry.type)) {
         throw new ValidationError('Unsupported attachment type');
       }
 
@@ -165,7 +162,7 @@ export async function POST(request: NextRequest) {
         fileName: originalName,
         fileUrl,
         storagePath,
-        mimeType: fileEntry.type || null,
+        mimeType: fileEntry.type,
         fileSizeBytes: fileEntry.size
       });
     }

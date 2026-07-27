@@ -66,6 +66,7 @@ Membership status minimums:
 - `active`
 - `invited`
 - `disabled`
+- current v1 create and reactivation flows provision memberships directly as `active`; no invitation workflow is implemented
 
 ## 4. Interface Contracts
 
@@ -84,6 +85,7 @@ HTTP surfaces implemented:
 - `POST /api/tenant/memberships`
 - `PATCH /api/tenant/memberships/[membershipId]`
 - `DELETE /api/tenant/memberships/[membershipId]`
+- these membership APIs require a tenant session; platform-admin handling is service-level and has no separate platform membership API in v1
 
 Tenant admin UI surfaces implemented:
 - `/app/users`
