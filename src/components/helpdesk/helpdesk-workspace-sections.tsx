@@ -1,7 +1,14 @@
 'use client';
 
 import Image from 'next/image';
+import { useEffect, useRef } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import {
+  HELPDESK_ALLOWED_ATTACHMENT_TYPES_LABEL,
+  HELPDESK_ATTACHMENT_ACCEPT,
+  HELPDESK_MAX_ATTACHMENT_SIZE_LABEL,
+  HELPDESK_MAX_ATTACHMENTS
+} from '@/shared/helpdesk/helpdesk-attachment-policy';
 
 export type HelpdeskMode = 'tenant_admin' | 'employee' | 'manager';
 
@@ -185,6 +192,8 @@ export function HelpdeskCreateTicketDrawer({
   isBusy,
   onCreateFormChange,
   onCreateFilesChange,
+  createFiles,
+  onRemoveCreateFile,
   onCreateTicket
 }: {
   isOpen: boolean;
@@ -213,9 +222,19 @@ export function HelpdeskCreateTicketDrawer({
     message: string;
     notifyLineManager: boolean;
   }) => void;
-  onCreateFilesChange: (files: FileList | null) => void;
+  onCreateFilesChange: (files: File[]) => void | Promise<void>;
+  createFiles: File[];
+  onRemoveCreateFile: (index: number) => void;
   onCreateTicket: () => void;
 }) {
+  const errorRef = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (error) {
+      errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [error]);
+
   if (!isOpen) {
     return null;
   }
@@ -248,7 +267,7 @@ export function HelpdeskCreateTicketDrawer({
         </div>
 
         {error ? (
-          <p className="feedback-error mt-5" role="alert">
+          <p ref={errorRef} className="feedback-error mt-5" role="alert">
             {error}
           </p>
         ) : null}
@@ -331,12 +350,34 @@ export function HelpdeskCreateTicketDrawer({
             <input
               type="file"
               multiple
+              accept={HELPDESK_ATTACHMENT_ACCEPT}
               onChange={(event) => {
-                onCreateFilesChange(event.target.files);
+                onCreateFilesChange(Array.from(event.target.files ?? []));
+                event.target.value = '';
               }}
               className="control-input"
               disabled={isBusy}
             />
+            <p className="text-xs text-[color:var(--text-muted)]">
+              Allowed: {HELPDESK_ALLOWED_ATTACHMENT_TYPES_LABEL}. Maximum {HELPDESK_MAX_ATTACHMENTS} files, {HELPDESK_MAX_ATTACHMENT_SIZE_LABEL} per file.
+            </p>
+            {createFiles.length ? (
+              <div className="space-y-2 rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
+                  Selected attachments ({createFiles.length}/{HELPDESK_MAX_ATTACHMENTS})
+                </p>
+                {createFiles.map((file, index) => (
+                  <div key={`${file.name}-${String(index)}`} className="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2">
+                    <p className="min-w-0 truncate text-sm text-slate-900">
+                      {file.name} <span className="text-xs text-[color:var(--text-muted)]">({formatFileSize(file.size)})</span>
+                    </p>
+                    <button type="button" className="text-xs font-semibold text-rose-700" onClick={() => onRemoveCreateFile(index)} disabled={isBusy}>
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </label>
         </div>
 
@@ -638,6 +679,7 @@ export function HelpdeskTicketDetailDrawer({
   onCloseTicket,
   onReplyMessageChange,
   onReplyFilesChange,
+  onRemoveReplyFile,
   onAddReply
 }: {
   canManage: boolean;
@@ -658,7 +700,8 @@ export function HelpdeskTicketDetailDrawer({
   onUpdatePriority: () => void;
   onCloseTicket: () => void;
   onReplyMessageChange: (value: string) => void;
-  onReplyFilesChange: (files: FileList | null) => void;
+  onReplyFilesChange: (files: File[]) => void | Promise<void>;
+  onRemoveReplyFile: (index: number) => void;
   onAddReply: () => void;
 }) {
   if (!isOpen) {
@@ -890,19 +933,24 @@ export function HelpdeskTicketDetailDrawer({
                 <input
                   type="file"
                   multiple
+                  accept={HELPDESK_ATTACHMENT_ACCEPT}
                   onChange={(event) => {
-                    onReplyFilesChange(event.target.files);
+                    onReplyFilesChange(Array.from(event.target.files ?? []));
+                    event.target.value = '';
                   }}
                   className="control-input"
                   disabled={isBusy}
                 />
+                <p className="text-xs text-[color:var(--text-muted)]">
+                  Allowed: {HELPDESK_ALLOWED_ATTACHMENT_TYPES_LABEL}. Maximum {HELPDESK_MAX_ATTACHMENTS} files, {HELPDESK_MAX_ATTACHMENT_SIZE_LABEL} per file.
+                </p>
                 {replyFilePreviews.length ? (
                   <div className="space-y-3 rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-3">
                     <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
                       Selected attachments
                     </p>
                     <div className="space-y-2">
-                      {replyFilePreviews.map((filePreview) => (
+                      {replyFilePreviews.map((filePreview, index) => (
                         <div
                           key={`${filePreview.name}-${String(filePreview.sizeBytes)}`}
                           className="rounded-xl border border-[color:var(--border)] bg-white p-3"
@@ -923,6 +971,9 @@ export function HelpdeskTicketDetailDrawer({
                               className="mt-3 h-28 w-auto rounded-lg border border-[color:var(--border)] object-cover"
                             />
                           ) : null}
+                          <button type="button" className="mt-2 text-xs font-semibold text-rose-700" onClick={() => onRemoveReplyFile(index)} disabled={isBusy}>
+                            Remove
+                          </button>
                         </div>
                       ))}
                     </div>

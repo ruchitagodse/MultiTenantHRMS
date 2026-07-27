@@ -974,6 +974,7 @@ model PerformanceReviewTemplateCell {
   valueText                           String?   @map("value_text")
   valueNumber                         Decimal?  @map("value_number") @db.Decimal(12, 2)
   valueDate                           DateTime? @map("value_date")
+  attachmentId                        String?   @map("attachment_id")
   createdAt                           DateTime  @default(now()) @map("created_at")
   updatedAt                           DateTime  @updatedAt @map("updated_at")
 
@@ -981,10 +982,12 @@ model PerformanceReviewTemplateCell {
   performanceReviewTemplateRow      PerformanceReviewTemplateRow      @relation(fields: [performanceReviewTemplateRowId], references: [id], onDelete: Cascade, map: "performance_review_template_cells_row_fkey")
   performanceReviewTemplate         PerformanceReviewTemplate         @relation("PerformanceReviewTemplatePreparedCells", fields: [performanceReviewTemplateId], references: [id], onDelete: Cascade, map: "performance_review_template_cells_template_fkey")
   performanceReviewDefinitionColumn PerformanceReviewDefinitionColumn @relation(fields: [performanceReviewDefinitionColumnId], references: [id], onDelete: Cascade)
+  attachment                        TenantDocument?                  @relation("PerformanceReviewTemplateCellAttachment", fields: [attachmentId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, performanceReviewTemplateRowId, performanceReviewDefinitionColumnId], map: "performance_review_template_cells_row_column_key")
   @@index([tenantId, performanceReviewTemplateId], map: "performance_review_template_cells_template_idx")
   @@index([tenantId, performanceReviewDefinitionColumnId], map: "performance_review_template_cells_column_idx")
+  @@index([tenantId, attachmentId], map: "performance_review_template_cells_attachment_idx")
   @@map("performance_review_template_cells")
 }
 
@@ -1125,6 +1128,7 @@ model EmployeePerformanceReviewCell {
   valueText                           String?   @map("value_text")
   valueNumber                         Decimal?  @map("value_number") @db.Decimal(12, 2)
   valueDate                           DateTime? @map("value_date")
+  attachmentId                        String?   @map("attachment_id")
   createdAt                           DateTime  @default(now()) @map("created_at")
   updatedAt                           DateTime  @updatedAt @map("updated_at")
 
@@ -1132,10 +1136,12 @@ model EmployeePerformanceReviewCell {
   employeePerformanceReviewRow      EmployeePerformanceReviewRow      @relation(fields: [employeePerformanceReviewRowId], references: [id], onDelete: Cascade, map: "employee_performance_review_cells_row_fkey")
   employeePerformanceReview         EmployeePerformanceReview         @relation("EmployeePerformanceReviewCells", fields: [employeePerformanceReviewId], references: [id], onDelete: Cascade, map: "employee_performance_review_cells_review_fkey")
   performanceReviewDefinitionColumn PerformanceReviewDefinitionColumn @relation(fields: [performanceReviewDefinitionColumnId], references: [id], onDelete: Cascade)
+  attachment                        TenantDocument?                  @relation("EmployeePerformanceReviewCellAttachment", fields: [attachmentId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, employeePerformanceReviewRowId, performanceReviewDefinitionColumnId], map: "employee_performance_review_cells_row_column_key")
   @@index([tenantId, employeePerformanceReviewId], map: "employee_performance_review_cells_review_idx")
   @@index([tenantId, performanceReviewDefinitionColumnId], map: "employee_performance_review_cells_column_idx")
+  @@index([tenantId, attachmentId], map: "employee_performance_review_cells_attachment_idx")
   @@map("employee_performance_review_cells")
 }
 
@@ -1881,6 +1887,7 @@ model WorkTask {
   status                 WorkTaskStatus   @default(pending)
   createdByMembershipId  String           @map("created_by_membership_id")
   createdByEmployeeId    String           @map("created_by_employee_id")
+  startDate              DateTime?        @map("start_date")
   completedAt            DateTime?        @map("completed_at")
   createdAt              DateTime         @default(now()) @map("created_at")
   updatedAt              DateTime         @updatedAt @map("updated_at")
@@ -1903,6 +1910,7 @@ model WorkTask {
   @@index([tenantId, assigneeEmployeeId, archivedAt])
   @@index([tenantId, assigneeMembershipId, archivedAt])
   @@index([tenantId, status, dueDate])
+  @@index([tenantId, startDate])
   @@index([createdByMembershipId])
   @@index([workspaceProjectId])
   @@map("workspace_tasks")
@@ -2840,6 +2848,8 @@ model TenantDocument {
   tenant              Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   createdByMembership Membership              @relation("TenantDocumentCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
   versions            TenantDocumentVersion[]
+  performanceReviewTemplateCells PerformanceReviewTemplateCell[] @relation("PerformanceReviewTemplateCellAttachment")
+  employeePerformanceReviewCells EmployeePerformanceReviewCell[] @relation("EmployeePerformanceReviewCellAttachment")
 
   @@index([tenantId, createdAt])
   @@index([tenantId, visibleToEmployee, archivedAt])

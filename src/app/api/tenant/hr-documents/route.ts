@@ -3,24 +3,15 @@ import {
   assertTenantSession,
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
-import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import {
   createHrDocument,
   hrDocumentUtils,
   listHrDocuments
 } from '@/modules/hr-documents';
+import { uploadDocumentFile } from '@/modules/document-management';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
-
-const MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024;
-
-const sanitizeFileName = (value: string) =>
-  value
-    .trim()
-    .replace(/\s+/g, '-')
-    .replace(/[^a-zA-Z0-9._-]/g, '')
-    .toLowerCase();
 
 const readBoolean = (value: FormDataEntryValue | null, fallback: boolean) => {
   if (typeof value !== 'string') {
@@ -70,31 +61,12 @@ export async function POST(request: NextRequest) {
       throw new ValidationError('Upload file is required');
     }
 
-    if (fileEntry.size <= 0) {
-      throw new ValidationError('Uploaded file is empty');
-    }
-
-    if (fileEntry.size > MAX_UPLOAD_SIZE_BYTES) {
-      throw new ValidationError('File size exceeds 25 MB limit');
-    }
-
     const originalName = fileEntry.name || 'document';
-    const safeName = sanitizeFileName(originalName) || 'document';
-    const storagePath = `tenants/${tenant.tenantId}/documents/${String(Date.now())}-${safeName}`;
-    const buffer = Buffer.from(await fileEntry.arrayBuffer());
-    const bucket = getFirebaseAdminStorage().bucket();
-    const storageFile = bucket.file(storagePath);
-
-    await storageFile.save(buffer, {
-      resumable: false,
-      metadata: {
-        contentType: fileEntry.type || 'application/octet-stream'
-      }
-    });
-
-    const [fileUrl] = await storageFile.getSignedUrl({
-      action: 'read',
-      expires: '03-01-2500'
+    const uploadedFile = await uploadDocumentFile({
+      tenantId: tenant.tenantId,
+      scope: 'documents',
+      file: fileEntry,
+      fallbackName: 'document'
     });
 
     const titleValue = formData.get('title');
@@ -120,10 +92,10 @@ export async function POST(request: NextRequest) {
         title,
         description: typeof descriptionValue === 'string' ? descriptionValue : null,
         fileName: originalName,
-        fileUrl,
-        storagePath,
+        fileUrl: uploadedFile.fileUrl,
+        storagePath: uploadedFile.storagePath,
         mimeType: fileEntry.type || null,
-        fileSizeBytes: fileEntry.size,
+        fileSizeBytes: uploadedFile.fileSizeBytes,
         visibleToEmployee,
         documentKind
       },

@@ -3,11 +3,13 @@ import {
   assertTenantSession,
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
-import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import {
   updateEmployeeDocument,
 } from '@/modules/employees';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
+import {
+  uploadDocumentFiles
+} from '@/modules/document-management';
 import { toErrorResponse } from '@/shared/http/error-response';
 import { ValidationError } from '@/shared/errors';
 
@@ -17,21 +19,6 @@ type RouteParams = {
     documentId: string;
   }>;
 };
-
-const MAX_UPLOAD_SIZE_BYTES = 25 * 1024 * 1024;
-const ALLOWED_UPLOAD_MIME_TYPES = new Set([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'image/webp'
-]);
-
-const sanitizeFileName = (value: string) =>
-  value
-    .trim()
-    .replace(/\s+/g, '-')
-    .replace(/[^a-zA-Z0-9._-]/g, '')
-    .toLowerCase();
 
 const readBoolean = (value: FormDataEntryValue | null, fallback: boolean) => {
   if (typeof value !== 'string') {
@@ -71,48 +58,6 @@ const collectFiles = (formData: FormData) =>
     (value): value is File => value instanceof File && value.size > 0
   );
 
-const uploadFiles = async (tenantId: string, employeeId: string, files: File[]) => {
-  const bucket = getFirebaseAdminStorage().bucket();
-
-  return Promise.all(
-    files.map(async (fileEntry) => {
-      if (fileEntry.size > MAX_UPLOAD_SIZE_BYTES) {
-        throw new ValidationError('File size exceeds 25 MB limit');
-      }
-
-      if (!ALLOWED_UPLOAD_MIME_TYPES.has(fileEntry.type)) {
-        throw new ValidationError('Only JPG, PNG, WEBP, and PDF documents are allowed');
-      }
-
-      const originalName = fileEntry.name || 'employee-document';
-      const safeName = sanitizeFileName(originalName) || 'employee-document';
-      const storagePath = `tenants/${tenantId}/employees/${employeeId}/documents/${String(Date.now())}-${safeName}`;
-      const buffer = Buffer.from(await fileEntry.arrayBuffer());
-      const storageFile = bucket.file(storagePath);
-
-      await storageFile.save(buffer, {
-        resumable: false,
-        metadata: {
-          contentType: fileEntry.type || 'application/octet-stream'
-        }
-      });
-
-      const [fileUrl] = await storageFile.getSignedUrl({
-        action: 'read',
-        expires: '03-01-2500'
-      });
-
-      return {
-        fileName: originalName,
-        fileUrl,
-        storagePath,
-        mimeType: fileEntry.type || null,
-        fileSizeBytes: fileEntry.size
-      };
-    })
-  );
-};
-
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const session = assertTenantSession(await getCurrentSessionFromRequest(request));
@@ -133,7 +78,15 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const categoryId = typeof categoryIdValue === 'string' ? categoryIdValue : '';
     const title = typeof titleValue === 'string' && titleValue.trim().length > 0 ? titleValue : undefined;
     const notes = typeof notesValue === 'string' ? notesValue : undefined;
-    const attachmentsToAdd = files.length > 0 ? await uploadFiles(tenant.tenantId, employeeId, files) : [];
+    const attachmentsToAdd =
+      files.length > 0
+        ? await uploadDocumentFiles({
+            tenantId: tenant.tenantId,
+            scope: `employees/${employeeId}/documents`,
+            files,
+            fallbackName: 'employee-document'
+          })
+        : [];
 
     const document = await updateEmployeeDocument(
       {

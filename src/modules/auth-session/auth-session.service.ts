@@ -13,6 +13,12 @@ import type {
   IdentityProvider,
   VerifiedIdentity
 } from '@/modules/auth-session/types';
+import {
+  revalidateSessionAccess,
+  writeMembershipAccessState,
+  writePlatformAdminAccessState,
+  writeTenantAccessState
+} from '@/modules/auth-session/session-access-state';
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, UnauthorizedError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
@@ -28,6 +34,25 @@ const normalizeProvider = (provider?: string): IdentityProvider => {
   }
 
   return 'unknown';
+};
+
+const isTenantProviderSupported = (provider: IdentityProvider) =>
+  provider === 'google.com' ||
+  provider === 'microsoft.com' ||
+  provider === 'password';
+
+const assertPlatformProviderSupported = (provider: IdentityProvider) => {
+  if (provider !== 'password') {
+    throw new ForbiddenError(
+      'Platform admin access requires password sign-in'
+    );
+  }
+};
+
+const assertTenantProviderSupported = (provider: IdentityProvider) => {
+  if (!isTenantProviderSupported(provider)) {
+    throw new ForbiddenError('Unsupported tenant sign-in provider');
+  }
 };
 
 const resolveProvider = (signInProvider?: string): IdentityProvider =>
@@ -270,6 +295,7 @@ export const verifyFirebaseIdToken = async (
 const createPlatformSession = async (
   identity: VerifiedIdentity
 ): Promise<AppSession> => {
+  assertPlatformProviderSupported(identity.provider);
   const user = await findOrCreateUserFromIdentity(identity);
   const platformAdminUser = await prisma.user.findUnique({
     where: {
@@ -287,6 +313,11 @@ const createPlatformSession = async (
     throw new ForbiddenError('Platform admin access denied');
   }
 
+  await writePlatformAdminAccessState({
+    userId: user.id,
+    status: platformAdminUser.platformAdmin.status
+  });
+
   return {
     scope: 'platform',
     userId: user.id,
@@ -300,6 +331,7 @@ const createTenantSession = async (
   identity: VerifiedIdentity,
   tenantId: string
 ): Promise<AppSession> => {
+  assertTenantProviderSupported(identity.provider);
   const normalizedIdentityEmail = normalizeEmail(identity.email);
   const user = await findOrCreateUserFromIdentity(identity);
   let claimedAtOverride: Date | null = null;
@@ -485,6 +517,19 @@ const createTenantSession = async (
     throw new ForbiddenError('Draft tenant access is restricted to onboarding');
   }
 
+  await Promise.all([
+    writeMembershipAccessState({
+      membershipId: membership.id,
+      tenantId: membership.tenantId,
+      role: membership.role,
+      status: membership.status
+    }),
+    writeTenantAccessState({
+      tenantId: membership.tenantId,
+      status: membership.tenant.status
+    })
+  ]);
+
   return {
     scope: 'tenant',
     userId: user.id,
@@ -516,6 +561,17 @@ export const verifySessionCookie = async (
   cookieValue: string
 ): Promise<AppSession> => parseSessionCookie(cookieValue);
 
+export const resolveSessionFromCookieValue = async (
+  cookieValue: string
+): Promise<AppSession | null> => {
+  try {
+    const session = await verifySessionCookie(cookieValue);
+    return revalidateSessionAccess(session);
+  } catch {
+    return null;
+  }
+};
+
 export const clearSessionCookie = () => buildClearedSessionCookie();
 
 const getCurrentSessionCached = cache(async (): Promise<AppSession | null> => {
@@ -526,11 +582,7 @@ const getCurrentSessionCached = cache(async (): Promise<AppSession | null> => {
     return null;
   }
 
-  try {
-    return await verifySessionCookie(rawCookie);
-  } catch {
-    return null;
-  }
+  return resolveSessionFromCookieValue(rawCookie);
 });
 
 export const getCurrentSession = async (): Promise<AppSession | null> =>

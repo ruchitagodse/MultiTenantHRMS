@@ -24,6 +24,11 @@ import {
   ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import {
+  HELPDESK_ALLOWED_ATTACHMENT_TYPES,
+  HELPDESK_MAX_ATTACHMENT_SIZE_BYTES,
+  getHelpdeskAttachmentValidationError
+} from '@/shared/helpdesk/helpdesk-attachment-policy';
 
 const HELP_DESK_CATEGORY_DEFAULTS = [
   {
@@ -58,15 +63,8 @@ const HELP_DESK_CATEGORY_DEFAULTS = [
   }
 ] as const;
 
-const MAX_ATTACHMENT_SIZE_BYTES = 10 * 1024 * 1024;
-const ALLOWED_ATTACHMENT_TYPES = new Set([
-  'application/pdf',
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'text/plain',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
-]);
+const MAX_ATTACHMENT_SIZE_BYTES = HELPDESK_MAX_ATTACHMENT_SIZE_BYTES;
+const ALLOWED_ATTACHMENT_TYPES = HELPDESK_ALLOWED_ATTACHMENT_TYPES;
 
 type HelpdeskContext = TenantScopedSession;
 
@@ -118,7 +116,7 @@ const createTicketSchema = z.object({
         fileName: z.string().trim().min(1).max(240),
         fileUrl: z.string().trim().min(1),
         storagePath: z.string().trim().min(1).max(500),
-        mimeType: z.string().trim().min(1).max(120).nullable(),
+        mimeType: z.string().trim().min(1).max(120),
         fileSizeBytes: z.number().int().min(1).max(MAX_ATTACHMENT_SIZE_BYTES)
       })
     )
@@ -136,7 +134,7 @@ const addReplySchema = z.object({
         fileName: z.string().trim().min(1).max(240),
         fileUrl: z.string().trim().min(1),
         storagePath: z.string().trim().min(1).max(500),
-        mimeType: z.string().trim().min(1).max(120).nullable(),
+        mimeType: z.string().trim().min(1).max(120),
         fileSizeBytes: z.number().int().min(1).max(MAX_ATTACHMENT_SIZE_BYTES)
       })
     )
@@ -233,6 +231,16 @@ const ensureCategoryDefaults = async (tenantId: string) => {
 };
 
 const validateAttachmentPayload = (attachments: UploadedAttachmentInput[]) => {
+  const validationError = getHelpdeskAttachmentValidationError(
+    attachments.map((attachment) => ({
+      size: attachment.fileSizeBytes,
+      type: attachment.mimeType ?? ''
+    }))
+  );
+  if (validationError) {
+    throw new ValidationError(validationError);
+  }
+
   for (const attachment of attachments) {
     if (attachment.fileSizeBytes <= 0) {
       throw new ValidationError('Attachment file size must be greater than zero');
@@ -242,7 +250,7 @@ const validateAttachmentPayload = (attachments: UploadedAttachmentInput[]) => {
       throw new ValidationError('Attachment size exceeds 10 MB limit');
     }
 
-    if (attachment.mimeType && !ALLOWED_ATTACHMENT_TYPES.has(attachment.mimeType)) {
+    if (!attachment.mimeType || !ALLOWED_ATTACHMENT_TYPES.has(attachment.mimeType)) {
       throw new ValidationError('Unsupported attachment type');
     }
   }
@@ -855,6 +863,15 @@ export const updateHelpdeskCategory = async (
 
   return formatCategory(updatedCategory);
 };
+
+export const setHelpdeskCategoryActiveState = async (
+  input: {
+    categoryId: string;
+    tenantId: string;
+    isActive: boolean;
+  },
+  ctx: HelpdeskContext
+) => updateHelpdeskCategory(input, ctx);
 
 export const listHelpdeskTickets = async (
   input: z.input<typeof listTicketsSchema>,
@@ -1544,5 +1561,7 @@ export const closeHelpdeskTicket = async (
 
 export const helpdeskUtils = {
   MAX_ATTACHMENT_SIZE_BYTES,
-  ALLOWED_ATTACHMENT_TYPES
+  ALLOWED_ATTACHMENT_TYPES,
+  isAllowedAttachmentType: (mimeType: string | null | undefined) =>
+    Boolean(mimeType && ALLOWED_ATTACHMENT_TYPES.has(mimeType))
 };

@@ -772,7 +772,7 @@ describe('performanceSettingsUtils', () => {
     ).toBe(false);
   });
 
-  it('normalizes prepare values by data type and blocks non-editable cells', () => {
+  it('normalizes prepare values by data type and blocks non-editable cells', async () => {
     const numberColumn = {
       id: 'col_1',
       tenantId: 'tenant_1',
@@ -791,7 +791,8 @@ describe('performanceSettingsUtils', () => {
       computedSources: []
     };
 
-    const normalized = performanceSettingsUtils.normalizePrepareCellValue({
+    const normalized = await performanceSettingsUtils.normalizePrepareCellValue({
+      tenantId: 'tenant_1',
       column: numberColumn,
       rawValue: '12.5'
     });
@@ -801,8 +802,9 @@ describe('performanceSettingsUtils', () => {
       true
     );
 
-    expect(() => {
+    await expect(
       performanceSettingsUtils.normalizePrepareCellValue({
+        tenantId: 'tenant_1',
         column: {
           ...numberColumn,
           id: 'col_2',
@@ -812,11 +814,12 @@ describe('performanceSettingsUtils', () => {
           columnType: PerformanceReviewColumnType.computed
         },
         rawValue: '20'
-      });
-    }).toThrow();
+      })
+    ).rejects.toThrow();
 
-    expect(() => {
+    await expect(
       performanceSettingsUtils.normalizePrepareCellValue({
+        tenantId: 'tenant_1',
         column: {
           ...numberColumn,
           id: 'col_3',
@@ -824,11 +827,11 @@ describe('performanceSettingsUtils', () => {
           dataType: PerformanceReviewColumnDataType.date
         },
         rawValue: '2026-02-31'
-      });
-    }).toThrow();
+      })
+    ).rejects.toThrow();
   });
 
-  it('keeps partial used rows in draft and marks fully completed used rows active-ready', () => {
+  it('keeps partial used rows in draft and marks fully completed used rows active-ready', async () => {
     const columns = [
       {
         id: 'col_1',
@@ -881,10 +884,13 @@ describe('performanceSettingsUtils', () => {
     }));
 
     expect(
-      performanceSettingsUtils.buildPreparedTemplateRows({
-        columns,
-        rows: incompleteRows
-      }).isComplete
+      (
+        await performanceSettingsUtils.buildPreparedTemplateRows({
+          tenantId: 'tenant_1',
+          columns,
+          rows: incompleteRows
+        })
+      ).isComplete
     ).toBe(false);
 
     const completeRows = Array.from({ length: 10 }, (_, index) => ({
@@ -902,10 +908,13 @@ describe('performanceSettingsUtils', () => {
     }));
 
     expect(
-      performanceSettingsUtils.buildPreparedTemplateRows({
-        columns,
-        rows: completeRows
-      }).isComplete
+      (
+        await performanceSettingsUtils.buildPreparedTemplateRows({
+          tenantId: 'tenant_1',
+          columns,
+          rows: completeRows
+        })
+      ).isComplete
     ).toBe(true);
   });
 
@@ -1091,7 +1100,8 @@ describe('performanceSettingsUtils', () => {
                   performanceReviewDefinitionColumnId: 'col_owner',
                   valueText: 'Delivery Commitment',
                   valueNumber: null,
-                  valueDate: null
+                  valueDate: null,
+                  attachmentId: null
                 }
               ]
             },
@@ -1268,7 +1278,8 @@ describe('performanceSettingsUtils', () => {
                   performanceReviewDefinitionColumnId: 'col_weightage',
                   valueText: null,
                   valueNumber: new Prisma.Decimal('5'),
-                  valueDate: null
+                  valueDate: null,
+                  attachmentId: null
                 }
               ]
             }
@@ -1285,7 +1296,8 @@ describe('performanceSettingsUtils', () => {
                 performanceReviewDefinitionColumnId: 'col_rating',
                 valueText: null,
                 valueNumber: new Prisma.Decimal('4'),
-                valueDate: null
+                valueDate: null,
+                attachmentId: null
               }
             ]
           }
@@ -1296,6 +1308,7 @@ describe('performanceSettingsUtils', () => {
             valueText: null,
             valueNumber: new Prisma.Decimal('4'),
             valueDate: null,
+            attachmentId: null,
             performanceReviewDefinitionColumn: {
               id: 'col_rating',
               filledBy: PerformanceReviewColumnFilledBy.manager,
@@ -1452,39 +1465,43 @@ describe('performanceSettingsUtils', () => {
                   performanceReviewDefinitionColumnId: 'col_owner',
                   valueText: 'Area 1',
                   valueNumber: null,
-                  valueDate: null
+                  valueDate: null,
+                  attachmentId: null
                 },
                 {
                   id: 'template_cell_rating_1',
                   performanceReviewDefinitionColumnId: 'col_rating',
-                valueText: null,
-                valueNumber: new Prisma.Decimal('4'),
-                valueDate: null
-              }
-            ]
-          },
-            {
-              id: 'template_row_2',
-              rowOrder: 2,
+                  valueText: null,
+                  valueNumber: new Prisma.Decimal('4'),
+                  valueDate: null,
+                  attachmentId: null
+                }
+              ]
+            },
+             {
+               id: 'template_row_2',
+               rowOrder: 2,
               cells: [
                 {
                   id: 'template_cell_owner_2',
                   performanceReviewDefinitionColumnId: 'col_owner',
                   valueText: 'Area 2',
                   valueNumber: null,
-                  valueDate: null
+                  valueDate: null,
+                  attachmentId: null
                 },
                 {
                   id: 'template_cell_rating_2',
                   performanceReviewDefinitionColumnId: 'col_rating',
-                valueText: null,
-                valueNumber: new Prisma.Decimal('5'),
-                valueDate: null
-              }
-            ]
-          }
-        ]
-      },
+                  valueText: null,
+                  valueNumber: new Prisma.Decimal('5'),
+                  valueDate: null,
+                  attachmentId: null
+                }
+              ]
+            }
+          ]
+        },
       rows: [
         {
           id: 'employee_row_1',
@@ -1496,7 +1513,8 @@ describe('performanceSettingsUtils', () => {
               performanceReviewDefinitionColumnId: 'col_rating',
               valueText: null,
               valueNumber: new Prisma.Decimal('4'),
-              valueDate: null
+              valueDate: null,
+              attachmentId: null
             }
           ]
         },
@@ -1510,7 +1528,8 @@ describe('performanceSettingsUtils', () => {
               performanceReviewDefinitionColumnId: 'col_rating',
               valueText: null,
               valueNumber: new Prisma.Decimal('5'),
-              valueDate: null
+              valueDate: null,
+              attachmentId: null
             }
           ]
         }
@@ -1521,6 +1540,7 @@ describe('performanceSettingsUtils', () => {
           valueText: null,
           valueNumber: new Prisma.Decimal('4'),
           valueDate: null,
+          attachmentId: null,
           performanceReviewDefinitionColumn: {
             id: 'col_rating',
             filledBy: PerformanceReviewColumnFilledBy.manager,
@@ -1532,6 +1552,7 @@ describe('performanceSettingsUtils', () => {
           valueText: null,
           valueNumber: new Prisma.Decimal('5'),
           valueDate: null,
+          attachmentId: null,
           performanceReviewDefinitionColumn: {
             id: 'col_rating',
             filledBy: PerformanceReviewColumnFilledBy.manager,

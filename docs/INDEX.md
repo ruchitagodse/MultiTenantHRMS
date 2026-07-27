@@ -66,12 +66,13 @@ Implementation rule:
 42. `module/ssot/05_SSOT_exit-documents.md` (Proposed - Exit document workspace)
 43. `module/ssot/05_SSOT_reports.md`
 44. `module/ssot/05_SSOT_scrum-task-management.md`
-45. `module/ssot/05_SSOT_helpdesk.md`
-46. `module/ssot/05_SSOT_performance.md` (Draft â€” Performance/CREATE appraisal, family spine)
-47. `module/ssot/05_SSOT_performance-contribution.md` (Draft â€” Contribution attribute + Scrum)
-48. `module/ssot/05_SSOT_performance-attributes.md` (Draft â€” Alignment, Teamwork, Enhancement, Empowerment)
-49. `module/ssot/05_SSOT_performance-dashboards.md` (Draft â€” role dashboards & portal surfaces)
-50. `PLAN.md`
+45. `module/ssot/05_SSOT_work-management.md`
+46. `module/ssot/05_SSOT_helpdesk.md`
+47. `module/ssot/05_SSOT_performance.md` (Draft - Performance/CREATE appraisal, family spine)
+48. `module/ssot/05_SSOT_performance-contribution.md` (Draft - Contribution attribute + Scrum)
+49. `module/ssot/05_SSOT_performance-attributes.md` (Draft - Alignment, Teamwork, Enhancement, Empowerment)
+50. `module/ssot/05_SSOT_performance-dashboards.md` (Draft - role dashboards and portal surfaces)
+51. `PLAN.md`
 
 ## Reading Order
 - For project setup: `00_START_HERE.md`, `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`
@@ -88,6 +89,7 @@ Implementation rule:
 - For Exit (separation) contracts: `module/ssot/05_SSOT_exit.md`, `module/ssot/05_SSOT_exit-cases.md`, `module/ssot/05_SSOT_exit-clearance-recovery.md`, `module/ssot/05_SSOT_exit-settlement-payroll.md`, `module/ssot/05_SSOT_exit-documents.md`, `module/ssot/05_SSOT_exit-dashboard.md`
 - For employee rejoin / rehire improvement contracts: `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_employees-rejoin-improvement.md`, `module/ssot/05_SSOT_exit.md`
 - For Scrum project execution contracts: `scrum-task-management-prd.md`, `module/ssot/05_SSOT_scrum-task-management.md`
+- For employee operational task contracts: `module/ssot/05_SSOT_work-management.md`, `module/ssot/05_SSOT_workspaces.md`
 - For Helpdesk ticketing contracts: `module/ssot/05_SSOT_helpdesk.md`
 - For Performance (Grow pillar) appraisal contracts: `module/ssot/05_SSOT_performance.md`, `module/ssot/05_SSOT_performance-contribution.md`, `module/ssot/05_SSOT_performance-attributes.md`, `module/ssot/05_SSOT_performance-dashboards.md`
 

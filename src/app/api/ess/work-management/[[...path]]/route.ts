@@ -11,6 +11,7 @@ import {
   createWorkCategory,
   createWorkTask,
   createWorkTimeLog,
+  completeWorkTask,
   deleteWorkTimeLog,
   getWorkManagementWorkspaceData,
   getWorkTask,
@@ -147,6 +148,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     if (path[0] === 'tasks' && path[2] === 'status') {
       return NextResponse.json(await updateWorkTaskStatus(path[1], body, session));
+    }
+
+    if (path[0] === 'tasks' && path[2] === 'complete') {
+      return NextResponse.json(await completeWorkTask(path[1], body, session));
     }
 
     if (path[0] === 'tasks' && path[2] === 'reviews' && path.length === 3) {

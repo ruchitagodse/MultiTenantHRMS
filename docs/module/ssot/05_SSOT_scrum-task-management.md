@@ -1,5 +1,5 @@
 # SSOT - scrum-task-management Module
-## Status: Draft
+## Status: Implemented; ceremonies and advanced integrations deferred
 
 **Module:** `scrum-task-management`  
 **Project:** UJustGrow  
@@ -16,7 +16,7 @@ It owns:
 - sprint planning, sprint lifecycle, and sprint board state
 - task creation, assignment, status movement, blockers, and estimates
 - time logs against Scrum tasks
-- Scrum ceremony records for standups, reviews, and retrospectives once the collaboration slice starts
+- story and task comments, activity history, and work-log summaries
 - Scrum reporting data contracts for burndown, velocity, workload, and sprint summaries
 
 It does not own:
@@ -30,7 +30,7 @@ It does not own:
 
 ## 2. Locked Stack And Architecture Decisions
 - This module follows the locked UJustGrow stack: Next.js App Router, TypeScript, Prisma, PostgreSQL, Redis, Firebase Auth, and REST route handlers.
-- PostgreSQL is the durable source of truth for Scrum projects, membership, backlog, sprints, tasks, time logs, and ceremony records.
+- PostgreSQL is the durable source of truth for Scrum projects, membership, backlog, sprints, tasks, time logs, comments, attachments, and activity events. Ceremony records remain deferred.
 - Redis may be used for cache, idempotency, rate limits, lightweight locks, and future job coordination.
 - The PRD's generic stack options are normalized to the project SSOT: no Python/Java backend, no GraphQL in v1, and no non-Postgres primary store.
 - APIs must use the existing project convention under `/api/v1/...`.
@@ -62,7 +62,7 @@ v1 delivers a usable MVP for tenant teams:
 - show story/task activity history and work-log summaries inside the ESS workspace
 - show project dashboard metrics: active sprint, story/task counts, blocker count, capacity vs commitment, burndown, and velocity
 - show basic sprint reports: burndown, velocity, sprint summary, and workload snapshot
-- send notifications for task assignment, mentions when comments are enabled, blockers, sprint start/end, and ceremony reminders where the upstream notification module supports them
+- send notifications for task assignment, supported comment mentions, blockers, and sprint start/end where the upstream notification module supports them
 
 Deferred after v1:
 - planning poker multi-user estimation
@@ -222,7 +222,7 @@ Primary tables:
 - `scrum_tasks`
 - `scrum_task_links`
 - `scrum_time_logs`
-- `scrum_comments` once collaboration is enabled
+- `scrum_comments`
 - `scrum_ceremony_entries` once ceremony support is enabled
 - `scrum_activity_events`
 
@@ -514,7 +514,7 @@ Required task-card display fields:
 - logged time
 - priority indicator
 - blocker flag
-- comment count once comments are enabled
+- comment count and comment activity where the project comment flow is enabled
 
 Required notification integration behaviors:
 - `notifyScrumTaskAssigned(event, ctx)`
@@ -566,7 +566,7 @@ Deferred ESS reports workspace navigation:
 - `Cumulative Flow`
 - `Defects`
 
-Required API surfaces:
+Required API surfaces are served by the implemented catch-all route `src/app/api/v1/scrum/[[...path]]/route.ts`, including project, member, epic, backlog, sprint, board, story, task, comment, time-log, governance, report, and attachment operations. The logical API paths below describe the supported resource contracts:
 - `GET /api/v1/scrum/projects`
 - `POST /api/v1/scrum/projects`
 - `GET /api/v1/scrum/projects/[projectId]`

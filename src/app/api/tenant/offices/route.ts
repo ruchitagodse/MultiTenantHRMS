@@ -59,7 +59,7 @@ export async function POST(request: NextRequest) {
         tenantId: tenant.tenantId,
         name: body.name ?? '',
         country: body.country ?? '',
-        timezone: body.timezone ?? 'Asia/Calcutta',
+        timezone: body.timezone ?? '',
         contactNumber: body.contactNumber ?? null,
         contactEmail: body.contactEmail ?? null,
         isHq: body.isHq ?? false

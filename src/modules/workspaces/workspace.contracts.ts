@@ -54,6 +54,7 @@ export type WorkspaceProjectMember = {
   addedBy: WorkspacePersonReference;
   createdAt: string;
   updatedAt: string;
+  totalTimeLoggedMinutes?: number;
 };
 
 export type WorkspaceActivityEvent = {
@@ -100,6 +101,114 @@ export type WorkspaceProjectDetailResponse = {
     tasks: WorkspaceProjectTask[];
     history: WorkspaceActivityEvent[];
     activity: WorkspaceActivityEvent[];
+  };
+};
+
+export type WorkspaceProjectPageResponse = {
+  data: WorkspaceProjectSummary & {
+    manager: { id: string; displayName: string; email: string };
+    members: WorkspaceProjectMember[];
+    categories: WorkspaceProjectCategory[];
+    taskSummary: {
+      totalTasks: number;
+      activeTasks: number;
+      completedTasks: number;
+      totalTimeLoggedMinutes: number;
+      categoryCount: number;
+    };
+    tasks: WorkspaceProjectTask[];
+    pagination: {
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+    };
+    history: WorkspaceActivityEvent[];
+    activity: WorkspaceActivityEvent[];
+  };
+};
+
+export type WorkspaceProjectMemberTaskSummary = {
+  id: string;
+  title: string;
+  description: string | null;
+  status: WorkspaceProjectTask['status'];
+  priority: WorkspaceProjectTask['priority'];
+  dueDate: string | null;
+  startDate: string | null;
+  completedAt: string | null;
+  updatedAt: string;
+  category: { id: string; name: string };
+  assignee: { employeeId: string; displayName: string; email: string };
+  totalTimeLoggedMinutes: number;
+};
+
+export type WorkspaceProjectMemberTaskDetail = WorkspaceProjectMemberTaskSummary & {
+  createdAt: string;
+  assignedBy: WorkspacePersonReference;
+  createdBy: WorkspacePersonReference;
+  timeLogs: Array<{
+    id: string;
+    logDate: string;
+    minutesSpent: number;
+    notes: string | null;
+    employee: { id: string; displayName: string; email: string };
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  activity: Array<{
+    id: string;
+    eventType: string;
+    metadata: Record<string, unknown>;
+    createdAt: string;
+    actor: WorkspacePersonReference;
+  }>;
+  reviews: Array<{
+    id: string;
+    cycleNumber: number;
+    status: string;
+    submissionNote: string | null;
+    decisionNote: string | null;
+    submittedAt: string;
+    resolvedAt: string | null;
+    reviewer: WorkspacePersonReference;
+    submittedBy: WorkspacePersonReference;
+    comments: Array<{
+      id: string;
+      body: string;
+      createdAt: string;
+      updatedAt: string;
+      author: WorkspacePersonReference;
+    }>;
+  }>;
+};
+
+export type WorkspaceProjectMemberCategoryRow = {
+  id: string;
+  name: string;
+  tasks: number;
+  completed: number;
+  minutes: number;
+};
+
+export type WorkspaceProjectMemberDetailResponse = {
+  data: WorkspaceProjectSummary & {
+    manager: { id: string; displayName: string; email: string };
+    member: WorkspaceProjectMember;
+    taskSummary: {
+      totalTasks: number;
+      completedTasks: number;
+      totalTimeLoggedMinutes: number;
+      categoryCount: number;
+    };
+    categoryRows: WorkspaceProjectMemberCategoryRow[];
+    tasks: WorkspaceProjectMemberTaskSummary[];
+    pagination: {
+      page: number;
+      pageSize: number;
+      total: number;
+      totalPages: number;
+    };
   };
 };
 

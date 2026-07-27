@@ -5,8 +5,8 @@ Status: active working backlog
 Legacy references:
 - `docs/performance-backlog.md`
 - `docs/module/ssot/05_SSOT_performance.md`
-- `docs/module/ssot/05_SSOT_performance-contribution.md`
 - `docs/module/ssot/05_SSOT_performance-attributes.md`
+- `docs/module/ssot/05_SSOT_performance-contribution.md`
 - `docs/module/ssot/05_SSOT_performance-dashboards.md`
 - `docs/06_DEV_STANDARDS.md`
 
