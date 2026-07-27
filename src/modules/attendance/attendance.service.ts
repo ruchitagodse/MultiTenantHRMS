@@ -4564,7 +4564,7 @@ const getAttendanceReportLopValue = (input: {
     return leaveCode === 'PL' || leaveCode === 'SL' || leaveCode === 'CL' ? 0 : 0.5;
   }
 
-  return input.code === 'LOP' || input.code.endsWith('/LOP') ? 1 : 0;
+  return input.code === 'A' || input.code === 'LOP' || input.code.endsWith('/LOP') ? 1 : 0;
 };
 
 const combineAttendanceAndLeaveDisplayCode = (attendanceCode: string, leaveCode?: string) => {
