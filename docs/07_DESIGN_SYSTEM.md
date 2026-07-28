@@ -101,18 +101,33 @@ Characteristics:
 ## 7. Navigation Model
 
 ### Tenant Navigation
-- Overview
-- Organization
-  - Departments
-  - Users and access
+- Hire
+- Work
+  - Dashboard
   - Employees
-- Setup
-  - Organization settings
-- Operations
+  - User Access
+  - HR Policies
   - Attendance
   - Leave
+  - Payroll
+- Workspaces
+- Grow
+  - Performance Review
+- Exit
+- System
+  - Company Info
+  - Offices
+  - Department
+  - Job Titles
+  - Employee Bands
+  - Work Schedule
   - Holidays
-  - HR Policies
+  - Payroll Settings
+
+Navigation guidance for reusable HR master data:
+- keep reusable catalogs such as `Job Titles`, `Employee Bands`, `Work Schedules`, and comparable setup records inside the tenant `System` workspace
+- keep day-to-day processing such as employee operations, payroll runs, attendance actions, and approvals inside `Work` navigation
+- when a setup record is referenced by another module, the owning master still stays in setup navigation rather than moving into the consuming workflow
 
 ### Platform Navigation
 - Overview

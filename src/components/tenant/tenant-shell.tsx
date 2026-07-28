@@ -40,7 +40,6 @@ const navigationGroups = [
           { label: 'Attendance Corrections', href: '/app/attendance/corrections', icon: 'clock' as const },
           { label: 'Attendance Report', href: '/app/attendance/report', icon: 'grid' as const },
           { label: 'Leave', href: '/app/leave', icon: 'calendar' as const },
-          { label: 'Performance Review', href: '/app/work/performance', icon: 'folder' as const },
           { label: 'Payroll', href: '/app/payroll', icon: 'grid' as const },
           { label: 'Announcement', href: '/app/announcements', icon: 'layers' as const },
           { label: 'Helpdesk', href: '/app/helpdesk', icon: 'message' as const },
@@ -66,7 +65,13 @@ const navigationGroups = [
   },
   {
     label: 'Grow',
-    items: [{ label: 'Grow', icon: 'folder' as const }]
+    items: [
+      {
+        label: 'Grow',
+        icon: 'folder' as const,
+        children: [{ label: 'Performance Review', href: '/app/work/performance', icon: 'folder' as const }]
+      }
+    ]
   },
   {
     label: 'Exit',

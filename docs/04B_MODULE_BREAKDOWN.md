@@ -31,32 +31,34 @@ Document ownership split for v1:
 6. `offices`
 7. `departments`
 8. `job-titles`
-9. `work-schedules`
-10. `memberships-users`
-11. `employees`
-12. `document-management`
+9. `employee-bands`
+10. `work-schedules`
+11. `memberships-users`
+12. `employees`
+13. `document-management`
 
 ### HR Operation Modules
-13. `attendance`
-14. `leave`
-15. `holidays`
-16. `notifications`
-17. `announcements`
-18. `notification-preferences`
-19. `hr-documents`
-20. `asset-category-master`
-21. `vendor-master`
-22. `inventory-management`
-23. `asset-management`
-24. `reports`
-25. `scrum-task-management`
-26. `helpdesk`
+14. `attendance`
+15. `leave`
+16. `holidays`
+17. `payroll-management`
+18. `notifications`
+19. `announcements`
+20. `notification-preferences`
+21. `hr-documents`
+22. `asset-category-master`
+23. `vendor-master`
+24. `inventory-management`
+25. `asset-management`
+26. `reports`
+27. `scrum-task-management`
+28. `helpdesk`
 
 ### Experience Workspaces
-26. `ess-portal`
+29. `ess-portal`
 
 ### Commercial and Account Modules
-27. `subscription-billing`
+30. `subscription-billing`
 
 ## 2. Build Order
 1. shared-platform
@@ -67,32 +69,35 @@ Document ownership split for v1:
 6. offices
 7. departments
 8. job-titles
-9. work-schedules
-10. memberships-users
-11. employees
-12. document-management
-13. holidays
-14. ess-portal
-15. attendance
-16. leave
-17. notifications
-18. announcements
-19. notification-preferences
-20. subscription-billing
-21. hr-documents
-22. asset-category-master
-23. vendor-master
-24. inventory-management
-25. asset-management
-26. reports
-27. scrum-task-management
-28. helpdesk
+9. employee-bands
+10. work-schedules
+11. memberships-users
+12. employees
+13. document-management
+14. holidays
+15. ess-portal
+16. attendance
+17. leave
+18. payroll-management
+19. notifications
+20. announcements
+21. notification-preferences
+22. subscription-billing
+23. hr-documents
+24. asset-category-master
+25. vendor-master
+26. inventory-management
+27. asset-management
+28. reports
+29. scrum-task-management
+30. helpdesk
 
 ## 2A. Capability To Module Mapping
 
 | Stakeholder Capability | Engineering Modules |
 |------------------------|---------------------|
 | Employee Master Data Management | `memberships-users`, `employees`, `job-titles` |
+| Employee Leveling And Compensation Reference | `employee-bands`, `employees`, `payroll-management` |
 | Organization Structure Management | `offices`, `departments`, later reporting-line support |
 | Document Management | `employees`, `hr-documents`, `asset-management`, `document-management` (shared metadata backbone), employee/leave document integrations |
 | Attendance Management | `attendance`, `work-schedules`, `offices` |
@@ -114,6 +119,7 @@ Document ownership split for v1:
 | offices | tenant office/location configuration | shared-platform, tenant-resolution, tenant-settings |
 | departments | tenant department management | shared-platform, tenant-resolution |
 | job-titles | reusable tenant job-title catalog | shared-platform, tenant-resolution, tenant-settings |
+| employee-bands | reusable tenant employee band catalog and assignment lineage | shared-platform, tenant-resolution, tenant-settings, employees |
 | work-schedules | reusable tenant work schedule templates | shared-platform, tenant-resolution, tenant-settings |
 | memberships-users | users and memberships linkage | shared-platform, auth-session, tenant-resolution |
 | employees | employee HR records, invite/create flow, employee document categories, and employee-profile document flows | shared-platform, memberships-users, departments |
@@ -122,6 +128,7 @@ Document ownership split for v1:
 | attendance | explicit attendance login/logout, attendance day, sessions, breaks | shared-platform, employees, tenant-resolution |
 | holidays | tenant-wide holidays and department-specific holidays | shared-platform, tenant-resolution, departments |
 | leave | leave requests and reviews | shared-platform, employees, holidays, notifications, work-schedules |
+| payroll-management | tenant-scoped payroll setup, employee salary assignment, payroll periods, payroll runs, and payslips | shared-platform, tenant-resolution, tenant-settings, employees, attendance, leave, holidays, offices, job-titles, ess-portal |
 | notifications | in-app notifications and email-capable notification orchestration | shared-platform, tenant-resolution |
 | announcements | tenant-scoped announcement authoring, audience targeting, scheduling/publishing, ESS visibility, and read tracking with notification side effects | shared-platform, auth-session, tenant-resolution, memberships-users, employees, departments, job-titles, offices, notifications, notification-preferences |
 | notification-preferences | tenant and user-facing notification preference controls exposed from settings | shared-platform, tenant-resolution, notifications |
@@ -163,6 +170,7 @@ Document ownership split for v1:
 | Offices | `offices` |
 | Department | `departments` |
 | Job Titles | `job-titles` |
+| Employee Bands | `employee-bands` |
 | Work Schedule | `work-schedules` |
 | Holidays | `holidays` |
 | Helpdesk Categories | `helpdesk` |
@@ -186,26 +194,29 @@ Current module SSOT sequence:
 6. `module/ssot/05_SSOT_offices.md`
 7. `module/ssot/05_SSOT_departments.md`
 8. `module/ssot/05_SSOT_job-titles.md`
-9. `module/ssot/05_SSOT_work-schedules.md`
-10. `module/ssot/05_SSOT_memberships-users.md`
-11. `module/ssot/05_SSOT_employees.md`
-12. `module/ssot/05_SSOT_ess-portal.md`
-13. `module/ssot/05_SSOT_document-management.md`
-14. `module/ssot/05_SSOT_holidays.md`
-15. `module/ssot/05_SSOT_attendance.md`
-16. `module/ssot/05_SSOT_leave.md`
-17. `module/ssot/05_SSOT_notifications.md`
-18. `module/ssot/05_SSOT_announcements.md`
-19. `module/ssot/05_SSOT_notification-preferences.md`
-20. `module/ssot/05_SSOT_subscription-billing.md`
-21. `module/ssot/05_SSOT_hr-documents.md`
-22. `module/ssot/05_SSOT_asset-category-master.md`
-23. `module/ssot/05_SSOT_vendor-master.md`
-24. `module/ssot/05_SSOT_inventory-management.md`
-25. `module/ssot/05_SSOT_asset-management.md`
-26. `module/ssot/05_SSOT_reports.md`
-27. `module/ssot/05_SSOT_scrum-task-management.md`
-28. `module/ssot/05_SSOT_helpdesk.md`
+9. `module/ssot/05_SSOT_employee-bands.md`
+10. `module/ssot/05_SSOT_work-schedules.md`
+11. `module/ssot/05_SSOT_memberships-users.md`
+12. `module/ssot/05_SSOT_employees.md`
+13. `module/ssot/05_SSOT_ess-portal.md`
+14. `module/ssot/05_SSOT_document-management.md`
+15. `module/ssot/05_SSOT_holidays.md`
+16. `module/ssot/05_SSOT_attendance.md`
+17. `module/ssot/05_SSOT_leave.md`
+18. `module/ssot/05_SSOT_payroll-management-mvp.md`
+19. `module/ssot/05_SSOT_payroll-management-continuation.md`
+20. `module/ssot/05_SSOT_notifications.md`
+21. `module/ssot/05_SSOT_announcements.md`
+22. `module/ssot/05_SSOT_notification-preferences.md`
+23. `module/ssot/05_SSOT_subscription-billing.md`
+24. `module/ssot/05_SSOT_hr-documents.md`
+25. `module/ssot/05_SSOT_asset-category-master.md`
+26. `module/ssot/05_SSOT_vendor-master.md`
+27. `module/ssot/05_SSOT_inventory-management.md`
+28. `module/ssot/05_SSOT_asset-management.md`
+29. `module/ssot/05_SSOT_reports.md`
+30. `module/ssot/05_SSOT_scrum-task-management.md`
+31. `module/ssot/05_SSOT_helpdesk.md`
 
 ## 7. Main Risks
 - copying `hrms` behaviors too literally into tenant-first SaaS
