@@ -134,6 +134,8 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
 const compareText = (left: string, right: string) =>
   left.localeCompare(right, undefined, { sensitivity: 'base' });
 
+const formatNetPay = (value: number) => value.toFixed(0);
+
 const buildAttendanceHref = (employeeId: string, startDate: string, endDate: string) => {
   const query = new URLSearchParams({
     fromDate: startDate.slice(0, 10),
@@ -519,7 +521,7 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                       <td className="px-4 py-4 text-[color:var(--text-muted)]">{employee.attendanceSummary?.lateMarkCount ?? '-'}</td>
                       <td className="px-4 py-4 text-[color:var(--text-muted)]">{employee.earningsTotal.toFixed(2)}</td>
                       <td className="px-4 py-4 text-[color:var(--text-muted)]">{employee.deductionsTotal.toFixed(2)}</td>
-                      <td className="px-4 py-4 font-semibold text-emerald-700">{employee.netPay.toFixed(2)}</td>
+                      <td className="px-4 py-4 font-semibold text-emerald-700">{formatNetPay(employee.netPay)}</td>
                       <td className="px-4 py-4">
                         <div className="flex flex-wrap gap-2">
                           <Link
@@ -857,7 +859,7 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                             <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
                               <p>Earnings total: {formatMoney(employee.earningsTotal)}</p>
                               <p>Deductions total: {formatMoney(employee.deductionsTotal)}</p>
-                              <p>Net pay: {formatMoney(employee.netPay)}</p>
+                              <p>Net pay: {formatNetPay(employee.netPay)}</p>
                             </div>
                           </div>
                             );

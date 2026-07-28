@@ -6137,7 +6137,7 @@ function PayrollTab({
                         </div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="status-pill-brand">
-                            Net {payslip.netPay.toFixed(2)}
+                            Net {payslip.netPay.toFixed(0)}
                           </span>
                           <button
                             type="button"

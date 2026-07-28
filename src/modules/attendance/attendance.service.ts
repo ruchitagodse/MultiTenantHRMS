@@ -4292,6 +4292,7 @@ export const getTenantAttendanceWorkspaceData = async (
         employeeId: employee.id,
         employeeCode: employee.employeeCode,
         displayName: employee.displayName,
+        joinDate: employee.joinDate?.toISOString() ?? null,
         email: employee.email,
         phone: employee.personalDetails?.phone ?? null,
         designation: employee.designation,
@@ -4421,6 +4422,26 @@ const formatAttendanceReportWeekday = (dateKey: string) =>
     weekday: 'short',
     timeZone: 'UTC'
   }).format(new Date(`${dateKey}T00:00:00.000Z`)).slice(0, 1);
+
+const getAttendanceReportJoinDateKey = (joinDate: Date | string | null | undefined) => {
+  if (!joinDate) {
+    return null;
+  }
+
+  if (joinDate instanceof Date) {
+    return joinDate.toISOString().slice(0, 10);
+  }
+
+  return joinDate.slice(0, 10);
+};
+
+const isAttendanceReportDateBeforeJoinDate = (
+  dateKey: string,
+  joinDate: Date | string | null | undefined
+) => {
+  const joinDateKey = getAttendanceReportJoinDateKey(joinDate);
+  return joinDateKey ? dateKey < joinDateKey : false;
+};
 
 const mapAttendanceStateToReportCode = (
   report: Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>['reports'][number]
@@ -4826,7 +4847,8 @@ export const getTenantMonthlyAttendanceReportData = async (
             employeeId: report.employeeId,
             employeeCode: report.employeeCode,
             displayName: report.displayName,
-            departmentName: report.departmentName
+            departmentName: report.departmentName,
+            joinDate: report.joinDate
           });
         }
 
@@ -4836,6 +4858,7 @@ export const getTenantMonthlyAttendanceReportData = async (
         employeeCode: string | null;
         displayName: string;
         departmentName: string | null;
+        joinDate: string | null;
       }>())
       .values()
   ).sort((left, right) => left.displayName.localeCompare(right.displayName));
@@ -4970,6 +4993,30 @@ export const getTenantMonthlyAttendanceReportData = async (
   const rows = employees.map((employee) => {
     let lateMarkCount = 0;
     const cells = dateKeys.map((dateKey) => {
+      const isBeforeJoinDate = isAttendanceReportDateBeforeJoinDate(dateKey, employee.joinDate);
+
+      if (isBeforeJoinDate) {
+        return {
+          dateKey,
+          code: '',
+          loginTimeLabel: '--',
+          logoutTimeLabel: '--',
+          totalWorkedLabel: '--',
+          breakTimeLabel: '--',
+          breakMinutes: 0,
+          scheduleStartTime: null,
+          loginLateMinutes: null,
+          lateMarkGraceMinutes: null,
+          allowedLateMarksPerMonth: null,
+          lateMarkSequenceNumber: null,
+          isLateLogin: false,
+          isLateMarkPenalty: false,
+          lateMarkPenaltyMode: null,
+          isLongBreak: false,
+          isBeforeJoinDate: true
+        };
+      }
+
       const report = reportByEmployeeAndDate.get(`${employee.employeeId}:${dateKey}`);
       const lateMarkSequenceNumber = report?.isLateMark ? lateMarkCount + 1 : null;
       const isLateMarkPenalty =
@@ -5012,34 +5059,46 @@ export const getTenantMonthlyAttendanceReportData = async (
         isLateMarkPenalty,
         lateMarkPenaltyMode: report?.lateMarkPenaltyMode ?? null,
         isLongBreak:
-          (report?.totalBreakMinutes ?? 0) > ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
+          (report?.totalBreakMinutes ?? 0) > ATTENDANCE_REPORT_BREAK_WARNING_MINUTES,
+        isBeforeJoinDate: false
       };
     });
-    const workingDays = cells.filter((cell) => cell.code !== 'WO' && cell.code !== 'NH').length;
+    const includedCells = cells.filter((cell) => !cell.isBeforeJoinDate && cell.code !== '');
+    const workingDays = includedCells.filter(
+      (cell) => cell.code !== 'WO' && cell.code !== 'NH'
+    ).length;
     const attendancePayableDays = cells.reduce(
       (total, cell) =>
-        total +
-        getAttendanceReportAttendancePayableValue({
-          code: cell.code,
-          isLateMarkPenalty: cell.isLateMarkPenalty,
-          lateMarkPenaltyMode: cell.lateMarkPenaltyMode
-        }),
+        cell.isBeforeJoinDate || cell.code === ''
+          ? total
+          : total +
+            getAttendanceReportAttendancePayableValue({
+              code: cell.code,
+              isLateMarkPenalty: cell.isLateMarkPenalty,
+              lateMarkPenaltyMode: cell.lateMarkPenaltyMode
+            }),
       0
     );
     const paidLeaveDays = Number((paidLeaveDaysByEmployee.get(employee.employeeId) ?? 0).toFixed(2));
     const presentAdjustedLeaves = Number((attendancePayableDays + paidLeaveDays).toFixed(2));
     const attendanceSummaryBreakdown = cells.reduce(
-      (summary, cell) => ({
-        absent: summary.absent + getAttendanceReportAbsentValue(cell.code),
-        halfDay: summary.halfDay + getAttendanceReportHalfDayValue(cell.code),
-        lop:
-          summary.lop +
-          getAttendanceReportLopValue({
-            code: cell.code,
-            isLateMarkPenalty: cell.isLateMarkPenalty,
-            lateMarkPenaltyMode: cell.lateMarkPenaltyMode
-          })
-      }),
+      (summary, cell) => {
+        if (cell.isBeforeJoinDate || cell.code === '') {
+          return summary;
+        }
+
+        return {
+          absent: summary.absent + getAttendanceReportAbsentValue(cell.code),
+          halfDay: summary.halfDay + getAttendanceReportHalfDayValue(cell.code),
+          lop:
+            summary.lop +
+            getAttendanceReportLopValue({
+              code: cell.code,
+              isLateMarkPenalty: cell.isLateMarkPenalty,
+              lateMarkPenaltyMode: cell.lateMarkPenaltyMode
+            })
+        };
+      },
       { absent: 0, halfDay: 0, lop: 0 }
     );
 
@@ -6711,5 +6770,6 @@ export const attendanceUtils = {
   getCreditedAttendanceMinutes,
   combineAttendanceAndLeaveDisplayCode,
   getAttendanceReportAttendancePayableValue,
-  getAttendanceReportLopValue
+  getAttendanceReportLopValue,
+  isAttendanceReportDateBeforeJoinDate
 };

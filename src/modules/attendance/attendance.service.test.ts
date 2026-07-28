@@ -993,4 +993,22 @@ describe('attendanceUtils', () => {
     expect(attendanceUtils.getAttendanceReportLopValue({ code: 'HD/CL' })).toBe(0);
     expect(attendanceUtils.getAttendanceReportLopValue({ code: 'HD/HLOP' })).toBe(0.5);
   });
+
+  it('treats dates before the employee join date as outside the attendance report', () => {
+    expect(
+      attendanceUtils.isAttendanceReportDateBeforeJoinDate(
+        '2026-06-07',
+        '2026-06-08T00:00:00.000Z'
+      )
+    ).toBe(true);
+    expect(
+      attendanceUtils.isAttendanceReportDateBeforeJoinDate(
+        '2026-06-08',
+        '2026-06-08T00:00:00.000Z'
+      )
+    ).toBe(false);
+    expect(
+      attendanceUtils.isAttendanceReportDateBeforeJoinDate('2026-06-01', null)
+    ).toBe(false);
+  });
 });
