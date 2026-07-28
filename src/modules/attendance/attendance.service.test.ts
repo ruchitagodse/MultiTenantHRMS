@@ -988,6 +988,7 @@ describe('attendanceUtils', () => {
         lateMarkPenaltyMode: 'lop_half_day'
       })
     ).toBe(0.5);
+    expect(attendanceUtils.getAttendanceReportLopValue({ code: 'A' })).toBe(1);
     expect(attendanceUtils.getAttendanceReportLopValue({ code: 'HD' })).toBe(0.5);
     expect(attendanceUtils.getAttendanceReportLopValue({ code: 'HD/CL' })).toBe(0);
     expect(attendanceUtils.getAttendanceReportLopValue({ code: 'HD/HLOP' })).toBe(0.5);
