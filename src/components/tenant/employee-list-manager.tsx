@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -930,9 +932,8 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Join date
-                  <input
-                    type="date"
-                    value={formState.joinDate}
+                  <FormattedDateInput
+                                        value={formState.joinDate}
                     onChange={(event) => {
                       updateForm('joinDate', event.target.value);
                     }}

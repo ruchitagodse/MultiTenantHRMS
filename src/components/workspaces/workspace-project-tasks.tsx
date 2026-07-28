@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 /* eslint-disable @typescript-eslint/no-misused-promises -- form submissions await API requests. */
 
 import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
@@ -655,7 +657,7 @@ export function WorkspaceProjectTasks({
               <div className="grid gap-5 sm:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Due date
-                  <input name="dueDate" type="date" className="control-input" />
+                  <FormattedDateInput name="dueDate"className="control-input" />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Priority
@@ -738,7 +740,7 @@ export function WorkspaceProjectTasks({
               <div className="grid gap-5 sm:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Due date
-                  <input name="dueDate" type="date" defaultValue={editingTask.dueDate?.slice(0, 10) ?? ''} className="control-input" />
+                  <FormattedDateInput name="dueDate"defaultValue={editingTask.dueDate?.slice(0, 10) ?? ''} className="control-input" />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Priority

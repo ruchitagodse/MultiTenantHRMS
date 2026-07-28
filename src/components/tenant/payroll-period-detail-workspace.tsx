@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
+import { formatDisplayDateTime } from '@/shared/config/date-display';
 import {
   getPayrollPeriodJourney,
   getPayrollPeriodNextAction,
@@ -1180,7 +1181,7 @@ export function PayrollPeriodDetailWorkspace({
                     <p>
                       {attendanceFinalized ? 'Finalized at: ' : 'Ready for finalization: '}
                       {data.period.attendanceFrozenAt
-                        ? new Date(data.period.attendanceFrozenAt).toLocaleString()
+                        ? formatDisplayDateTime(data.period.attendanceFrozenAt)
                         : 'Pending'}
                     </p>
                   </div>
@@ -1215,7 +1216,7 @@ export function PayrollPeriodDetailWorkspace({
                 <p>
                   {attendanceFinalized ? 'Finalized at: ' : 'Ready for finalization: '}
                   {data.period.attendanceFrozenAt
-                    ? new Date(data.period.attendanceFrozenAt).toLocaleString()
+                    ? formatDisplayDateTime(data.period.attendanceFrozenAt)
                     : 'Pending'}
                 </p>
               </div>
@@ -1768,7 +1769,7 @@ export function PayrollPeriodDetailWorkspace({
                           {paginatedRuns.map((run) => (
                             <tr key={run.id} className="border-t border-[color:var(--border)]">
                               <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                {new Date(run.createdAt).toLocaleString()}
+                                {formatDisplayDateTime(run.createdAt)}
                               </td>
                               <td className="px-4 py-4">
                                 <span className="status-pill-brand">{getPayrollRunStatusLabel(run.status)}</span>

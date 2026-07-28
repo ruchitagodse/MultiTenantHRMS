@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 /* eslint-disable @typescript-eslint/no-deprecated, @typescript-eslint/no-misused-promises -- React form submit handlers await API requests and use the stable form event shape. */
 
 import { useState, useEffect, useRef, type FormEvent } from 'react';
@@ -522,13 +524,13 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
                   <div>
                     <label>
                       <FormLabel>Start date</FormLabel>
-                      <input name="startDate" type="date" disabled={maxUnlockedStage < 2} className={inputClass} />
+                      <FormattedDateInput name="startDate"disabled={maxUnlockedStage < 2} className={inputClass} />
                     </label>
                   </div>
                   <div>
                     <label>
                       <FormLabel>Target date</FormLabel>
-                      <input name="targetDate" type="date" disabled={maxUnlockedStage < 2} className={inputClass} />
+                      <FormattedDateInput name="targetDate"disabled={maxUnlockedStage < 2} className={inputClass} />
                     </label>
                   </div>
 

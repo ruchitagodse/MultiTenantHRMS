@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
@@ -198,9 +200,8 @@ export function PerformanceReviewRecordsWorkspace({
           </label>
           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
             Created from
-            <input
-              type="date"
-              value={filters.createdFrom}
+            <FormattedDateInput
+                            value={filters.createdFrom}
               onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
@@ -212,9 +213,8 @@ export function PerformanceReviewRecordsWorkspace({
           </label>
           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
             Created to
-            <input
-              type="date"
-              value={filters.createdTo}
+            <FormattedDateInput
+                            value={filters.createdTo}
               onChange={(event) => {
                 setFilters((current) => ({
                   ...current,

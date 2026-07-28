@@ -351,13 +351,13 @@ const summarizeMemberTask = (task: MemberTaskRecord): WorkspaceProjectMemberTask
   completedAt: task.completedAt?.toISOString() ?? null,
   updatedAt: task.updatedAt.toISOString(),
   category: {
-    id: task.category.id,
-    name: task.category.name
+    id: task.category?.id ?? '',
+    name: task.category?.name ?? 'No activity'
   },
   assignee: {
-    employeeId: task.assigneeEmployee.id,
-    displayName: task.assigneeEmployee.displayName,
-    email: task.assigneeEmployee.email
+    employeeId: task.assigneeEmployee?.id ?? '',
+    displayName: task.assigneeEmployee?.displayName ?? 'Unassigned',
+    email: task.assigneeEmployee?.email ?? ''
   },
   totalTimeLoggedMinutes: task.timeLogs.reduce((total, entry) => total + entry.minutesSpent, 0)
 });
@@ -513,7 +513,7 @@ const category = (
       (total, task) => total + task.timeLogs.reduce((sum, log) => sum + log.minutesSpent, 0),
       0
     ),
-    memberCount: new Set(tasks.map((task) => task.assigneeEmployee.id)).size,
+    memberCount: new Set(tasks.map((task) => task.assigneeEmployee?.id).filter(Boolean)).size,
     latestWorkUpdateAt: tasks[0]?.updatedAt.toISOString() ?? null
   };
 };
@@ -532,9 +532,9 @@ const projectTasks = (row: Awaited<ReturnType<typeof getWorkspaceProject>>): Wor
         updatedAt: task.updatedAt.toISOString(),
         category: { id: workCategory.id, name: workCategory.name },
         assignee: {
-          employeeId: task.assigneeEmployee.id,
-          displayName: task.assigneeEmployee.displayName,
-          email: task.assigneeEmployee.email
+          employeeId: task.assigneeEmployee?.id ?? '',
+          displayName: task.assigneeEmployee?.displayName ?? 'Unassigned',
+          email: task.assigneeEmployee?.email ?? ''
         },
         totalTimeLoggedMinutes: task.timeLogs.reduce(
           (total, entry) => total + entry.minutesSpent,
@@ -594,7 +594,7 @@ const summarizeProjectTask = (
       id: string;
       displayName: string;
       email: string;
-    };
+    } | null;
     timeLogs: Array<{
       minutesSpent: number;
     }>;
@@ -611,9 +611,9 @@ const summarizeProjectTask = (
   updatedAt: task.updatedAt.toISOString(),
   category,
   assignee: {
-    employeeId: task.assigneeEmployee.id,
-    displayName: task.assigneeEmployee.displayName,
-    email: task.assigneeEmployee.email
+    employeeId: task.assigneeEmployee?.id ?? '',
+    displayName: task.assigneeEmployee?.displayName ?? 'Unassigned',
+    email: task.assigneeEmployee?.email ?? ''
   },
   totalTimeLoggedMinutes: task.timeLogs.reduce((total, entry) => total + entry.minutesSpent, 0)
 });
@@ -779,8 +779,8 @@ export const getWorkspaceProjectPageView = async (
         categoryCount: categories.length
       },
       tasks: tasks.map((task) => summarizeProjectTask(task, {
-        id: task.category.id,
-        name: task.category.name
+        id: task.category?.id ?? '',
+        name: task.category?.name ?? 'No activity'
       })),
       pagination: {
         page,

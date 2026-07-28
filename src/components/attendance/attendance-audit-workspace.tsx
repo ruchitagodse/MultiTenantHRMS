@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
@@ -201,18 +203,16 @@ export function AttendanceAuditWorkspace({
         >
           <label className="space-y-2 text-sm">
             <span className="font-medium text-slate-700">From date</span>
-            <input
-              type="date"
-              name="fromDate"
+            <FormattedDateInput
+                            name="fromDate"
               defaultValue={filters.fromDate ?? ''}
               className="control-input"
             />
           </label>
           <label className="space-y-2 text-sm">
             <span className="font-medium text-slate-700">To date</span>
-            <input
-              type="date"
-              name="toDate"
+            <FormattedDateInput
+                            name="toDate"
               defaultValue={filters.toDate ?? ''}
               className="control-input"
             />

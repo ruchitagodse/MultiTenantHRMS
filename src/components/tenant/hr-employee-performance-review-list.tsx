@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -253,9 +255,8 @@ export function HrEmployeePerformanceReviewList({
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
             Period from
-            <input
-              type="date"
-              value={filters.periodStartFrom}
+            <FormattedDateInput
+                            value={filters.periodStartFrom}
               onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
@@ -267,9 +268,8 @@ export function HrEmployeePerformanceReviewList({
           </label>
           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
             Period to
-            <input
-              type="date"
-              value={filters.periodEndTo}
+            <FormattedDateInput
+                            value={filters.periodEndTo}
               onChange={(event) => {
                 setFilters((current) => ({ ...current, periodEndTo: event.target.value }));
               }}

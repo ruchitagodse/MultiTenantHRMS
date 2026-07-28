@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { FormLabel, PageHeader, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
@@ -1190,18 +1192,14 @@ export function ScrumProjectsWorkspaceView({
                               }
                               placeholder="Epic description"
                             />
-                            <input
-                              className="input-field"
-                              type="date"
-                              value={epicForm.startDate}
+                            <FormattedDateInput
+                              className="input-field"value={epicForm.startDate}
                               onChange={(event) =>
                                 { setEpicForm((current) => ({ ...current, startDate: event.target.value })); }
                               }
                             />
-                            <input
-                              className="input-field"
-                              type="date"
-                              value={epicForm.targetDate}
+                            <FormattedDateInput
+                              className="input-field"value={epicForm.targetDate}
                               onChange={(event) =>
                                 { setEpicForm((current) => ({ ...current, targetDate: event.target.value })); }
                               }
@@ -1533,10 +1531,8 @@ export function ScrumProjectsWorkspaceView({
                                         placeholder="Estimate (h)"
                                         disabled={!composerCanCreateTasks}
                                       />
-                                      <input
-                                        className="input-field"
-                                        type="date"
-                                        value={taskForm.dueDate}
+                                      <FormattedDateInput
+                                        className="input-field"value={taskForm.dueDate}
                                         onChange={(event) =>
                                           { setTaskForm((current) => ({
                                             ...current,
@@ -2076,10 +2072,8 @@ export function ScrumProjectsWorkspaceView({
                     <div className="grid gap-4 lg:grid-cols-2">
                       <label className="space-y-2 text-sm font-medium">
                         <FormLabel required>Start date</FormLabel>
-                        <input
-                          className="input-field"
-                          type="date"
-                          value={sprintForm.startDate}
+                        <FormattedDateInput
+                          className="input-field"value={sprintForm.startDate}
                           onChange={(event) =>
                             { setSprintForm((current) => ({ ...current, startDate: event.target.value })); }
                           }
@@ -2087,10 +2081,8 @@ export function ScrumProjectsWorkspaceView({
                       </label>
                       <label className="space-y-2 text-sm font-medium">
                         <FormLabel required>End date</FormLabel>
-                        <input
-                          className="input-field"
-                          type="date"
-                          value={sprintForm.endDate}
+                        <FormattedDateInput
+                          className="input-field"value={sprintForm.endDate}
                           onChange={(event) =>
                             { setSprintForm((current) => ({ ...current, endDate: event.target.value })); }
                           }
@@ -2885,10 +2877,8 @@ export function ScrumProjectsWorkspaceView({
                             </label>
                             <label className="space-y-2 text-sm font-medium">
                               <FormLabel>Due date</FormLabel>
-                              <input
-                                className="input-field"
-                                type="date"
-                                value={taskEditForm.dueDate}
+                              <FormattedDateInput
+                                className="input-field"value={taskEditForm.dueDate}
                                 onChange={(event) =>
                                   { setTaskEditForm((current) => ({ ...current, dueDate: event.target.value })); }
                                 }

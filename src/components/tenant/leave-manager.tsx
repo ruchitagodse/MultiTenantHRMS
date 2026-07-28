@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
@@ -1320,9 +1322,8 @@ export function LeaveManager({
 
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Start date
-                    <input
-                      type="date"
-                      value={createState.startDate}
+                    <FormattedDateInput
+                                            value={createState.startDate}
                       onChange={(event) => {
                         setCreateState((current) => ({
                           ...current,
@@ -1335,9 +1336,8 @@ export function LeaveManager({
 
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     End date
-                    <input
-                      type="date"
-                      value={createState.endDate}
+                    <FormattedDateInput
+                                            value={createState.endDate}
                       onChange={(event) => {
                         setCreateState((current) => ({
                           ...current,
@@ -1350,9 +1350,8 @@ export function LeaveManager({
 
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Applied date
-                    <input
-                      type="date"
-                      value={createState.createdAt}
+                    <FormattedDateInput
+                                            value={createState.createdAt}
                       onChange={(event) => {
                         setCreateState((current) => ({
                           ...current,

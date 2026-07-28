@@ -61,6 +61,12 @@ const formatAmount = (value: number) =>
     maximumFractionDigits: 2
   }).format(value);
 
+const formatNetPayAmount = (value: number) =>
+  new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0
+  }).format(value);
+
 const smallNumbers = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
 const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
 
@@ -216,7 +222,7 @@ export function GeneratedPayslipDocument({
           </div>
           <div className="grid grid-cols-[4fr_1fr] border-b border-slate-700 font-bold">
             <span className="border-r border-slate-700 px-2 py-1">Net Salary Payable</span>
-            <span className="px-2 py-1 text-right">{formatAmount(netPay)}</span>
+            <span className="px-2 py-1 text-right">{formatNetPayAmount(netPay)}</span>
           </div>
           <p className="px-2 py-1 font-bold">Net Salary Payable (In Words): {amountInWords(netPay)}</p>
         </section>

@@ -1,4 +1,4 @@
-import { WorkTaskPriority, WorkTaskStatus } from '@prisma/client';
+import { WorkTaskPriority, WorkTaskStatus, WorkTaskType } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   assertTenantSession,
@@ -54,6 +54,11 @@ const parseOptionalPriority = (value: string | null) =>
     ? value
     : undefined;
 
+const parseOptionalTaskType = (value: string | null) =>
+  value === WorkTaskType.backlog || value === WorkTaskType.normal
+    ? value
+    : undefined;
+
 const getRequestContext = async (request: NextRequest) => {
   const session = assertTenantSession(await getCurrentSessionFromRequest(request));
   const tenant = await getTenantContextFromRequest(request, { allowDraft: true });
@@ -95,6 +100,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           {
             view:
               request.nextUrl.searchParams.get('view') === 'team' ? 'team' : 'my',
+            taskType: parseOptionalTaskType(request.nextUrl.searchParams.get('taskType')),
             search: request.nextUrl.searchParams.get('search') ?? undefined,
             categoryId: request.nextUrl.searchParams.get('categoryId') ?? undefined,
             status: parseOptionalStatus(request.nextUrl.searchParams.get('status')),

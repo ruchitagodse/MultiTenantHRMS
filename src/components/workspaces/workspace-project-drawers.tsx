@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 /* eslint-disable @typescript-eslint/no-deprecated, @typescript-eslint/no-misused-promises -- Form submissions use the stable React form event shape and await workspace API requests. */
 
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -99,7 +101,11 @@ function useDrawerState() {
   return { triggerRef, open, setOpen, close };
 }
 
-export function EditProjectDrawerButton({ project, apiBase }: { project: WorkspaceProjectSummary; apiBase: string }) {
+export function EditProjectDrawerButton({ project, apiBase, employees }: {
+  project: WorkspaceProjectSummary & { manager: { id: string; displayName: string; email: string } };
+  apiBase: string;
+  employees: Option[];
+}) {
   const router = useRouter();
   const drawer = useDrawerState();
   const [pending, setPending] = useState(false);
@@ -120,6 +126,7 @@ export function EditProjectDrawerButton({ project, apiBase }: { project: Workspa
         priority: form.get('priority') || null,
         startDate: form.get('startDate') || null,
         targetDate: form.get('targetDate') || null,
+        managerEmployeeId: form.get('managerEmployeeId'),
         description: form.get('description') || null
       });
       drawer.close();
@@ -170,13 +177,21 @@ export function EditProjectDrawerButton({ project, apiBase }: { project: Workspa
                 <option value="high">High</option><option value="critical">Critical</option>
               </select>
             </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)] sm:col-span-2">
+              Project manager
+              <select name="managerEmployeeId" defaultValue={project.manager.id} className="control-input" required>
+                {employees.map((employee) => (
+                  <option key={employee.id} value={employee.id}>{employee.label}</option>
+                ))}
+              </select>
+            </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Start date
-              <input name="startDate" type="date" defaultValue={project.startDate?.slice(0, 10) ?? ''} className="control-input" />
+              <FormattedDateInput name="startDate"defaultValue={project.startDate?.slice(0, 10) ?? ''} className="control-input" />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Target date
-              <input name="targetDate" type="date" defaultValue={project.targetDate?.slice(0, 10) ?? ''} className="control-input" />
+              <FormattedDateInput name="targetDate"defaultValue={project.targetDate?.slice(0, 10) ?? ''} className="control-input" />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)] sm:col-span-2">
               Description

@@ -250,7 +250,46 @@ export const createWorkspaceProject = async (input: unknown, ctx: TenantScopedSe
   try { return await prisma.$transaction(async (tx) => { const row = await tx.workspaceProject.create({ data: { tenantId: ctx.tenantId, clientId: data.clientId, projectCode: data.projectCode.toUpperCase(), name: data.name, description: data.description, projectType: data.projectType, deliveryModel: data.deliveryModel, status: data.status, priority: data.priority, startDate, targetDate, managerEmployeeId, createdByMembershipId: ctx.membershipId } }); await tx.workspaceProjectMember.create({ data: { tenantId: ctx.tenantId, projectId: row.id, employeeId: managerEmployeeId, addedByMembershipId: ctx.membershipId, note: 'Project manager' } }); await writeAuditEvent(tx, { tenantId: ctx.tenantId, module: 'workspaces', action: 'workspace.project.created', entityType: 'workspace_project', entityId: row.id, summary: `${row.name} was created`, actor: actor(ctx), afterData: row }); return row; }); } catch (error) { if ((error as { code?: string }).code === 'P2002') throw new ConflictError('Workspace project code already exists'); throw error; }
 };
 
-export const updateWorkspaceProject = async (id: string, input: unknown, ctx: TenantScopedSession) => { await getManagedProject(id, ctx, true); const data = projectInput.partial().parse(input); const before = await prisma.workspaceProject.findFirst({ where: { id, tenantId: ctx.tenantId } }); if (!before) throw new NotFoundError('Workspace project'); const startDate = data.startDate === undefined ? undefined : parseDate(data.startDate, 'startDate'); const targetDate = data.targetDate === undefined ? undefined : parseDate(data.targetDate, 'targetDate'); return prisma.$transaction(async (tx) => { const row = await tx.workspaceProject.update({ where: { id }, data: { ...data, ...(data.projectCode ? { projectCode: data.projectCode.toUpperCase() } : {}), startDate, targetDate, archivedAt: data.status === 'archived' ? new Date() : data.status ? null : undefined } }); await writeAuditEvent(tx, { tenantId: ctx.tenantId, module: 'workspaces', action: 'workspace.project.updated', entityType: 'workspace_project', entityId: id, summary: `${row.name} was updated`, actor: actor(ctx), beforeData: before, afterData: row }); return row; }); };
+export const updateWorkspaceProject = async (id: string, input: unknown, ctx: TenantScopedSession) => {
+  await getManagedProject(id, ctx, true);
+  const data = projectInput.partial().parse(input);
+  const before = await prisma.workspaceProject.findFirst({ where: { id, tenantId: ctx.tenantId } });
+  if (!before) throw new NotFoundError('Workspace project');
+  const startDate = data.startDate === undefined ? undefined : parseDate(data.startDate, 'startDate');
+  const targetDate = data.targetDate === undefined ? undefined : parseDate(data.targetDate, 'targetDate');
+
+  if (data.managerEmployeeId) {
+    const manager = await prisma.employee.findFirst({
+      where: { id: data.managerEmployeeId, tenantId: ctx.tenantId, employmentStatus: 'active', membershipId: { not: null } },
+      select: { id: true }
+    });
+    if (!manager) throw new NotFoundError('Active project manager employee');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const row = await tx.workspaceProject.update({
+      where: { id },
+      data: {
+        ...data,
+        ...(data.projectCode ? { projectCode: data.projectCode.toUpperCase() } : {}),
+        startDate,
+        targetDate,
+        archivedAt: data.status === 'archived' ? new Date() : data.status ? null : undefined
+      }
+    });
+
+    if (data.managerEmployeeId) {
+      await tx.workspaceProjectMember.upsert({
+        where: { tenantId_projectId_employeeId: { tenantId: ctx.tenantId, projectId: id, employeeId: data.managerEmployeeId } },
+        create: { tenantId: ctx.tenantId, projectId: id, employeeId: data.managerEmployeeId, addedByMembershipId: ctx.membershipId, note: 'Project manager' },
+        update: { removedAt: null, removedByMembershipId: null, addedByMembershipId: ctx.membershipId, note: 'Project manager' }
+      });
+    }
+
+    await writeAuditEvent(tx, { tenantId: ctx.tenantId, module: 'workspaces', action: 'workspace.project.updated', entityType: 'workspace_project', entityId: id, summary: `${row.name} was updated`, actor: actor(ctx), beforeData: before, afterData: row });
+    return row;
+  });
+};
 
 export const addWorkspaceProjectMember = async (projectId: string, input: unknown, ctx: TenantScopedSession) => { const project = await getManagedProject(projectId, ctx, true); const data = memberInput.parse(input); const employee = await prisma.employee.findFirst({ where: { id: data.employeeId, tenantId: ctx.tenantId, employmentStatus: 'active' } }); if (!employee) throw new NotFoundError('Active employee'); return prisma.workspaceProjectMember.upsert({ where: { tenantId_projectId_employeeId: { tenantId: ctx.tenantId, projectId, employeeId: data.employeeId } }, create: { tenantId: ctx.tenantId, projectId, employeeId: data.employeeId, note: data.note, addedByMembershipId: ctx.membershipId }, update: { note: data.note, removedAt: null, removedByMembershipId: null, addedByMembershipId: ctx.membershipId } }); };
 export const updateWorkspaceProjectMember = async (projectId: string, memberId: string, input: unknown, ctx: TenantScopedSession) => { await getManagedProject(projectId, ctx, true); const data = memberInput.pick({ note: true }).parse(input); const member = await prisma.workspaceProjectMember.findFirst({ where: { id: memberId, projectId, tenantId: ctx.tenantId, removedAt: null } }); if (!member) throw new NotFoundError('Project member'); return prisma.workspaceProjectMember.update({ where: { id: memberId }, data }); };
