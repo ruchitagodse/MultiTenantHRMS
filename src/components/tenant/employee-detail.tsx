@@ -1174,6 +1174,38 @@ export function EmployeeDetail({
     sleepTime: '',
     medicalNotes: ''
   });
+  const [healthForm, setHealthForm] = useState<PersonalForm>({
+    professionalReferences: [],
+    parentGuardianName: '',
+    parentGuardianPhone: createEmptyPhoneField(),
+    parentGuardianDateOfBirth: '',
+    secondParentGuardianName: '',
+    secondParentGuardianPhone: createEmptyPhoneField(),
+    secondParentGuardianDateOfBirth: '',
+    maritalStatus: '',
+    spouseName: '',
+    spouseContactNumber: createEmptyPhoneField(),
+    spouseDateOfBirth: '',
+    marriageAnniversaryDate: '',
+    bloodGroup: '',
+    medicalContactPersonName: '',
+    emergencyMedicalContactNumber: createEmptyPhoneField(),
+    medicalConditions: '',
+    allergies: '',
+    currentMedicationsOrSupplements: '',
+    pastSurgeriesOrProcedures: '',
+    mentalHealthHistory: '',
+    immunizationStatus: '',
+    tobaccoUse: '',
+    tobaccoFrequencyType: '',
+    alcoholUse: '',
+    alcoholFrequencyQuantity: '',
+    exerciseFrequency: '',
+    exerciseRoutineDetails: '',
+    wakeUpTime: '',
+    sleepTime: '',
+    medicalNotes: ''
+  });
   const [employmentForm, setEmploymentForm] = useState<EmploymentForm>({
     employeeCode: '',
     joinDate: '',
@@ -1523,7 +1555,7 @@ export function EmployeeDetail({
           }
 
           if (tab === 'health' && response.health) {
-            setPersonalForm((current) => ({
+            setHealthForm((current) => ({
               ...current,
               bloodGroup: response.health?.bloodGroup ?? '',
               medicalContactPersonName: response.health?.medicalContactPersonName ?? '',
@@ -2632,15 +2664,15 @@ export function EmployeeDetail({
         <PersonalTab
           mode="health"
           error={tabState.health.error}
-          form={personalForm}
+          form={healthForm}
           isEditing={editingTabs.health}
           saving={savingSection === 'health'}
-          onChange={(patch) => { setPersonalForm((current) => ({ ...current, ...patch })); }}
+          onChange={(patch) => { setHealthForm((current) => ({ ...current, ...patch })); }}
           onStartEdit={() => { startEditingTab('health'); }}
           onCancelEdit={() => { void cancelEditingTab('health'); }}
           onSave={() => {
             const emergencyMedicalContactNumber = normalizeInternationalPhoneInput(
-              personalForm.emergencyMedicalContactNumber
+              healthForm.emergencyMedicalContactNumber
             );
 
             confirmAction({
@@ -2651,25 +2683,25 @@ export function EmployeeDetail({
                 saveSection(
                   'health',
                   {
-                    bloodGroup: personalForm.bloodGroup || null,
-                    medicalContactPersonName: personalForm.medicalContactPersonName || null,
+                    bloodGroup: healthForm.bloodGroup || null,
+                    medicalContactPersonName: healthForm.medicalContactPersonName || null,
                     emergencyMedicalContactNumber,
-                    medicalConditions: personalForm.medicalConditions || null,
-                    allergies: personalForm.allergies || null,
+                    medicalConditions: healthForm.medicalConditions || null,
+                    allergies: healthForm.allergies || null,
                     currentMedicationsOrSupplements:
-                      personalForm.currentMedicationsOrSupplements || null,
-                    pastSurgeriesOrProcedures: personalForm.pastSurgeriesOrProcedures || null,
-                    mentalHealthHistory: personalForm.mentalHealthHistory || null,
-                    immunizationStatus: personalForm.immunizationStatus || null,
-                    tobaccoUse: personalForm.tobaccoUse || null,
-                    tobaccoFrequencyType: personalForm.tobaccoFrequencyType || null,
-                    alcoholUse: personalForm.alcoholUse || null,
-                    alcoholFrequencyQuantity: personalForm.alcoholFrequencyQuantity || null,
-                    exerciseFrequency: personalForm.exerciseFrequency || null,
-                    exerciseRoutineDetails: personalForm.exerciseRoutineDetails || null,
-                    wakeUpTime: personalForm.wakeUpTime || null,
-                    sleepTime: personalForm.sleepTime || null,
-                    medicalNotes: personalForm.medicalNotes || null
+                      healthForm.currentMedicationsOrSupplements || null,
+                    pastSurgeriesOrProcedures: healthForm.pastSurgeriesOrProcedures || null,
+                    mentalHealthHistory: healthForm.mentalHealthHistory || null,
+                    immunizationStatus: healthForm.immunizationStatus || null,
+                    tobaccoUse: healthForm.tobaccoUse || null,
+                    tobaccoFrequencyType: healthForm.tobaccoFrequencyType || null,
+                    alcoholUse: healthForm.alcoholUse || null,
+                    alcoholFrequencyQuantity: healthForm.alcoholFrequencyQuantity || null,
+                    exerciseFrequency: healthForm.exerciseFrequency || null,
+                    exerciseRoutineDetails: healthForm.exerciseRoutineDetails || null,
+                    wakeUpTime: healthForm.wakeUpTime || null,
+                    sleepTime: healthForm.sleepTime || null,
+                    medicalNotes: healthForm.medicalNotes || null
                   },
                   'Health details updated.'
                 );

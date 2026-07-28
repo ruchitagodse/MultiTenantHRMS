@@ -206,6 +206,27 @@ const personalFields = [
   'medicalNotes'
 ] as const satisfies readonly (keyof UpdateEmployeeBody)[];
 
+const healthFields = [
+  'bloodGroup',
+  'medicalContactPersonName',
+  'emergencyMedicalContactNumber',
+  'medicalConditions',
+  'allergies',
+  'currentMedicationsOrSupplements',
+  'pastSurgeriesOrProcedures',
+  'mentalHealthHistory',
+  'immunizationStatus',
+  'tobaccoUse',
+  'tobaccoFrequencyType',
+  'alcoholUse',
+  'alcoholFrequencyQuantity',
+  'exerciseFrequency',
+  'exerciseRoutineDetails',
+  'wakeUpTime',
+  'sleepTime',
+  'medicalNotes'
+] as const satisfies readonly (keyof UpdateEmployeeBody)[];
+
 const employmentFields = [
   'joinDate',
   'joiningCompanyName',
@@ -264,7 +285,7 @@ const settingsFields = [
 const updateFieldMap: Record<UpdateEmployeeTab, readonly (keyof UpdateEmployeeBody)[]> = {
   general: generalFields,
   personal: personalFields,
-  health: personalFields,
+  health: healthFields,
   employment: employmentFields,
   compliance: complianceFields,
   banking: bankingFields,

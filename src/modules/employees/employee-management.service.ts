@@ -370,7 +370,7 @@ const updateEmployeeSchema = z.object({
   relievingLetterSerialNumber: z.string().trim().max(64).optional().nullable(),
   employeeStatus: employeeStatusSchema.optional(),
   employmentStatus: employmentStatusSchema.optional(),
-  employmentType: employmentTypeSchema.optional(),
+  employmentType: employmentTypeSchema.optional().nullable(),
   loginAccessEnabled: z.boolean().optional(),
   loginEmail: z.string().email().optional().nullable(),
   loginRole: membershipRoleSchema.optional(),
@@ -3501,8 +3501,7 @@ export const updateEmployeeGeneral = async (
     parsedInput.employeeId,
     parsedInput.tenantId
   );
-  const { personal: existingPersonal } =
-    assertEmployeePersonalHealthMigrated(existingEmployee);
+  const existingPersonal = existingEmployee.personalDetails;
 
   const nextFirstName =
     parsedInput.firstName === undefined
@@ -3519,77 +3518,77 @@ export const updateEmployeeGeneral = async (
     parsedInput.namePrefix === undefined ? existingEmployee.namePrefix : parsedInput.namePrefix;
   const nextDateOfBirth =
     parsedInput.dateOfBirth === undefined
-      ? existingPersonal.dateOfBirth
+      ? existingPersonal?.dateOfBirth
       : toNullableDate(parsedInput.dateOfBirth);
   const nextGender =
-    parsedInput.gender === undefined ? existingPersonal.gender : parsedInput.gender;
+    parsedInput.gender === undefined ? existingPersonal?.gender : parsedInput.gender;
   const nextPhone =
     parsedInput.phone === undefined
-      ? existingPersonal.phone
+      ? existingPersonal?.phone
       : normalizePhoneValue(parsedInput.phone);
   const nextCurrentAddressStreetName =
     parsedInput.currentAddressStreetName === undefined
-      ? existingPersonal.currentAddressStreetName
+      ? existingPersonal?.currentAddressStreetName
       : normalizeValue(parsedInput.currentAddressStreetName);
   const nextCurrentAddressLandmark =
     parsedInput.currentAddressLandmark === undefined
-      ? existingPersonal.currentAddressLandmark
+      ? existingPersonal?.currentAddressLandmark
       : normalizeValue(parsedInput.currentAddressLandmark);
   const nextCurrentAddressCity =
     parsedInput.currentAddressCity === undefined
-      ? existingPersonal.currentAddressCity
+      ? existingPersonal?.currentAddressCity
       : normalizeValue(parsedInput.currentAddressCity);
   const nextCurrentAddressDistrict =
     parsedInput.currentAddressDistrict === undefined
-      ? existingPersonal.currentAddressDistrict
+      ? existingPersonal?.currentAddressDistrict
       : normalizeValue(parsedInput.currentAddressDistrict);
   const nextCurrentAddressState =
     parsedInput.currentAddressState === undefined
-      ? existingPersonal.currentAddressState
+      ? existingPersonal?.currentAddressState
       : normalizeValue(parsedInput.currentAddressState);
   const nextCurrentAddressPostalCode =
     parsedInput.currentAddressPostalCode === undefined
-      ? existingPersonal.currentAddressPostalCode
+      ? existingPersonal?.currentAddressPostalCode
       : normalizeValue(parsedInput.currentAddressPostalCode);
   const nextCurrentAddressCountry =
     parsedInput.currentAddressCountry === undefined
-      ? existingPersonal.currentAddressCountry
+      ? existingPersonal?.currentAddressCountry
       : normalizeValue(parsedInput.currentAddressCountry);
   const nextCommuteAddressSameAsCurrent =
     parsedInput.commuteAddressSameAsCurrent === undefined
-      ? existingPersonal.commuteAddressSameAsCurrent
+      ? existingPersonal?.commuteAddressSameAsCurrent ?? false
       : parsedInput.commuteAddressSameAsCurrent;
   const nextCommuteAddressStreetName =
     parsedInput.commuteAddressStreetName === undefined
-      ? existingPersonal.commuteAddressStreetName
+      ? existingPersonal?.commuteAddressStreetName
       : normalizeValue(parsedInput.commuteAddressStreetName);
   const nextCommuteAddressLandmark =
     parsedInput.commuteAddressLandmark === undefined
-      ? existingPersonal.commuteAddressLandmark
+      ? existingPersonal?.commuteAddressLandmark
       : normalizeValue(parsedInput.commuteAddressLandmark);
   const nextCommuteAddressCity =
     parsedInput.commuteAddressCity === undefined
-      ? existingPersonal.commuteAddressCity
+      ? existingPersonal?.commuteAddressCity
       : normalizeValue(parsedInput.commuteAddressCity);
   const nextCommuteAddressDistrict =
     parsedInput.commuteAddressDistrict === undefined
-      ? existingPersonal.commuteAddressDistrict
+      ? existingPersonal?.commuteAddressDistrict
       : normalizeValue(parsedInput.commuteAddressDistrict);
   const nextCommuteAddressState =
     parsedInput.commuteAddressState === undefined
-      ? existingPersonal.commuteAddressState
+      ? existingPersonal?.commuteAddressState
       : normalizeValue(parsedInput.commuteAddressState);
   const nextCommuteAddressPostalCode =
     parsedInput.commuteAddressPostalCode === undefined
-      ? existingPersonal.commuteAddressPostalCode
+      ? existingPersonal?.commuteAddressPostalCode
       : normalizeValue(parsedInput.commuteAddressPostalCode);
   const nextCommuteAddressCountry =
     parsedInput.commuteAddressCountry === undefined
-      ? existingPersonal.commuteAddressCountry
+      ? existingPersonal?.commuteAddressCountry
       : normalizeValue(parsedInput.commuteAddressCountry);
   const nextProfessionalReferences =
     parsedInput.professionalReferences === undefined
-      ? existingPersonal.professionalReferences
+      ? existingPersonal?.professionalReferences
       : normalizeProfessionalReferences(parsedInput.professionalReferences);
 
   const displayName = buildDisplayName({
@@ -3708,60 +3707,59 @@ export const updateEmployeePersonal = async (
     parsedInput.employeeId,
     parsedInput.tenantId
   );
-  const { personal: existingPersonal, health: existingHealth } =
-    assertEmployeePersonalHealthMigrated(existingEmployee);
+  const existingPersonal = existingEmployee.personalDetails;
 
   const nextProfessionalReferences =
     parsedInput.professionalReferences === undefined
-      ? existingPersonal.professionalReferences
+      ? existingPersonal?.professionalReferences
       : normalizeProfessionalReferences(parsedInput.professionalReferences);
   const nextParentGuardianName =
     parsedInput.parentGuardianName === undefined
-      ? existingPersonal.parentGuardianName ?? null
+      ? existingPersonal?.parentGuardianName ?? null
       : normalizeValue(parsedInput.parentGuardianName);
   const nextParentGuardianPhone =
     parsedInput.parentGuardianPhone === undefined
-      ? existingPersonal.parentGuardianPhone ?? null
+      ? existingPersonal?.parentGuardianPhone ?? null
       : normalizePhoneValue(parsedInput.parentGuardianPhone);
   const nextParentGuardianDateOfBirth =
     parsedInput.parentGuardianDateOfBirth === undefined
-      ? existingPersonal.parentGuardianDateOfBirth ?? null
+      ? existingPersonal?.parentGuardianDateOfBirth ?? null
       : toNullableDate(parsedInput.parentGuardianDateOfBirth);
   const nextSecondParentGuardianName =
     parsedInput.secondParentGuardianName === undefined
-      ? existingPersonal.secondParentGuardianName ?? null
+      ? existingPersonal?.secondParentGuardianName ?? null
       : normalizeValue(parsedInput.secondParentGuardianName);
   const nextSecondParentGuardianPhone =
     parsedInput.secondParentGuardianPhone === undefined
-      ? existingPersonal.secondParentGuardianPhone ?? null
+      ? existingPersonal?.secondParentGuardianPhone ?? null
       : normalizePhoneValue(parsedInput.secondParentGuardianPhone);
   const nextSecondParentGuardianDateOfBirth =
     parsedInput.secondParentGuardianDateOfBirth === undefined
-      ? existingPersonal.secondParentGuardianDateOfBirth ?? null
+      ? existingPersonal?.secondParentGuardianDateOfBirth ?? null
       : toNullableDate(parsedInput.secondParentGuardianDateOfBirth);
   const nextMaritalStatus =
     parsedInput.maritalStatus === undefined
-      ? existingPersonal.maritalStatus ?? null
+      ? existingPersonal?.maritalStatus ?? null
       : normalizeValue(parsedInput.maritalStatus);
   const nextSpouseName =
     parsedInput.spouseName === undefined
-      ? existingPersonal.spouseName ?? null
+      ? existingPersonal?.spouseName ?? null
       : normalizeValue(parsedInput.spouseName);
   const nextSpouseContactNumber =
     parsedInput.spouseContactNumber === undefined
-      ? existingPersonal.spouseContactNumber ?? null
+      ? existingPersonal?.spouseContactNumber ?? null
       : normalizePhoneValue(parsedInput.spouseContactNumber);
   const nextSpouseDateOfBirth =
     parsedInput.spouseDateOfBirth === undefined
-      ? existingPersonal.spouseDateOfBirth ?? null
+      ? existingPersonal?.spouseDateOfBirth ?? null
       : toNullableDate(parsedInput.spouseDateOfBirth);
   const nextMarriageAnniversaryDate =
     parsedInput.marriageAnniversaryDate === undefined
-      ? existingPersonal.marriageAnniversaryDate ?? null
+      ? existingPersonal?.marriageAnniversaryDate ?? null
       : toNullableDate(parsedInput.marriageAnniversaryDate);
   const nextBloodGroup =
     parsedInput.bloodGroup === undefined
-      ? existingPersonal.bloodGroup ?? null
+      ? existingPersonal?.bloodGroup ?? null
       : normalizeValue(parsedInput.bloodGroup);
 
   await prisma.employeePersonalDetails.upsert({
@@ -3815,80 +3813,80 @@ export const updateEmployeeHealth = async (
     parsedInput.employeeId,
     parsedInput.tenantId
   );
-  const { personal: existingPersonal, health: existingHealth } =
-    assertEmployeePersonalHealthMigrated(existingEmployee);
+  const existingPersonal = existingEmployee.personalDetails;
+  const existingHealth = existingEmployee.healthDetails;
 
   const nextBloodGroup =
     parsedInput.bloodGroup === undefined
-      ? existingPersonal.bloodGroup ?? null
+      ? existingPersonal?.bloodGroup ?? null
       : normalizeValue(parsedInput.bloodGroup);
   const nextMedicalContactPersonName =
     parsedInput.medicalContactPersonName === undefined
-      ? existingHealth.medicalContactPersonName ?? null
+      ? existingHealth?.medicalContactPersonName ?? null
       : normalizeValue(parsedInput.medicalContactPersonName);
   const nextEmergencyMedicalContactNumber =
     parsedInput.emergencyMedicalContactNumber === undefined
-      ? existingHealth.emergencyMedicalContactNumber ?? null
+      ? existingHealth?.emergencyMedicalContactNumber ?? null
       : normalizePhoneValue(parsedInput.emergencyMedicalContactNumber);
   const nextMedicalConditions =
     parsedInput.medicalConditions === undefined
-      ? existingHealth.medicalConditions ?? null
+      ? existingHealth?.medicalConditions ?? null
       : normalizeValue(parsedInput.medicalConditions);
   const nextAllergies =
     parsedInput.allergies === undefined
-      ? existingHealth.allergies ?? null
+      ? existingHealth?.allergies ?? null
       : normalizeValue(parsedInput.allergies);
   const nextCurrentMedicationsOrSupplements =
     parsedInput.currentMedicationsOrSupplements === undefined
-      ? existingHealth.currentMedicationsOrSupplements ?? null
+      ? existingHealth?.currentMedicationsOrSupplements ?? null
       : normalizeValue(parsedInput.currentMedicationsOrSupplements);
   const nextPastSurgeriesOrProcedures =
     parsedInput.pastSurgeriesOrProcedures === undefined
-      ? existingHealth.pastSurgeriesOrProcedures ?? null
+      ? existingHealth?.pastSurgeriesOrProcedures ?? null
       : normalizeValue(parsedInput.pastSurgeriesOrProcedures);
   const nextMentalHealthHistory =
     parsedInput.mentalHealthHistory === undefined
-      ? existingHealth.mentalHealthHistory ?? null
+      ? existingHealth?.mentalHealthHistory ?? null
       : normalizeValue(parsedInput.mentalHealthHistory);
   const nextImmunizationStatus =
     parsedInput.immunizationStatus === undefined
-      ? existingHealth.immunizationStatus ?? null
+      ? existingHealth?.immunizationStatus ?? null
       : normalizeValue(parsedInput.immunizationStatus);
   const nextTobaccoUse =
     parsedInput.tobaccoUse === undefined
-      ? existingHealth.tobaccoUse ?? null
+      ? existingHealth?.tobaccoUse ?? null
       : normalizeValue(parsedInput.tobaccoUse);
   const nextTobaccoFrequencyType =
     parsedInput.tobaccoFrequencyType === undefined
-      ? existingHealth.tobaccoFrequencyType ?? null
+      ? existingHealth?.tobaccoFrequencyType ?? null
       : normalizeValue(parsedInput.tobaccoFrequencyType);
   const nextAlcoholUse =
     parsedInput.alcoholUse === undefined
-      ? existingHealth.alcoholUse ?? null
+      ? existingHealth?.alcoholUse ?? null
       : normalizeValue(parsedInput.alcoholUse);
   const nextAlcoholFrequencyQuantity =
     parsedInput.alcoholFrequencyQuantity === undefined
-      ? existingHealth.alcoholFrequencyQuantity ?? null
+      ? existingHealth?.alcoholFrequencyQuantity ?? null
       : normalizeValue(parsedInput.alcoholFrequencyQuantity);
   const nextExerciseFrequency =
     parsedInput.exerciseFrequency === undefined
-      ? existingHealth.exerciseFrequency ?? null
+      ? existingHealth?.exerciseFrequency ?? null
       : normalizeValue(parsedInput.exerciseFrequency);
   const nextExerciseRoutineDetails =
     parsedInput.exerciseRoutineDetails === undefined
-      ? existingHealth.exerciseRoutineDetails ?? null
+      ? existingHealth?.exerciseRoutineDetails ?? null
       : normalizeValue(parsedInput.exerciseRoutineDetails);
   const nextWakeUpTime =
     parsedInput.wakeUpTime === undefined
-      ? existingHealth.wakeUpTime ?? null
+      ? existingHealth?.wakeUpTime ?? null
       : normalizeValue(parsedInput.wakeUpTime);
   const nextSleepTime =
     parsedInput.sleepTime === undefined
-      ? existingHealth.sleepTime ?? null
+      ? existingHealth?.sleepTime ?? null
       : normalizeValue(parsedInput.sleepTime);
   const nextMedicalNotes =
     parsedInput.medicalNotes === undefined
-      ? existingHealth.medicalNotes ?? null
+      ? existingHealth?.medicalNotes ?? null
       : normalizeValue(parsedInput.medicalNotes);
 
   await Promise.all([
