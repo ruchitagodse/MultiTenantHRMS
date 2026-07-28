@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useEffect, useState, useTransition } from 'react';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
@@ -1109,9 +1111,8 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                   <div className="grid gap-4 md:grid-cols-2">
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>Effective from</FormLabel>
-                      <input
-                        type="date"
-                        value={formState.effectiveFrom}
+                      <FormattedDateInput
+                                                value={formState.effectiveFrom}
                         onChange={(event) => {
                           setFormState((current) => ({
                             ...current,

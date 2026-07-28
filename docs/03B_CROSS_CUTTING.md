@@ -122,6 +122,10 @@ Rules:
 - attendance and leave calculations must be explicit about date boundaries
 - no mixing of legacy date formats in persisted business data
 - ISO date and timestamp formats are the storage standard
+- all tenant-facing date fields use the shared React formatted-date input component
+- the visible date format follows the tenant `date_format` setting (`DD-MM-YYYY` or `MM-DD-YYYY`)
+- date inputs submit and persist date-only values as ISO `YYYY-MM-DD`, regardless of display format
+- the native date control may be used internally only for calendar selection; it must not determine the visible date format
 
 ## 8. File and Attachment Rules
 

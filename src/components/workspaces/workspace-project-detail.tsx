@@ -59,7 +59,7 @@ export function WorkspaceProjectDetail({
         label={`Project - ${project.projectCode}`}
         title={project.name}
         subtitle={project.description ?? 'No description added.'}
-        actions={canManage ? <EditProjectDrawerButton project={project} apiBase={apiBase} /> : undefined}
+        actions={canManage ? <EditProjectDrawerButton project={project} apiBase={apiBase} employees={employees} /> : undefined}
       />
 
       <nav className="flex gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5" aria-label="Project navigation">

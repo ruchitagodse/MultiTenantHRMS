@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import Image from 'next/image';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { DateInputAssist } from '@/components/shared/date-input-assist';
@@ -747,9 +749,8 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                 </div>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Allocation date
-                  <input
-                    type="date"
-                    value={allocationDate}
+                  <FormattedDateInput
+                                        value={allocationDate}
                     onChange={(event) => {
                       setAllocationDate(event.target.value);
                     }}
@@ -764,9 +765,8 @@ export function EmployeeAssetsTab({ employeeId }: EmployeeAssetsTabProps) {
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Expected return date
-                  <input
-                    type="date"
-                    value={expectedReturnDate}
+                  <FormattedDateInput
+                                        value={expectedReturnDate}
                     onChange={(event) => {
                       setExpectedReturnDate(event.target.value);
                     }}

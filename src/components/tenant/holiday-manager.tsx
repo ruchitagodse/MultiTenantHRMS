@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
@@ -479,9 +481,8 @@ export function HolidayManager({ initialData }: { initialData?: HolidayManagerIn
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <FormLabel required>Holiday date</FormLabel>
-                    <input
-                      type="date"
-                      value={formState.holidayDate}
+                    <FormattedDateInput
+                                            value={formState.holidayDate}
                       onChange={(event) => {
                         setFormState((current) => ({
                           ...current,

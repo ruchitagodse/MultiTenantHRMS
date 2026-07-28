@@ -15,6 +15,7 @@ It owns:
 - shared error classes
 - structured logging primitives
 - request correlation and shared request context types
+- shared date-input and date-display UI primitives used by tenant-facing forms
 
 It does not own:
 - business rules for tenants, employees, attendance, leave, or reports
@@ -39,6 +40,8 @@ It does not own:
 src/shared/
   config/
     env.ts
+  components/shared/
+    formatted-date-input.tsx
   db/
     prisma.ts
   redis/
@@ -109,6 +112,20 @@ Every structured log entry must support:
 - `level`
 
 No PII, secrets, tokens, or raw request bodies in logs.
+
+### 4.5 Formatted Date Input Contract
+
+`FormattedDateInput` is the shared date field for tenant-facing forms.
+
+Required behavior:
+- display the tenant-configured date format rather than the browser/OS native format
+- support the tenant-supported formats `DD-MM-YYYY` and `MM-DD-YYYY`
+- validate calendar dates before emitting a value
+- emit and submit date-only values as ISO `YYYY-MM-DD`
+- preserve calendar selection through the internal native date picker without exposing its display format
+- show the active format guidance below the field
+
+No feature module may create a separate date-formatting input implementation.
 
 ## 5. Business Rules
 - Shared platform code must be framework-safe and business-domain-agnostic.

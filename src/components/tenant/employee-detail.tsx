@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 import { LeaveImportPanel } from '@/components/tenant/leave-import-panel';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
@@ -3270,8 +3271,7 @@ function GeneralTab({
               />
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Birth date
-                <input
-                  type="date"
+                <FormattedDateInput
                   value={form.dateOfBirth}
                   onChange={(event) => { onChange({ dateOfBirth: event.target.value }); }}
                   className="control-input"
@@ -3668,8 +3668,7 @@ function PersonalTab({
                   />
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Birth date
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={form.parentGuardianDateOfBirth}
                       onChange={(event) =>
                         { onChange({ parentGuardianDateOfBirth: event.target.value }); }
@@ -3700,8 +3699,7 @@ function PersonalTab({
                   />
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Birth date
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={form.secondParentGuardianDateOfBirth}
                       onChange={(event) =>
                         { onChange({ secondParentGuardianDateOfBirth: event.target.value }); }
@@ -3750,8 +3748,7 @@ function PersonalTab({
                     />
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Spouse birth date
-                      <input
-                        type="date"
+                      <FormattedDateInput
                         value={form.spouseDateOfBirth}
                         onChange={(event) =>
                           { onChange({ spouseDateOfBirth: event.target.value }); }
@@ -3761,8 +3758,7 @@ function PersonalTab({
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Marriage anniversary date
-                      <input
-                        type="date"
+                      <FormattedDateInput
                         value={form.marriageAnniversaryDate}
                         onChange={(event) =>
                           { onChange({ marriageAnniversaryDate: event.target.value }); }
@@ -4044,8 +4040,7 @@ function EmploymentTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Join date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.joinDate}
                 onChange={(event) => { onChange({ joinDate: event.target.value }); }}
                 className="control-input"
@@ -4184,8 +4179,7 @@ function EmploymentTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Planned confirmation date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.plannedConfirmationDate}
                 onChange={(event) => { onChange({ plannedConfirmationDate: event.target.value }); }}
                 className="control-input"
@@ -4193,8 +4187,7 @@ function EmploymentTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Actual confirmation date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.actualConfirmationDate}
                 onChange={(event) => { onChange({ actualConfirmationDate: event.target.value }); }}
                 className="control-input"
@@ -4202,8 +4195,7 @@ function EmploymentTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               1-year completion date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.oneYearCompletionDate}
                 onChange={(event) => { onChange({ oneYearCompletionDate: event.target.value }); }}
                 className="control-input"
@@ -4211,8 +4203,7 @@ function EmploymentTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               1-year salary revision date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.oneYearSalaryRevisionDate}
                 onChange={(event) =>
                   { onChange({ oneYearSalaryRevisionDate: event.target.value }); }
@@ -6280,8 +6271,7 @@ function PayrollTab({
                   </label>
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Effective from
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={form.effectiveFrom}
                       onChange={(event) => {
                         onChange({ effectiveFrom: event.target.value });
@@ -6291,8 +6281,7 @@ function PayrollTab({
                   </label>
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Effective to
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={form.effectiveTo}
                       onChange={(event) => {
                         onChange({ effectiveTo: event.target.value });
@@ -6554,8 +6543,7 @@ function ExitTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Resignation date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.resignationDate}
                 onChange={(event) => { onChange({ resignationDate: event.target.value }); }}
                 className="control-input"
@@ -6563,8 +6551,7 @@ function ExitTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Last working day
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.lastWorkingDay}
                 onChange={(event) => { onChange({ lastWorkingDay: event.target.value }); }}
                 className="control-input"
@@ -6572,8 +6559,7 @@ function ExitTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               F&F settlement date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.fullAndFinalSettlementDate}
                 onChange={(event) =>
                   { onChange({ fullAndFinalSettlementDate: event.target.value }); }
@@ -6870,8 +6856,7 @@ function ScheduleOverrideTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Effective from
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.effectiveFrom}
                 onChange={(event) => { onChange({ effectiveFrom: event.target.value }); }}
                 className="control-input"
@@ -6879,8 +6864,7 @@ function ScheduleOverrideTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Effective to
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.effectiveTo}
                 onChange={(event) => { onChange({ effectiveTo: event.target.value }); }}
                 className="control-input"

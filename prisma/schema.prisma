@@ -527,6 +527,16 @@ enum WorkTaskStatus {
   cancelled
 }
 
+enum WorkTaskType {
+  normal
+  backlog
+}
+
+enum WorkTaskBacklogStatus {
+  pending
+  finalised
+}
+
 enum WorkTaskReviewStatus {
   open
   approved
@@ -1876,15 +1886,18 @@ model WorkCategory {
 model WorkTask {
   id                     String           @id @default(cuid())
   tenantId               String           @map("tenant_id")
-  categoryId             String           @map("category_id")
+  categoryId             String?          @map("category_id")
   title                  String
   description            String?
-  assigneeEmployeeId     String           @map("assignee_employee_id")
-  assigneeMembershipId   String           @map("assignee_membership_id")
+  assigneeEmployeeId     String?          @map("assignee_employee_id")
+  assigneeMembershipId   String?          @map("assignee_membership_id")
   assignedByMembershipId String           @map("assigned_by_membership_id")
   dueDate                DateTime?        @map("due_date")
   priority               WorkTaskPriority @default(medium)
   status                 WorkTaskStatus   @default(pending)
+  taskType               WorkTaskType     @default(normal) @map("task_type")
+  backlogStatus          WorkTaskBacklogStatus? @map("backlog_status")
+  originatedFromBacklog  Boolean          @default(false) @map("originated_from_backlog")
   createdByMembershipId  String           @map("created_by_membership_id")
   createdByEmployeeId    String           @map("created_by_employee_id")
   startDate              DateTime?        @map("start_date")
@@ -1895,9 +1908,9 @@ model WorkTask {
   workspaceProjectId     String?          @map("workspace_project_id")
 
   tenant               Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  category             WorkCategory        @relation(fields: [categoryId], references: [id], onDelete: Cascade)
-  assigneeEmployee     Employee            @relation("WorkTaskAssignedToEmployee", fields: [assigneeEmployeeId], references: [id], onDelete: Restrict)
-  assigneeMembership   Membership          @relation("WorkTaskAssignedToMembership", fields: [assigneeMembershipId], references: [id], onDelete: Restrict)
+  category             WorkCategory?       @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  assigneeEmployee     Employee?           @relation("WorkTaskAssignedToEmployee", fields: [assigneeEmployeeId], references: [id], onDelete: Restrict)
+  assigneeMembership   Membership?         @relation("WorkTaskAssignedToMembership", fields: [assigneeMembershipId], references: [id], onDelete: Restrict)
   assignedByMembership Membership          @relation("WorkTaskAssignedByMembership", fields: [assignedByMembershipId], references: [id], onDelete: Restrict)
   createdByMembership  Membership          @relation("WorkTaskCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
   createdByEmployee    Employee            @relation("WorkTaskCreatedByEmployee", fields: [createdByEmployeeId], references: [id], onDelete: Restrict)

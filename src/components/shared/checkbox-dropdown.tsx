@@ -1,0 +1,68 @@
+import { useEffect, useRef, useState } from 'react';
+
+type CheckboxDropdownOption = { value: string; label: string };
+
+type CheckboxDropdownProps = {
+  label: string;
+  options: CheckboxDropdownOption[];
+  selectedValues: string[];
+  onChange: (values: string[]) => void;
+  placeholder?: string;
+};
+
+export function CheckboxDropdown({
+  label,
+  options,
+  selectedValues,
+  onChange,
+  placeholder = 'Select options'
+}: CheckboxDropdownProps) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, []);
+
+  const toggleValue = (value: string) => {
+    onChange(selectedValues.includes(value) ? selectedValues.filter((item) => item !== value) : [...selectedValues, value]);
+  };
+
+  const allSelected = options.length > 0 && options.every((option) => selectedValues.includes(option.value));
+  const selectedLabels = options.filter((option) => selectedValues.includes(option.value)).map((option) => option.label);
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button type="button" className="input-field flex min-h-12 w-full items-center justify-between text-left" onClick={() => setOpen((current) => !current)} aria-expanded={open}>
+        <span className={`min-w-0 truncate ${selectedValues.length ? 'text-slate-800' : 'text-slate-400'}`}>
+          {allSelected ? 'All' : selectedLabels.length ? selectedLabels.join(', ') : placeholder}
+        </span>
+        <span className="text-slate-400">⌄</span>
+      </button>
+      {open ? (
+        <div className="absolute z-30 mt-2 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+          <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">{label}</p>
+          <label className="flex cursor-pointer items-center gap-2 rounded-lg border-b border-slate-100 px-2 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={() => onChange(allSelected ? [] : options.map((option) => option.value))}
+              className="h-4 w-4 rounded border-slate-300 text-[color:var(--brand)]"
+            />
+            <span>All</span>
+          </label>
+          {options.map((option) => (
+            <label key={option.value} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-700 hover:bg-slate-50">
+              <input type="checkbox" checked={selectedValues.includes(option.value)} onChange={() => toggleValue(option.value)} className="h-4 w-4 rounded border-slate-300 text-[color:var(--brand)]" />
+              <span>{option.label}</span>
+            </label>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import Image from 'next/image';
 import {
   useCallback,
@@ -1043,9 +1045,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     Event date
                     <span className="text-red-600">*</span>
                   </span>
-                  <input
-                    type="date"
-                    value={maintenanceDate}
+                  <FormattedDateInput
+                                        value={maintenanceDate}
                     onChange={(event) => {
                       setMaintenanceDate(event.target.value);
                       clearLifecycleEntryError('maintenance', 'eventDate');
@@ -1227,9 +1228,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     Disposal date
                     <span className="text-red-600">*</span>
                   </span>
-                  <input
-                    type="date"
-                    value={disposalDate}
+                  <FormattedDateInput
+                                        value={disposalDate}
                     onChange={(event) => {
                       setDisposalDate(event.target.value);
                       clearLifecycleEntryError('disposal', 'disposalDate');
@@ -4655,9 +4655,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 {isWarranty ? (
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     <FormLabel required>Warranty Due Date</FormLabel>
-                    <input
-                      type="date"
-                      value={warrantyDueDate}
+                    <FormattedDateInput
+                                            value={warrantyDueDate}
                       onChange={(event) => {
                         setWarrantyDueDate(event.target.value);
                       }}
@@ -4732,9 +4731,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>Start Date</FormLabel>
-                      <input
-                        type="date"
-                        value={rentalStartDate}
+                      <FormattedDateInput
+                                                value={rentalStartDate}
                         onChange={(event) => {
                           setRentalStartDate(event.target.value);
                         }}
@@ -4744,9 +4742,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>End Date</FormLabel>
-                      <input
-                        type="date"
-                        value={rentalEndDate}
+                      <FormattedDateInput
+                                                value={rentalEndDate}
                         onChange={(event) => {
                           setRentalEndDate(event.target.value);
                         }}
@@ -4872,9 +4869,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>Start Date</FormLabel>
-                      <input
-                        type="date"
-                        value={amcStartDate}
+                      <FormattedDateInput
+                                                value={amcStartDate}
                         onChange={(event) => {
                           setAmcStartDate(event.target.value);
                         }}
@@ -4884,9 +4880,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>End Date</FormLabel>
-                      <input
-                        type="date"
-                        value={amcEndDate}
+                      <FormattedDateInput
+                                                value={amcEndDate}
                         onChange={(event) => {
                           setAmcEndDate(event.target.value);
                         }}
@@ -5010,9 +5005,8 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Procured on
-                  <input
-                    type="date"
-                    value={procuredOn}
+                  <FormattedDateInput
+                                        value={procuredOn}
                     onChange={(event) => {
                       setProcuredOn(event.target.value);
                     }}

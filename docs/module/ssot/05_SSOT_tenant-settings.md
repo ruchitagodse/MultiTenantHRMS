@@ -115,6 +115,8 @@ Rules:
 - onboarding completion can only be marked when minimum tenant setup requirements are met
 - minimum onboarding setup requires legal company name, industry, company size, office address, administrator mobile number, timezone, date format, and time format
 - timezone values must be valid IANA timezone identifiers
+- date format controls the visible format of every tenant-facing date input through the shared `FormattedDateInput` component
+- the configured display format does not change the persisted or submitted ISO date value (`YYYY-MM-DD`)
 - brand colors must be valid hexadecimal colors
 - PAN and GST values must pass their respective format validation when supplied
 - uploaded logos must remain under the tenant-scoped branding storage path and be limited to approved image types and size
