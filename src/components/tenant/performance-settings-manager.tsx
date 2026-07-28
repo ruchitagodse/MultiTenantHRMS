@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
@@ -1861,9 +1863,8 @@ export function PerformanceSettingsManager({
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Period from
-              <input
-                type="date"
-                value={templateFilters.periodStartFrom}
+              <FormattedDateInput
+                                value={templateFilters.periodStartFrom}
                 onChange={(event) => {
                   setTemplateFilters((current) => ({
                     ...current,
@@ -1875,9 +1876,8 @@ export function PerformanceSettingsManager({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Period to
-              <input
-                type="date"
-                value={templateFilters.periodEndTo}
+              <FormattedDateInput
+                                value={templateFilters.periodEndTo}
                 onChange={(event) => {
                   setTemplateFilters((current) => ({
                     ...current,
@@ -2473,9 +2473,8 @@ export function PerformanceSettingsManager({
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Period start
-                  <input
-                    type="date"
-                    value={templateForm.periodStart}
+                  <FormattedDateInput
+                                        value={templateForm.periodStart}
                     onChange={(event) => {
                       setTemplateForm((current) => ({
                         ...current,
@@ -2487,9 +2486,8 @@ export function PerformanceSettingsManager({
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Period end
-                  <input
-                    type="date"
-                    value={templateForm.periodEnd}
+                  <FormattedDateInput
+                                        value={templateForm.periodEnd}
                     onChange={(event) => {
                       setTemplateForm((current) => ({
                         ...current,

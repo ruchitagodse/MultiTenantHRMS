@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
@@ -971,9 +973,8 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                 </option>
               ))}
             </select>
-            <input
-              type="date"
-              value={filters.fromDate}
+            <FormattedDateInput
+                            value={filters.fromDate}
               onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
@@ -984,9 +985,8 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
               aria-label="From date"
             />
             <DateInputAssist mode="date" value={filters.fromDate} settings={dateDisplaySettings} />
-            <input
-              type="date"
-              value={filters.toDate}
+            <FormattedDateInput
+                            value={filters.toDate}
               onChange={(event) => {
                 setFilters((current) => ({
                   ...current,
@@ -1170,9 +1170,8 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                   <div className="grid gap-4 md:grid-cols-2">
                     <label className="space-y-2 text-sm">
                       <span className="font-medium text-slate-700">From date</span>
-                      <input
-                        type="date"
-                        value={exportFromDate}
+                      <FormattedDateInput
+                                                value={exportFromDate}
                         max={todayDateKey}
                         onChange={(event) => {
                           setExportFromDate(event.target.value);
@@ -1183,9 +1182,8 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                     </label>
                     <label className="space-y-2 text-sm">
                       <span className="font-medium text-slate-700">To date</span>
-                      <input
-                        type="date"
-                        value={exportToDate}
+                      <FormattedDateInput
+                                                value={exportToDate}
                         max={todayDateKey}
                         onChange={(event) => {
                           setExportToDate(event.target.value);

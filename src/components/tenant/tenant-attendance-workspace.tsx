@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -1251,9 +1253,8 @@ export function TenantAttendanceWorkspace({
               ))}
             </select>
             <div className="min-w-0">
-              <input
-                type="date"
-                value={filters.fromDate}
+              <FormattedDateInput
+                                value={filters.fromDate}
                 onChange={(event) => {
                   setFilters((current) => ({
                     ...current,
@@ -1271,9 +1272,8 @@ export function TenantAttendanceWorkspace({
               />
             </div>
             <div className="min-w-0">
-              <input
-                type="date"
-                value={filters.toDate}
+              <FormattedDateInput
+                                value={filters.toDate}
                 onChange={(event) => {
                   setFilters((current) => ({
                     ...current,
@@ -1480,9 +1480,8 @@ export function TenantAttendanceWorkspace({
                   <div className="grid gap-4 md:grid-cols-2">
                     <label className="space-y-2 text-sm">
                       <span className="font-medium text-slate-700">From date</span>
-                      <input
-                        type="date"
-                        value={exportFromDate}
+                      <FormattedDateInput
+                                                value={exportFromDate}
                         max={todayDateKey}
                         onChange={(event) => {
                           setExportFromDate(event.target.value);
@@ -1493,9 +1492,8 @@ export function TenantAttendanceWorkspace({
                     </label>
                     <label className="space-y-2 text-sm">
                       <span className="font-medium text-slate-700">To date</span>
-                      <input
-                        type="date"
-                        value={exportToDate}
+                      <FormattedDateInput
+                                                value={exportToDate}
                         max={todayDateKey}
                         onChange={(event) => {
                           setExportToDate(event.target.value);

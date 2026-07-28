@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
@@ -923,9 +925,8 @@ export function EssPerformanceReviewList({
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Period from
-                <input
-                  type="date"
-                  value={filters.periodStartFrom}
+                <FormattedDateInput
+                                    value={filters.periodStartFrom}
                   onChange={(event) => {
                     setFilters((current) => ({
                       ...current,
@@ -937,9 +938,8 @@ export function EssPerformanceReviewList({
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Period to
-                <input
-                  type="date"
-                  value={filters.periodEndTo}
+                <FormattedDateInput
+                                    value={filters.periodEndTo}
                   onChange={(event) => {
                     setFilters((current) => ({
                       ...current,

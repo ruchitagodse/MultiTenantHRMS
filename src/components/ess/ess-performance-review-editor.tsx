@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import Link from 'next/link';
 import { useState, useTransition } from 'react';
 import { PerformanceAttachmentInput } from '@/components/performance/performance-attachment-input';
@@ -171,9 +173,8 @@ const renderEditableInput = (input: {
 
   if (input.column.dataType === 'date') {
     return (
-      <input
-        type="date"
-        value={input.value}
+      <FormattedDateInput
+                value={input.value}
         onChange={(event) => {
           input.onChange(event.target.value);
         }}

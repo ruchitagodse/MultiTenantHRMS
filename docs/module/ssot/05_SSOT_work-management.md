@@ -1,8 +1,8 @@
 # SSOT - work-management Module
-## Status: Approved for date-range and client revalidation update
+## Status: Approved for date-range, backlog, filtering, and client revalidation behavior
 
 **Module:** `work-management`  
-**Primary UI:** `/ess/work-management`  
+**Primary UI:** `/ess/work-management`, `/app/work-management`
 **Primary data model:** `WorkTask`, `WorkTimeLog`, `WorkActivityEvent`  
 **Related module:** `workspaces`
 
@@ -12,7 +12,23 @@ Work Management owns employee-facing operational tasks, task assignment, task st
 
 It does not own employee identity, tenant membership, project/category master ownership, attendance, payroll timesheets, Scrum stories, or sprints.
 
-## 2. Task date contract
+## 2. Backlog contract
+
+Backlog items use the existing `WorkTask` record; no separate backlog table is created.
+
+- `taskType` distinguishes `normal` and `backlog` tasks.
+- `backlogStatus` is either `pending` or `finalised` for backlog tasks.
+- Backlog creation requires a project. Category/activity and assignee are optional.
+- Backlog items are created from the same Add Task flow using the task-type toggle.
+- Backlog items are shown in the dedicated Backlog view using the same task-list and task-detail UI.
+- Backlog items remain visible in the Backlog view whether assigned or unassigned.
+- Assignment preserves the task’s backlog origin through `originatedFromBacklog`.
+- A team member may change a backlog item between Pending and Finalised.
+- A team member selecting Start Work must confirm the action. The item is assigned to that member, promoted to a normal active task, set to In Progress, marked Finalised, and receives today’s start date in the tenant timezone. It cannot return to Backlog after this promotion.
+- A project manager may view, edit, assign, and change the backlog status of managed-project backlog items.
+- Assigning a backlog item to a member promotes it to a normal active task, marks it Finalised, and preserves its backlog origin.
+
+## 3. Task date contract
 
 Each task has two planned date concepts:
 
@@ -30,15 +46,17 @@ Date invariant:
 
 The tenant timezone is the source of truth for date-only comparisons and display calculations.
 
-## 3. Authorization and tenancy
+## 4. Authorization and tenancy
 
 - Every task remains tenant-scoped.
 - Tenant and employee context comes from the verified server session, never the request body.
 - Existing task visibility, assignment, status, review, archive, and time-log permissions remain unchanged.
 - Date fields must not alter task visibility or mutation authorization.
+- Backlog status changes are available to permitted project members, project managers, and tenant administrators according to the backlog rules above.
+- Project managers retain edit and assignment access for backlog and team tasks within their managed projects.
 - Cross-tenant task access continues to resolve as not found.
 
-## 4. Interface contract
+## 5. Interface contract
 
 Create and update task inputs support:
 
@@ -56,7 +74,28 @@ UI requirements:
 - existing due/overdue status is based on End date (`dueDate`)
 - date filters expose start-date and end-date ranges without changing the meaning of quick due/overdue filters
 
-## 5. Workspace loading and revalidation
+Backlog UI requirements:
+
+- backlog creation displays Pending and Finalised controls
+- backlog creation hides Start date and End date inputs
+- activity/category is optional for backlog items
+- status changes and Start Work use confirmation popups where the action changes the task lifecycle
+
+## 6. Filtering, ordering, and pagination
+
+- Project, Category, and Status filters use checkbox multi-select controls.
+- Each multi-select includes an All option; selecting All selects every option and clearing it clears every option.
+- No filter option is selected by default unless the user explicitly chooses it.
+- All tasks includes completed tasks when no status filter is selected.
+- Today shows active tasks whose End date is today.
+- Overdue shows active tasks whose End date is before today; completed and cancelled tasks are excluded.
+- The Today / Overdue dashboard view includes active tasks due today, overdue active tasks, and active tasks whose Start date is today, including tasks without an End date.
+- Date-only comparisons use the tenant timezone.
+- The task list is ordered by creation date descending, with the most recently created task first.
+- The task queue initially renders 10 tasks and appends the next 10 as the user scrolls near the bottom. Changing the view or filters resets the queue to the first 10 tasks.
+- Task descriptions are shortened in the list and shown in full when the task is opened.
+
+## 7. Workspace loading and revalidation
 
 The ESS page uses server-rendered initial workspace data for fast first render, then maintains freshness on the client.
 
@@ -71,15 +110,18 @@ Required behavior:
 
 Workspace revalidation is targeted refetching; it is not a replacement for server authorization or the database source of truth. Realtime transport remains deferred.
 
-## 6. Data migration
+## 8. Data migration
 
 Add nullable `start_date` to `WorkTask`.
 
 - No destructive rename of `due_date` is required.
 - Existing tasks retain their current due dates and receive no inferred start date by default.
 - A future approved backfill may use task creation date, but that is outside this update.
+- Backlog fields are part of the existing `WorkTask` model; no separate backlog table is required.
+- Existing tasks default to `taskType = normal`; existing backlog fields default to their normal-task/null values.
+- The schema was applied without adding a hand-written SQL migration file for this feature.
 
-## 7. Verification requirements
+## 9. Verification requirements
 
 Tests must cover:
 
@@ -92,3 +134,10 @@ Tests must cover:
 - visibility/focus revalidation
 - duplicate refresh suppression
 - selected task detail synchronization after refresh
+- backlog creation with required project and optional category/assignee
+- backlog Pending/Finalised changes by team members and managers
+- Start Work assignment, promotion, confirmation, and automatic start date
+- manager backlog view, edit, and assignment access
+- Today, Overdue, and Today / Overdue count/list parity
+- checkbox All selection and filter clearing behavior
+- recent-first task ordering and 10-item incremental scrolling

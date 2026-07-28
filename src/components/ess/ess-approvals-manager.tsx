@@ -1,5 +1,7 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
@@ -395,9 +397,8 @@ export function EssApprovalsManager() {
                 </option>
               ))}
             </select>
-            <input
-              type="date"
-              value={filters.fromDate}
+            <FormattedDateInput
+                            value={filters.fromDate}
               onChange={(event) => {
                 setFilters((current) => ({ ...current, fromDate: event.target.value }));
               }}
@@ -405,9 +406,8 @@ export function EssApprovalsManager() {
               aria-label="From date"
             />
             <DateInputAssist mode="date" value={filters.fromDate} settings={dateDisplaySettings} />
-            <input
-              type="date"
-              value={filters.toDate}
+            <FormattedDateInput
+                            value={filters.toDate}
               onChange={(event) => {
                 setFilters((current) => ({ ...current, toDate: event.target.value }));
               }}

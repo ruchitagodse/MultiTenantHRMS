@@ -1,11 +1,15 @@
 'use client';
 
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FormLabel,
   PageHeader
 } from '@/components/ui/workspace-primitives';
 import { TenantDateFilterInput } from '@/components/shared/tenant-date-filter-input';
+import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
+import { DateFilterHelp } from '@/components/shared/date-filter-help';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import {
   formatDisplayDateTime
@@ -37,13 +41,14 @@ type TaskSummary = {
   description: string | null;
   status: string;
   priority: string;
+  startDate: string | null;
   dueDate: string | null;
   completedAt: string | null;
   workspaceProjectId: string | null;
   category: {
     id: string;
     name: string;
-  };
+  } | null;
   assignee: {
     membershipId: string;
     employeeId: string;
@@ -328,11 +333,13 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const [pending, setPending] = useState(false);
   const [search, setSearch] = useState('');
   const [assigneeFilter, setAssigneeFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState('');
-  const [projectFilter, setProjectFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
+  const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [workDate, setWorkDate] = useState('');
   const [workDateInput, setWorkDateInput] = useState('');
+  const [startFrom, setStartFrom] = useState('');
+  const [startTo, setStartTo] = useState('');
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
 
@@ -408,7 +415,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
       if (query) {
         const haystack = [
           task.title,
-          task.category.name,
+          task.category?.name ?? '',
           task.assignedBy.displayName,
           task.assignee.displayName,
           task.priority,
@@ -425,11 +432,11 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         return false;
       }
 
-      if (categoryFilter && task.category.id !== categoryFilter) {
+      if (categoryFilter.length > 0 && (!task.category?.id || !categoryFilter.includes(task.category.id))) {
         return false;
       }
 
-      if (projectFilter && task.workspaceProjectId !== projectFilter) {
+      if (projectFilter.length > 0 && (!task.workspaceProjectId || !projectFilter.includes(task.workspaceProjectId))) {
         return false;
       }
 
@@ -459,9 +466,22 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         }
       }
 
+      if (startFrom || startTo) {
+        const startDateKey = task.startDate ? task.startDate.slice(0, 10) : null;
+        if (!startDateKey) {
+          return false;
+        }
+        if (startFrom && startDateKey < startFrom) {
+          return false;
+        }
+        if (startTo && startDateKey > startTo) {
+          return false;
+        }
+      }
+
       return true;
     });
-  }, [activeTasks, assigneeFilter, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate]);
+  }, [activeTasks, assigneeFilter, categoryFilter, dueFrom, dueTo, projectFilter, search, startFrom, startTo, statusFilter, workDate]);
 
   const workedMinutesForSelectedDate = (task: TaskSummary) =>
     task.workLogEntries.reduce(
@@ -484,7 +504,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     const query = search.trim().toLowerCase();
 
     return workspace.categories.filter((category) => {
-      if (projectFilter && category.workspaceProjectId !== projectFilter) return false;
+      if (projectFilter.length > 0 && (!category.workspaceProjectId || !projectFilter.includes(category.workspaceProjectId))) return false;
       if (!query) {
         return true;
       }
@@ -514,9 +534,11 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const resetView = () => {
     setSearch('');
     setAssigneeFilter('');
-    setCategoryFilter('');
-    setProjectFilter('');
+    setCategoryFilter([]);
+    setProjectFilter([]);
     setStatusFilter('');
+    setStartFrom('');
+    setStartTo('');
     setDueFrom('');
     setDueTo('');
   };
@@ -766,9 +788,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
           </div>
 
           <div className="mt-6">
-            <div className="grid gap-3 md:grid-cols-[minmax(0,1.1fr)_11rem_11rem_11rem_11rem_11rem_11rem]">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               <input
-                className="input-field min-h-14"
+                className="input-field min-h-14 xl:col-span-2"
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
@@ -790,29 +812,26 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                   </option>
                 ))}
               </select>
+              <CheckboxDropdown label="Project" placeholder="Select projects" selectedValues={projectFilter} onChange={setProjectFilter} options={workspace.workspaceProjects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} />
+              {/* Project options are rendered by the checkbox dropdown. */}
               <select
-                className="input-field min-h-14"
-                value={projectFilter}
-                onChange={(event) => {
-                  setProjectFilter(event.target.value);
-                  setCategoryFilter('');
-                }}
+                className="hidden"
+                value={projectFilter[0] ?? ''}
+                onChange={() => {}}
               >
                 <option value="">All projects</option>
                 {workspace.workspaceProjects.map((project) => (
                   <option key={project.id} value={project.id}>{project.projectCode} · {project.name}</option>
                 ))}
               </select>
+              <CheckboxDropdown label="Category" placeholder="Select categories" selectedValues={categoryFilter} onChange={setCategoryFilter} options={workspace.categories.filter((category) => projectFilter.length === 0 || (category.workspaceProjectId ? projectFilter.includes(category.workspaceProjectId) : false)).map((category) => ({ value: category.id, label: category.name }))} />
               <select
-                className="input-field min-h-14"
-                value={categoryFilter}
-                onChange={(event) => {
-                  setCategoryFilter(event.target.value);
-                }}
-                disabled={isCategoryView}
+                className="hidden"
+                value={categoryFilter[0] ?? ''}
+                onChange={() => {}}
               >
                 <option value="">All categories</option>
-                {workspace.categories.filter((category) => !projectFilter || category.workspaceProjectId === projectFilter).map((category) => (
+                {workspace.categories.filter((category) => projectFilter.length === 0 || (category.workspaceProjectId ? projectFilter.includes(category.workspaceProjectId) : false)).map((category) => (
                   <option key={category.id} value={category.id}>
                     {category.name}
                   </option>
@@ -833,42 +852,58 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                   </option>
                 ))}
               </select>
-              <TenantDateFilterInput
-                label="Work date"
-                displayValue={workDateInput}
-                isoValue={workDate}
-                settings={dateDisplaySettings}
-                dateHint={dateHint}
-                disabled={isCategoryView}
-                onChange={(displayValue, isoValue) => {
-                  setWorkDateInput(displayValue);
-                  setWorkDate(isoValue);
-                }}
-              />
-              <input
-                className="input-field min-h-14"
-                type="date"
-                value={dueFrom}
-                max={dueTo || undefined}
-                onChange={(event) => {
-                  setDueFrom(event.target.value);
-                }}
-                disabled={isCategoryView}
-                aria-label="Due from"
-                title="Due from"
-              />
-              <input
-                className="input-field min-h-14"
-                type="date"
-                value={dueTo}
-                min={dueFrom || undefined}
-                onChange={(event) => {
-                  setDueTo(event.target.value);
-                }}
-                disabled={isCategoryView}
-                aria-label="Due to"
-                title="Due to"
-              />
+              <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                <span className="flex items-center gap-2">Start date (from) <DateFilterHelp kind="startFrom" /></span>
+                <FormattedDateInput
+                  className="input-field min-h-14"value={startFrom}
+                  max={startTo || undefined}
+                  onChange={(event) => {
+                    setStartFrom(event.target.value);
+                  }}
+                  disabled={isCategoryView}
+                  aria-label="Start date from"
+                  title="Start date from"
+                />
+              </label>
+              <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                <span className="flex items-center gap-2">Start date (to) <DateFilterHelp kind="startTo" /></span>
+                <FormattedDateInput
+                  className="input-field min-h-14"value={startTo}
+                  min={startFrom || undefined}
+                  onChange={(event) => {
+                    setStartTo(event.target.value);
+                  }}
+                  disabled={isCategoryView}
+                  aria-label="Start date to"
+                  title="Start date to"
+                />
+              </label>
+              <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                <span className="flex items-center gap-2">End date (from) <DateFilterHelp kind="endFrom" /></span>
+                <FormattedDateInput
+                  className="input-field min-h-14"value={dueFrom}
+                  max={dueTo || undefined}
+                  onChange={(event) => {
+                    setDueFrom(event.target.value);
+                  }}
+                  disabled={isCategoryView}
+                  aria-label="End date from"
+                  title="End date from"
+                />
+              </label>
+              <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                <span className="flex items-center gap-2">End date (to) <DateFilterHelp kind="endTo" /></span>
+                <FormattedDateInput
+                  className="input-field min-h-14"value={dueTo}
+                  min={dueFrom || undefined}
+                  onChange={(event) => {
+                    setDueTo(event.target.value);
+                  }}
+                  disabled={isCategoryView}
+                  aria-label="End date to"
+                  title="End date to"
+                />
+              </label>
             </div>
           </div>
 
@@ -947,7 +982,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                             </p>
                           </div>
                         </td>
-                        <td className="px-3 py-4">{task.category.name}</td>
+                        <td className="px-3 py-4">{task.category?.name ?? 'No activity'}</td>
                         <td className="px-3 py-4">{task.assignedBy.displayName}</td>
                         <td className="px-3 py-4">{formatDate(task.dueDate)}</td>
                         <td className="px-3 py-4">
@@ -1059,10 +1094,8 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
             <div className="grid gap-4 md:grid-cols-2">
               <label className="space-y-2 text-sm font-medium">
                 <FormLabel required>Log date</FormLabel>
-                <input
-                  className="input-field"
-                  type="date"
-                  value={timeLogForm.logDate}
+                <FormattedDateInput
+                  className="input-field"value={timeLogForm.logDate}
                   onChange={(event) => {
                     setTimeLogForm((current) => ({ ...current, logDate: event.target.value }));
                   }}
@@ -1120,7 +1153,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
       {taskDetailOpen && taskDetail ? (
         <Modal
           title={taskDetail.title}
-          description={`${taskDetail.category.name} • ${taskDetail.assignee.displayName}`}
+          description={`${taskDetail.category?.name ?? 'No activity'} • ${taskDetail.assignee.displayName}`}
           onClose={() => {
             setTaskDetailOpen(false);
           }}
