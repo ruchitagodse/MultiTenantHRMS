@@ -4073,6 +4073,7 @@ export const getTenantAttendanceWorkspaceData = async (
     employeeId: string;
     employeeCode: string | null;
     displayName: string;
+    joinDate: string | null;
     email: string;
     phone: string | null;
     designation: string | null;
