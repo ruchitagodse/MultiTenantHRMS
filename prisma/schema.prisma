@@ -25,6 +25,308 @@ enum MembershipStatus {
   disabled
 }
 
+enum ModuleRoleAssignmentStatus {
+  active
+  revoked
+}
+
+enum HireMasterStatus {
+  active
+  inactive
+}
+
+enum HireClientStatus {
+  active
+  inactive
+  archived
+}
+
+enum HireRoundConductor {
+  internal
+  client
+}
+
+enum HireHiringStream {
+  internal
+  external
+}
+
+enum HirePayrollRelationship {
+  internal
+  agency_payroll_at_client
+  client_payroll
+}
+
+enum HireCommercialModel {
+  none
+  commission_placement
+  contract_margin
+  contract_plus_conversion
+  management_fee
+}
+
+enum HireEmployeeCategory {
+  internal_on_roll
+  contractor
+  commission_placement
+  managed_on_roll
+}
+
+enum HireRequisitionStatus {
+  draft
+  pending_approval
+  open
+  on_hold
+  closed
+  cancelled
+}
+
+enum HireRequirementKind {
+  internal_department_need
+  external_client_requirement
+}
+
+enum HireRequirementStatus {
+  draft
+  submitted
+  approved
+  accepted
+  rejected
+  converted
+}
+
+enum HireRequirementApprovalStatus {
+  pending
+  approved
+  rejected
+}
+
+enum HireCandidateRequisitionStatus {
+  sourced
+  screening
+  in_interview
+  submitted_to_client
+  selected
+  offer
+  joined
+  rejected
+  withdrawn
+  on_hold
+}
+
+enum HireScreeningOutcome {
+  pending
+  shortlisted
+  rejected
+  not_reachable
+  not_interested
+  on_hold_requirement
+}
+
+enum HireInterviewRoundStatus {
+  awaiting_schedule
+  scheduled
+  in_progress
+  cleared
+  rejected
+  hold
+  no_show
+  rescheduled
+}
+
+enum HireSelectionDecision {
+  recommended
+  approved
+  not_approved
+}
+
+enum HireSelectionClientConfirmationStatus {
+  not_required
+  pending
+  confirmed
+  rejected
+}
+
+enum HireOfferStatus {
+  draft
+  pending_approval
+  approved
+  released
+  accepted
+  declined
+  expired
+  superseded
+}
+
+enum HireOnboardingTrack {
+  full
+  light
+}
+
+enum HireOnboardingCaseStatus {
+  initiated
+  pre_joining
+  ready_to_join
+  joined
+  completed
+  deferred
+  withdrawn
+}
+
+enum HirePrejoiningStatus {
+  initiated
+  bgv_in_progress
+  ready_to_join
+  deferred
+  withdrawn
+}
+
+enum HireBgvStatus {
+  not_required
+  pending
+  in_progress
+  cleared
+  failed
+}
+
+enum HireDocumentRequirementLevel {
+  mandatory
+  optional
+  per_client
+  n_a
+}
+
+enum HireOnboardingDocumentVerificationStatus {
+  pending_upload
+  submitted
+  under_verification
+  approved
+  rejected
+}
+
+enum HireJoiningStatus {
+  pending
+  joined
+  no_show
+  deferred
+  cancelled
+}
+
+enum HirePlacementStatus {
+  active
+  converted
+  offboarded
+  cancelled
+}
+
+enum HireContractStatus {
+  active
+  extended
+  on_hold
+  conversion_in_progress
+  completed
+  terminated
+}
+
+enum HireConversionStatus {
+  notified
+  fee_assessed_within_window
+  fee_assessed_outside_window
+  invoice_raised
+  transitioned
+  closed
+}
+
+enum HireFeeEventStatus {
+  pending
+  invoiced
+  credited
+  void
+}
+
+enum HireFeeSourceTrigger {
+  joining
+  billing_cycle
+  conversion
+  exit
+}
+
+enum HireFeeBasis {
+  flat
+  percent_annual_ctc
+  margin
+  fixed_per_resource
+}
+
+enum HireInvoiceStatus {
+  draft
+  approved
+  dispatched
+  partially_paid
+  paid
+  overdue
+  disputed
+  credit_note_issued
+}
+
+enum HireGstSplitKind {
+  cgst_sgst
+  igst
+}
+
+enum HireOffboardingStatus {
+  initiated
+  in_progress
+  pending_clearance
+  completed
+}
+
+enum HireInductionType {
+  hr
+  functional
+  compliance
+}
+
+enum HireInductionAttendanceStatus {
+  pending
+  attended
+  missed
+}
+
+enum HireInductionStatus {
+  pending
+  scheduled
+  in_progress
+  completed
+}
+
+enum HireAssetProvidedBy {
+  agency
+  client
+}
+
+enum HireAssetAllocationStatus {
+  requested
+  approved
+  provisioned
+  allocated
+  acknowledged
+}
+
+enum HireOnboardingCompletionStatus {
+  in_progress
+  pending_activities
+  completed
+  closed
+}
+
+enum HireReasonKind {
+  rejection
+  hold
+  offer_decline
+  offboarding
+}
+
 enum PlatformAdminStatus {
   active
   disabled
@@ -708,6 +1010,37 @@ model Tenant {
   updatedAt DateTime     @updatedAt @map("updated_at")
 
   memberships                            Membership[]
+  moduleRoleAssignments                  ModuleRoleAssignment[]
+  hireClients                            HireClient[]
+  hireClientLocations                    HireClientLocation[]
+  hireClientContacts                     HireClientContact[]
+  hireClientBillingConfigs               HireClientBillingConfig[]
+  hireClientRoundConfigs                 HireClientRoundConfig[]
+  hireRequirements                       HireRequirement[]
+  hireRequirementApprovals               HireRequirementApproval[]
+  hireRequisitions                       HireRequisition[]
+  hireRequisitionSkills                  HireRequisitionSkill[]
+  hireRequisitionRounds                  HireRequisitionRound[]
+  hireCandidates                         HireCandidate[]
+  hireCandidateRequisitions              HireCandidateRequisition[]
+  hireCandidateSkills                    HireCandidateSkill[]
+  hireCandidateSubmissions               HireCandidateSubmission[]
+  hireScreenings                         HireScreening[]
+  hireInterviewRounds                    HireInterviewRound[]
+  hireSelections                         HireSelection[]
+  hireOffers                             HireOffer[]
+  hireOnboardingCases                    HireOnboardingCase[]
+  hirePrejoinings                        HirePrejoining[]
+  hireOnboardingDocuments                HireOnboardingDocument[]
+  hireJoinings                           HireJoining[]
+  hireConversionEvents                   HireConversionEvent[]
+  hireFeeEvents                          HireFeeEvent[]
+  hireInvoices                           HireInvoice[]
+  hireInvoiceLines                       HireInvoiceLine[]
+  hireInductions                         HireInduction[]
+  hireAssetAllocations                   HireAssetAllocation[]
+  hireOnboardingCompletions              HireOnboardingCompletion[]
+  hireOffboardings                       HireOffboarding[]
   employees                              Employee[]
   settings                               TenantSettings?
   onboardingInvite                       TenantOnboardingInvite?
@@ -821,6 +1154,15 @@ model Tenant {
   scrumTaskLinks                         ScrumTaskLink[]
   scrumTimeLogs                          ScrumTimeLog[]
   scrumActivityEvents                    ScrumActivityEvent[]
+  hireActivityEvents                     HireActivityEvent[]
+  hirePlacements                         HirePlacement[]
+  hireContracts                          HireContract[]
+  hireContractTerms                      HireContractTerm[]
+  hireFeeTypes                           HireFeeType[]
+  hireTaxConfigs                         HireTaxConfig[]
+  hirePaymentModes                       HirePaymentMode[]
+  hirePayments                           HirePayment[]
+  hireCreditNotes                        HireCreditNote[]
 
   @@map("tenants")
 }
@@ -863,6 +1205,7 @@ model TenantSettings {
   birthdayUpcomingDays              Int                    @default(30) @map("birthday_upcoming_days")
   birthdayInAppNotificationsEnabled Boolean                @default(false) @map("birthday_in_app_notifications_enabled")
   birthdayEmailGreetingsEnabled     Boolean                @default(false) @map("birthday_email_greetings_enabled")
+  hireNotificationSettings          Json?                  @map("hire_notification_settings")
   onboardingCompleted               Boolean                @default(false) @map("onboarding_completed")
   createdAt                         DateTime               @default(now()) @map("created_at")
   updatedAt                         DateTime               @updatedAt @map("updated_at")
@@ -1267,74 +1610,1452 @@ model Membership {
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
-  tenant                           Tenant                           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user                             User                             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  employee                         Employee?
-  reviewedLeaveRequests            LeaveRequest[]                   @relation("LeaveRequestReviewedByMembership")
-  managerReviewedLeaveRequests     LeaveRequest[]                   @relation("LeaveRequestManagerReviewedByMembership")
-  hrReviewedLeaveRequests          LeaveRequest[]                   @relation("LeaveRequestHrReviewedByMembership")
-  cancelledLeaveRequests           LeaveRequest[]                   @relation("LeaveRequestCancelledByMembership")
-  updatedEmailTemplates            EmailTemplate[]
-  notificationRecipients           NotificationRecipient[]
-  pushDevices                      PushDevice[]
-  birthdayWishesSent               BirthdayWish[]
-  uploadedCelebrationAssets        EmployeeCelebrationAsset[]
-  createdAnnouncements             Announcement[]                   @relation("AnnouncementCreatedByMembership")
-  updatedAnnouncements             Announcement[]                   @relation("AnnouncementUpdatedByMembership")
-  announcementAttachments          AnnouncementAttachment[]         @relation("AnnouncementAttachmentUploadedByMembership")
-  announcementReadStatuses         AnnouncementReadStatus[]
-  announcementActivities           AnnouncementActivity[]           @relation("AnnouncementActivityActorMembership")
-  employeeDocumentEvents           EmployeeDocumentEvent[]
-  createdPayrollRuns               PayrollRun[]                     @relation("PayrollRunCreatedByMembership")
-  reviewedPayrollRuns              PayrollRun[]                     @relation("PayrollRunReviewedByMembership")
-  finalizedPayrollRuns             PayrollRun[]                     @relation("PayrollRunFinalizedByMembership")
-  createdHelpdeskTickets           HelpdeskTicket[]                 @relation("HelpdeskTicketCreatedByMembership")
-  lineManagedHelpdeskTickets       HelpdeskTicket[]                 @relation("HelpdeskTicketLineManagerMembership")
-  closedHelpdeskTickets            HelpdeskTicket[]                 @relation("HelpdeskTicketClosedByMembership")
-  helpdeskTicketReplies            HelpdeskTicketReply[]            @relation("HelpdeskTicketReplyAuthorMembership")
-  helpdeskTicketAttachments        HelpdeskTicketAttachment[]       @relation("HelpdeskTicketAttachmentUploadedByMembership")
-  helpdeskTicketActivities         HelpdeskTicketActivity[]         @relation("HelpdeskTicketActivityActorMembership")
-  createdWorkCategories            WorkCategory[]                   @relation("WorkCategoryCreatedByMembership")
-  createdWorkTasks                 WorkTask[]                       @relation("WorkTaskCreatedByMembership")
-  assignedWorkTasks                WorkTask[]                       @relation("WorkTaskAssignedToMembership")
-  delegatedWorkTasks               WorkTask[]                       @relation("WorkTaskAssignedByMembership")
-  workTimeLogs                     WorkTimeLog[]
-  workActivityEvents               WorkActivityEvent[]
-  createdWorkspaceClients          WorkspaceClient[]                @relation("WorkspaceClientCreatedByMembership")
-  createdWorkspaceClientContacts   WorkspaceClientContact[]         @relation("WorkspaceClientContactCreatedByMembership")
-  createdWorkspaceProjects         WorkspaceProject[]               @relation("WorkspaceProjectCreatedByMembership")
-  addedWorkspaceProjectMembers     WorkspaceProjectMember[]         @relation("WorkspaceProjectMemberAddedByMembership")
-  removedWorkspaceProjectMembers   WorkspaceProjectMember[]         @relation("WorkspaceProjectMemberRemovedByMembership")
-  createdTenantDocuments           TenantDocument[]                 @relation("TenantDocumentCreatedByMembership")
-  createdTenantDocumentVersions    TenantDocumentVersion[]          @relation("TenantDocumentVersionCreatedByMembership")
-  assetAllocations                 EmployeeAssetAllocation[]        @relation("EmployeeAssetAllocationAllocatedByMembership")
-  assetSpaceAllocations            AssetSpaceAllocation[]           @relation("AssetSpaceAllocationAllocatedByMembership")
-  assetEvents                      EmployeeAssetEvent[]             @relation("EmployeeAssetEventActorMembership")
-  assetEventImages                 EmployeeAssetEventImage[]        @relation("EmployeeAssetEventImageUploadedByMembership")
-  assetMaintenanceEvents           AssetMaintenanceEvent[]          @relation("AssetMaintenanceEventActorMembership")
-  assetMaintenanceEventImages      AssetMaintenanceEventImage[]     @relation("AssetMaintenanceEventImageUploadedByMembership")
-  approvedAssetDisposals           AssetDisposal[]                  @relation("AssetDisposalApprovedByMembership")
-  assetDisposalImages              AssetDisposalImage[]             @relation("AssetDisposalImageUploadedByMembership")
-  inventoryTransactionsCreated     InventoryTransaction[]           @relation("InventoryTransactionActorMembership")
-  createdScrumProjects             ScrumProject[]                   @relation("ScrumProjectCreatedByMembership")
-  scrumProjectMembers              ScrumProjectMember[]
-  createdScrumStories              ScrumStory[]                     @relation("ScrumStoryCreatedByMembership")
-  scrumStoryAttachments            ScrumStoryAttachment[]           @relation("ScrumStoryAttachmentUploadedByMembership")
-  createdScrumTasks                ScrumTask[]                      @relation("ScrumTaskCreatedByMembership")
-  scrumStoryComments               ScrumStoryComment[]
-  scrumTaskComments                ScrumTaskComment[]
-  scrumTimeLogs                    ScrumTimeLog[]
-  scrumActivityEvents              ScrumActivityEvent[]
-  submittedAttendanceCorrections   AttendanceCorrectionRequest[]    @relation("AttendanceCorrectionSubmittedByMembership")
-  approvedAttendanceCorrections    AttendanceCorrectionRequest[]    @relation("AttendanceCorrectionApprovedByMembership")
-  rejectedAttendanceCorrections    AttendanceCorrectionRequest[]    @relation("AttendanceCorrectionRejectedByMembership")
-  createdLeaveRequests             LeaveRequest[]                   @relation("LeaveRequestCreatedByMembership")
-  submittedPerformanceReviewStages EmployeePerformanceReviewStage[] @relation("PerformanceReviewStageSubmittedByMembership")
+  tenant                             Tenant                           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user                               User                             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  employee                           Employee?
+  reviewedLeaveRequests              LeaveRequest[]                   @relation("LeaveRequestReviewedByMembership")
+  managerReviewedLeaveRequests       LeaveRequest[]                   @relation("LeaveRequestManagerReviewedByMembership")
+  hrReviewedLeaveRequests            LeaveRequest[]                   @relation("LeaveRequestHrReviewedByMembership")
+  cancelledLeaveRequests             LeaveRequest[]                   @relation("LeaveRequestCancelledByMembership")
+  updatedEmailTemplates              EmailTemplate[]
+  notificationRecipients             NotificationRecipient[]
+  pushDevices                        PushDevice[]
+  birthdayWishesSent                 BirthdayWish[]
+  uploadedCelebrationAssets          EmployeeCelebrationAsset[]
+  createdAnnouncements               Announcement[]                   @relation("AnnouncementCreatedByMembership")
+  updatedAnnouncements               Announcement[]                   @relation("AnnouncementUpdatedByMembership")
+  announcementAttachments            AnnouncementAttachment[]         @relation("AnnouncementAttachmentUploadedByMembership")
+  announcementReadStatuses           AnnouncementReadStatus[]
+  announcementActivities             AnnouncementActivity[]           @relation("AnnouncementActivityActorMembership")
+  employeeDocumentEvents             EmployeeDocumentEvent[]
+  createdPayrollRuns                 PayrollRun[]                     @relation("PayrollRunCreatedByMembership")
+  reviewedPayrollRuns                PayrollRun[]                     @relation("PayrollRunReviewedByMembership")
+  finalizedPayrollRuns               PayrollRun[]                     @relation("PayrollRunFinalizedByMembership")
+  createdHelpdeskTickets             HelpdeskTicket[]                 @relation("HelpdeskTicketCreatedByMembership")
+  lineManagedHelpdeskTickets         HelpdeskTicket[]                 @relation("HelpdeskTicketLineManagerMembership")
+  closedHelpdeskTickets              HelpdeskTicket[]                 @relation("HelpdeskTicketClosedByMembership")
+  helpdeskTicketReplies              HelpdeskTicketReply[]            @relation("HelpdeskTicketReplyAuthorMembership")
+  helpdeskTicketAttachments          HelpdeskTicketAttachment[]       @relation("HelpdeskTicketAttachmentUploadedByMembership")
+  helpdeskTicketActivities           HelpdeskTicketActivity[]         @relation("HelpdeskTicketActivityActorMembership")
+  createdWorkCategories              WorkCategory[]                   @relation("WorkCategoryCreatedByMembership")
+  createdWorkTasks                   WorkTask[]                       @relation("WorkTaskCreatedByMembership")
+  assignedWorkTasks                  WorkTask[]                       @relation("WorkTaskAssignedToMembership")
+  delegatedWorkTasks                 WorkTask[]                       @relation("WorkTaskAssignedByMembership")
+  workTimeLogs                       WorkTimeLog[]
+  workActivityEvents                 WorkActivityEvent[]
+  createdWorkspaceClients            WorkspaceClient[]                @relation("WorkspaceClientCreatedByMembership")
+  createdWorkspaceClientContacts     WorkspaceClientContact[]         @relation("WorkspaceClientContactCreatedByMembership")
+  createdWorkspaceProjects           WorkspaceProject[]               @relation("WorkspaceProjectCreatedByMembership")
+  addedWorkspaceProjectMembers       WorkspaceProjectMember[]         @relation("WorkspaceProjectMemberAddedByMembership")
+  removedWorkspaceProjectMembers     WorkspaceProjectMember[]         @relation("WorkspaceProjectMemberRemovedByMembership")
+  createdTenantDocuments             TenantDocument[]                 @relation("TenantDocumentCreatedByMembership")
+  createdTenantDocumentVersions      TenantDocumentVersion[]          @relation("TenantDocumentVersionCreatedByMembership")
+  assetAllocations                   EmployeeAssetAllocation[]        @relation("EmployeeAssetAllocationAllocatedByMembership")
+  assetSpaceAllocations              AssetSpaceAllocation[]           @relation("AssetSpaceAllocationAllocatedByMembership")
+  assetEvents                        EmployeeAssetEvent[]             @relation("EmployeeAssetEventActorMembership")
+  assetEventImages                   EmployeeAssetEventImage[]        @relation("EmployeeAssetEventImageUploadedByMembership")
+  assetMaintenanceEvents             AssetMaintenanceEvent[]          @relation("AssetMaintenanceEventActorMembership")
+  assetMaintenanceEventImages        AssetMaintenanceEventImage[]     @relation("AssetMaintenanceEventImageUploadedByMembership")
+  approvedAssetDisposals             AssetDisposal[]                  @relation("AssetDisposalApprovedByMembership")
+  assetDisposalImages                AssetDisposalImage[]             @relation("AssetDisposalImageUploadedByMembership")
+  inventoryTransactionsCreated       InventoryTransaction[]           @relation("InventoryTransactionActorMembership")
+  createdScrumProjects               ScrumProject[]                   @relation("ScrumProjectCreatedByMembership")
+  scrumProjectMembers                ScrumProjectMember[]
+  createdScrumStories                ScrumStory[]                     @relation("ScrumStoryCreatedByMembership")
+  scrumStoryAttachments              ScrumStoryAttachment[]           @relation("ScrumStoryAttachmentUploadedByMembership")
+  createdScrumTasks                  ScrumTask[]                      @relation("ScrumTaskCreatedByMembership")
+  scrumStoryComments                 ScrumStoryComment[]
+  scrumTaskComments                  ScrumTaskComment[]
+  scrumTimeLogs                      ScrumTimeLog[]
+  scrumActivityEvents                ScrumActivityEvent[]
+  moduleRoleAssignments              ModuleRoleAssignment[]           @relation("ModuleRoleAssignmentMembership")
+  assignedModuleRoleAssignments      ModuleRoleAssignment[]           @relation("ModuleRoleAssignmentAssignedByMembership")
+  hireActivityEvents                 HireActivityEvent[]              @relation("HireActivityEventActorMembership")
+  hireClientsOwned                   HireClient[]                     @relation("HireClientAccountOwnerMembership")
+  createdHireRequirements            HireRequirement[]                @relation("HireRequirementCreatedByMembership")
+  reviewedHireRequirements           HireRequirement[]                @relation("HireRequirementReviewedByMembership")
+  actedHireRequirementApprovals      HireRequirementApproval[]        @relation("HireRequirementApprovalActorMembership")
+  createdHireRequisitions            HireRequisition[]                @relation("HireRequisitionCreatedByMembership")
+  ownedHireRequisitions              HireRequisition[]                @relation("HireRequisitionAccountOwnerMembership")
+  ownedHireCandidates                HireCandidate[]                  @relation("HireCandidateOwnerMembership")
+  createdHireCandidates              HireCandidate[]                  @relation("HireCandidateCreatedByMembership")
+  updatedHireCandidates              HireCandidate[]                  @relation("HireCandidateUpdatedByMembership")
+  ownedHireCandidateRequisitions     HireCandidateRequisition[]       @relation("HireCandidateRequisitionOwnerMembership")
+  submittedHireCandidateSubmissions  HireCandidateSubmission[]        @relation("HireCandidateSubmissionSubmittedByMembership")
+  hireScreenings                     HireScreening[]                  @relation("HireScreeningScreenedByMembership")
+  hireInterviewRoundsScheduled       HireInterviewRound[]             @relation("HireInterviewRoundScheduledByMembership")
+  recommendedHireSelections          HireSelection[]                  @relation("HireSelectionRecommendedByMembership")
+  approvedHireSelections             HireSelection[]                  @relation("HireSelectionApprovedByMembership")
+  createdHireOffers                  HireOffer[]                      @relation("HireOfferCreatedByMembership")
+  approvedHireOffers                 HireOffer[]                      @relation("HireOfferApprovedByMembership")
+  releasedHireOffers                 HireOffer[]                      @relation("HireOfferReleasedByMembership")
+  respondedHireOffers                HireOffer[]                      @relation("HireOfferRespondedByMembership")
+  startedHireOnboardingCases         HireOnboardingCase[]             @relation("HireOnboardingCaseStartedByMembership")
+  verifiedHireOnboardingDocuments    HireOnboardingDocument[]         @relation("HireOnboardingDocumentVerifiedByMembership")
+  submittedAttendanceCorrections     AttendanceCorrectionRequest[]    @relation("AttendanceCorrectionSubmittedByMembership")
+  approvedAttendanceCorrections      AttendanceCorrectionRequest[]    @relation("AttendanceCorrectionApprovedByMembership")
+  rejectedAttendanceCorrections      AttendanceCorrectionRequest[]    @relation("AttendanceCorrectionRejectedByMembership")
+  createdLeaveRequests               LeaveRequest[]                   @relation("LeaveRequestCreatedByMembership")
+  submittedPerformanceReviewStages   EmployeePerformanceReviewStage[] @relation("PerformanceReviewStageSubmittedByMembership")
+  createdHireInvoices                HireInvoice[]                    @relation("HireInvoiceCreatedByMembership")
+  approvedHireInvoices               HireInvoice[]                    @relation("HireInvoiceApprovedByMembership")
+  recordedHirePayments               HirePayment[]                    @relation("HirePaymentRecordedByMembership")
+  createdHireCreditNotes             HireCreditNote[]                 @relation("HireCreditNoteCreatedByMembership")
 
   @@unique([tenantId, userId])
   @@index([tenantId])
   @@index([userId])
   @@map("memberships")
+}
+
+model ModuleRoleAssignment {
+  id                     String                     @id @default(cuid())
+  tenantId               String                     @map("tenant_id")
+  membershipId           String                     @map("membership_id")
+  moduleKey              String                     @map("module_key")
+  roleKey                String                     @map("role_key")
+  status                 ModuleRoleAssignmentStatus @default(active)
+  assignedByMembershipId String?                    @map("assigned_by_membership_id")
+  revokedAt              DateTime?                  @map("revoked_at")
+  createdAt              DateTime                   @default(now()) @map("created_at")
+  updatedAt              DateTime                   @updatedAt @map("updated_at")
+
+  tenant               Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  membership           Membership  @relation("ModuleRoleAssignmentMembership", fields: [membershipId], references: [id], onDelete: Cascade)
+  assignedByMembership Membership? @relation("ModuleRoleAssignmentAssignedByMembership", fields: [assignedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, membershipId, moduleKey, roleKey])
+  @@index([tenantId, moduleKey, roleKey, status])
+  @@index([tenantId, membershipId, status])
+  @@index([assignedByMembershipId])
+  @@map("module_role_assignments")
+}
+
+model HireActivityEvent {
+  id                String   @id @default(cuid())
+  tenantId          String   @map("tenant_id")
+  entityType        String   @map("entity_type")
+  entityId          String   @map("entity_id")
+  actorMembershipId String?  @map("actor_membership_id")
+  eventType         String   @map("event_type")
+  metadata          Json     @default("{}")
+  createdAt         DateTime @default(now()) @map("created_at")
+
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  actorMembership Membership? @relation("HireActivityEventActorMembership", fields: [actorMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, entityType, entityId, createdAt])
+  @@index([tenantId, eventType, createdAt])
+  @@index([actorMembershipId])
+  @@map("hire_activity_events")
+}
+
+model HireClient {
+  id                       String           @id @default(cuid())
+  tenantId                 String           @map("tenant_id")
+  name                     String
+  code                     String
+  status                   HireClientStatus @default(active)
+  gstin                    String?
+  accountOwnerMembershipId String?          @map("account_owner_membership_id")
+  isInternalOrg            Boolean          @default(false) @map("is_internal_org")
+  internalOrgKey           String?          @map("internal_org_key")
+  createdAt                DateTime         @default(now()) @map("created_at")
+  updatedAt                DateTime         @updatedAt @map("updated_at")
+
+  tenant        Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  accountOwner  Membership?               @relation("HireClientAccountOwnerMembership", fields: [accountOwnerMembershipId], references: [id], onDelete: SetNull)
+  locations     HireClientLocation[]
+  contacts      HireClientContact[]
+  billingConfig HireClientBillingConfig?
+  roundConfigs  HireClientRoundConfig[]
+  requirements  HireRequirement[]
+  requisitions  HireRequisition[]
+  placements    HirePlacement[]
+  contracts     HireContract[]
+  feeEvents     HireFeeEvent[]
+  invoices      HireInvoice[]
+  creditNotes   HireCreditNote[]
+
+  @@unique([tenantId, code])
+  @@unique([tenantId, internalOrgKey])
+  @@index([tenantId, status, name])
+  @@index([accountOwnerMembershipId])
+  @@map("hire_clients")
+}
+
+model HireClientLocation {
+  id        String           @id @default(cuid())
+  tenantId  String           @map("tenant_id")
+  clientId  String           @map("client_id")
+  label     String
+  address   String?
+  cityId    String?          @map("city_id")
+  status    HireMasterStatus @default(active)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client HireClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  city   HireCity?  @relation(fields: [cityId], references: [id], onDelete: SetNull)
+  requisitions HireRequisition[]
+
+  @@index([tenantId, clientId, status])
+  @@index([tenantId, cityId])
+  @@map("hire_client_locations")
+}
+
+model HireClientContact {
+  id        String           @id @default(cuid())
+  tenantId  String           @map("tenant_id")
+  clientId  String           @map("client_id")
+  name      String
+  roleTitle String?          @map("role_title")
+  email     String?
+  phone     String?
+  isPrimary Boolean          @default(false) @map("is_primary")
+  status    HireMasterStatus @default(active)
+  createdAt DateTime         @default(now()) @map("created_at")
+  updatedAt DateTime         @updatedAt @map("updated_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client HireClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  candidateSubmissions HireCandidateSubmission[]
+
+  @@index([tenantId, clientId, status])
+  @@index([tenantId, email])
+  @@map("hire_client_contacts")
+}
+
+model HireClientBillingConfig {
+  id                          String   @id @default(cuid())
+  tenantId                    String   @map("tenant_id")
+  clientId                    String   @unique @map("client_id")
+  defaultCommercialModel       String   @map("default_commercial_model")
+  defaultRateBasis             String?  @map("default_rate_basis")
+  defaultRateValue             Decimal? @map("default_rate_value") @db.Decimal(12, 2)
+  paymentTermsDays             Int      @default(30) @map("payment_terms_days")
+  conversionDefaultEligible    Boolean  @default(false) @map("conversion_default_eligible")
+  conversionDefaultWindowBasis String?  @map("conversion_default_window_basis")
+  conversionDefaultWindowDays  Int?     @map("conversion_default_window_days")
+  conversionDefaultFeeBasis    String?  @map("conversion_default_fee_basis")
+  conversionDefaultFeeValue    Decimal? @map("conversion_default_fee_value") @db.Decimal(12, 2)
+  replacementGuaranteeDays     Int      @default(90) @map("replacement_guarantee_days")
+  overheadPercent              Decimal? @map("overhead_percent") @db.Decimal(5, 2)
+  gstin                        String?
+  createdAt                    DateTime @default(now()) @map("created_at")
+  updatedAt                    DateTime @updatedAt @map("updated_at")
+
+  tenant Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client HireClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, clientId])
+  @@map("hire_client_billing_configs")
+}
+
+model HireClientRoundConfig {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  clientId     String           @map("client_id")
+  roleFamilyId String?          @map("role_family_id")
+  orderedRounds Json            @default("[]") @map("ordered_rounds")
+  status       HireMasterStatus @default(active)
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  tenant     Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client     HireClient       @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  roleFamily HireDesignation? @relation(fields: [roleFamilyId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, clientId, roleFamilyId])
+  @@index([tenantId, clientId, status])
+  @@index([tenantId, roleFamilyId])
+  @@map("hire_client_round_configs")
+}
+
+model HireRequirement {
+  id                     String                @id @default(cuid())
+  tenantId               String                @map("tenant_id")
+  kind                   HireRequirementKind
+  status                 HireRequirementStatus @default(draft)
+  title                  String
+  clientId               String?               @map("client_id")
+  departmentId           String?               @map("department_id")
+  requestPayload         Json                  @default("{}") @map("request_payload")
+  rejectionReason        String?               @map("rejection_reason")
+  createdByMembershipId  String?               @map("created_by_membership_id")
+  reviewedByMembershipId String?               @map("reviewed_by_membership_id")
+  reviewedAt             DateTime?             @map("reviewed_at")
+  clientReference        String?               @map("client_reference")
+  requisitionId          String?               @unique @map("requisition_id")
+  createdAt              DateTime              @default(now()) @map("created_at")
+  updatedAt              DateTime              @updatedAt @map("updated_at")
+
+  tenant      Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client      HireClient?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  createdBy   Membership?      @relation("HireRequirementCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
+  reviewedBy  Membership?      @relation("HireRequirementReviewedByMembership", fields: [reviewedByMembershipId], references: [id], onDelete: SetNull)
+  requisition HireRequisition? @relation(fields: [requisitionId], references: [id], onDelete: SetNull)
+  approvals   HireRequirementApproval[]
+
+  @@index([tenantId, kind, status, createdAt])
+  @@index([tenantId, clientId, status])
+  @@index([tenantId, departmentId, status])
+  @@index([createdByMembershipId])
+  @@index([reviewedByMembershipId])
+  @@map("hire_requirements")
+}
+
+model HireRequirementApproval {
+  id                String                        @id @default(cuid())
+  tenantId          String                        @map("tenant_id")
+  requirementId     String                        @map("requirement_id")
+  stepOrder         Int                           @map("step_order")
+  approverRole      String                        @map("approver_role")
+  status            HireRequirementApprovalStatus @default(pending)
+  actedByMembershipId String?                     @map("acted_by_membership_id")
+  actedAt           DateTime?                     @map("acted_at")
+  remarks           String?
+  createdAt         DateTime                      @default(now()) @map("created_at")
+  updatedAt         DateTime                      @updatedAt @map("updated_at")
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requirement HireRequirement @relation(fields: [requirementId], references: [id], onDelete: Cascade)
+  actedBy     Membership?     @relation("HireRequirementApprovalActorMembership", fields: [actedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, requirementId, stepOrder])
+  @@index([tenantId, requirementId, status])
+  @@index([actedByMembershipId])
+  @@map("hire_requirement_approvals")
+}
+
+model HireRequisition {
+  id                         String                  @id @default(cuid())
+  tenantId                   String                  @map("tenant_id")
+  requisitionCode            String                  @map("requisition_code")
+  hiringStream               HireHiringStream        @map("hiring_stream")
+  clientId                   String                  @map("client_id")
+  positionTitle              String                  @map("position_title")
+  roleFamilyId               String?                 @map("role_family_id")
+  experienceMinYears         Decimal?                @map("experience_min_years") @db.Decimal(4, 1)
+  experienceMaxYears         Decimal?                @map("experience_max_years") @db.Decimal(4, 1)
+  numberOfPositions          Int                     @default(1) @map("number_of_positions")
+  targetJoiningDate          DateTime?               @map("target_joining_date")
+  budgetOrRateMonthlyInr     Decimal?                @map("budget_or_rate_monthly_inr") @db.Decimal(12, 2)
+  workModel                  String?                 @map("work_model")
+  shift                      String?
+  payrollRelationship        HirePayrollRelationship @map("payroll_relationship")
+  commercialModel            HireCommercialModel     @map("commercial_model")
+  derivedEmployeeCategory    HireEmployeeCategory    @map("derived_employee_category")
+  rateBasis                  String?                 @map("rate_basis")
+  rateValue                  Decimal?                @map("rate_value") @db.Decimal(12, 2)
+  paymentTermsDays           Int?                    @map("payment_terms_days")
+  replacementGuaranteeDays   Int?                    @map("replacement_guarantee_days")
+  overheadPercent            Decimal?                @map("overhead_percent") @db.Decimal(5, 2)
+  conversionFeeEligible      Boolean                 @default(false) @map("conversion_fee_eligible")
+  conversionWindowBasis      String?                 @map("conversion_window_basis")
+  conversionWindowDays       Int?                    @map("conversion_window_days")
+  conversionFeeBasis         String?                 @map("conversion_fee_basis")
+  conversionFeeValue         Decimal?                @map("conversion_fee_value") @db.Decimal(12, 2)
+  billingGstin               String?                 @map("billing_gstin")
+  commercialNotes            String?                 @map("commercial_notes")
+  departmentId               String?                 @map("department_id")
+  reportingManagerEmployeeId String?                 @map("reporting_manager_employee_id")
+  clientLocationId           String?                 @map("client_location_id")
+  spocContactIds             Json                    @default("[]") @map("spoc_contact_ids")
+  contractTerm               String?                 @map("contract_term")
+  conversionClause           Json                    @default("{}") @map("conversion_clause")
+  accountOwnerMembershipId   String?                 @map("account_owner_membership_id")
+  status                     HireRequisitionStatus   @default(draft)
+  positionsFilled            Int                     @default(0) @map("positions_filled")
+  createdByMembershipId      String?                 @map("created_by_membership_id")
+  holdReason                 String?                 @map("hold_reason")
+  closedAt                   DateTime?               @map("closed_at")
+  cancelledAt                DateTime?               @map("cancelled_at")
+  clientReference            String?                 @map("client_reference")
+  createdAt                  DateTime                @default(now()) @map("created_at")
+  updatedAt                  DateTime                @updatedAt @map("updated_at")
+
+  tenant          Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client          HireClient            @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  roleFamily      HireDesignation?      @relation(fields: [roleFamilyId], references: [id], onDelete: SetNull)
+  clientLocation  HireClientLocation?   @relation(fields: [clientLocationId], references: [id], onDelete: SetNull)
+  createdBy       Membership?           @relation("HireRequisitionCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
+  accountOwner    Membership?           @relation("HireRequisitionAccountOwnerMembership", fields: [accountOwnerMembershipId], references: [id], onDelete: SetNull)
+  sourceRequirement HireRequirement?
+  skills          HireRequisitionSkill[]
+  rounds          HireRequisitionRound[]
+  candidateLinks  HireCandidateRequisition[]
+
+  @@unique([tenantId, requisitionCode])
+  @@index([tenantId, clientId, status])
+  @@index([tenantId, hiringStream, status])
+  @@index([tenantId, accountOwnerMembershipId, status])
+  @@index([roleFamilyId])
+  @@index([clientLocationId])
+  @@index([createdByMembershipId])
+  @@map("hire_requisitions")
+}
+
+model HireRequisitionSkill {
+  id            String   @id @default(cuid())
+  tenantId      String   @map("tenant_id")
+  requisitionId String   @map("requisition_id")
+  skillId       String   @map("skill_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requisition HireRequisition @relation(fields: [requisitionId], references: [id], onDelete: Cascade)
+  skill       HireSkill       @relation(fields: [skillId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, requisitionId, skillId])
+  @@index([tenantId, skillId])
+  @@map("hire_requisition_skills")
+}
+
+model HireRequisitionRound {
+  id            String             @id @default(cuid())
+  tenantId      String             @map("tenant_id")
+  requisitionId String             @map("requisition_id")
+  sequence      Int
+  roundTypeId   String             @map("round_type_id")
+  conductor     HireRoundConductor
+  isCustom      Boolean            @default(false) @map("is_custom")
+  customLabel   String?            @map("custom_label")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requisition HireRequisition @relation(fields: [requisitionId], references: [id], onDelete: Cascade)
+  roundType   HireRoundType   @relation(fields: [roundTypeId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, requisitionId, sequence])
+  @@index([tenantId, roundTypeId])
+  @@map("hire_requisition_rounds")
+}
+
+model HireCandidate {
+  id                             String   @id @default(cuid())
+  tenantId                       String   @map("tenant_id")
+  fullName                       String   @map("full_name")
+  phone                          String?
+  email                          String?
+  currentCityId                  String?  @map("current_city_id")
+  currentCtcMonthlyInr           Decimal? @map("current_ctc_monthly_inr") @db.Decimal(12, 2)
+  expectedCtcMonthlyInr          Decimal? @map("expected_ctc_monthly_inr") @db.Decimal(12, 2)
+  totalExperienceYears           Decimal? @map("total_experience_years") @db.Decimal(4, 1)
+  relevantExperienceYears        Decimal? @map("relevant_experience_years") @db.Decimal(4, 1)
+  noticePeriodId                 String?  @map("notice_period_id")
+  ownerMembershipId              String?  @map("owner_membership_id")
+  positionTitle                  String?  @map("position_title")
+  candidateDate                  DateTime @default(now()) @map("candidate_date")
+  defaultSourceChannelId         String?  @map("default_source_channel_id")
+  remarks                        String?
+  resumeFileRef                  String?  @map("resume_file_ref")
+  isFlagged                      Boolean  @default(false) @map("is_flagged")
+  duplicateOverrideJustification String?  @map("duplicate_override_justification")
+  createdByMembershipId          String?  @map("created_by_membership_id")
+  updatedByMembershipId          String?  @map("updated_by_membership_id")
+  createdAt                      DateTime @default(now()) @map("created_at")
+  updatedAt                      DateTime @updatedAt @map("updated_at")
+
+  tenant           Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  currentCity      HireCity?                  @relation(fields: [currentCityId], references: [id], onDelete: SetNull)
+  noticePeriod     HireNoticePeriod?          @relation(fields: [noticePeriodId], references: [id], onDelete: SetNull)
+  owner            Membership?                @relation("HireCandidateOwnerMembership", fields: [ownerMembershipId], references: [id], onDelete: SetNull)
+  defaultSourceChannel HireSourceChannel?      @relation(fields: [defaultSourceChannelId], references: [id], onDelete: SetNull)
+  createdBy        Membership?                @relation("HireCandidateCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
+  updatedBy        Membership?                @relation("HireCandidateUpdatedByMembership", fields: [updatedByMembershipId], references: [id], onDelete: SetNull)
+  skills           HireCandidateSkill[]
+  requisitionLinks HireCandidateRequisition[]
+
+  @@index([tenantId, email])
+  @@index([tenantId, phone])
+  @@index([tenantId, ownerMembershipId])
+  @@index([tenantId, defaultSourceChannelId])
+  @@index([tenantId, positionTitle])
+  @@index([tenantId, candidateDate])
+  @@index([createdByMembershipId])
+  @@index([updatedByMembershipId])
+  @@index([tenantId, isFlagged])
+  @@map("hire_candidates")
+}
+
+model HireCandidateSkill {
+  id          String   @id @default(cuid())
+  tenantId    String   @map("tenant_id")
+  candidateId String   @map("candidate_id")
+  skillId     String   @map("skill_id")
+  isPrimary   Boolean  @default(false) @map("is_primary")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  tenant    Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  candidate HireCandidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  skill     HireSkill     @relation(fields: [skillId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, candidateId, skillId])
+  @@index([tenantId, skillId])
+  @@map("hire_candidate_skills")
+}
+
+model HireCandidateRequisition {
+  id                         String                         @id @default(cuid())
+  tenantId                   String                         @map("tenant_id")
+  candidateId                String                         @map("candidate_id")
+  requisitionId              String                         @map("requisition_id")
+  sourceChannelId            String?                        @map("source_channel_id")
+  sourceSubValue             String?                        @map("source_sub_value")
+  status                     HireCandidateRequisitionStatus @default(sourced)
+  applicationDate            DateTime                       @default(now()) @map("application_date")
+  resumeSharedToClientDate   DateTime?                      @map("resume_shared_to_client_date")
+  ownerMembershipId          String?                        @map("owner_membership_id")
+  onHoldDueToRequirement     Boolean                        @default(false) @map("on_hold_due_to_requirement")
+  createdAt                  DateTime                       @default(now()) @map("created_at")
+  updatedAt                  DateTime                       @updatedAt @map("updated_at")
+
+  tenant        Tenant            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  candidate     HireCandidate     @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+  requisition   HireRequisition   @relation(fields: [requisitionId], references: [id], onDelete: Cascade)
+  sourceChannel HireSourceChannel? @relation(fields: [sourceChannelId], references: [id], onDelete: SetNull)
+  owner         Membership?       @relation("HireCandidateRequisitionOwnerMembership", fields: [ownerMembershipId], references: [id], onDelete: SetNull)
+  screenings    HireScreening[]
+  interviewRounds HireInterviewRound[]
+  submissions   HireCandidateSubmission[]
+  selection     HireSelection?
+  offers        HireOffer[]
+  onboardingCases HireOnboardingCase[]
+  placement     HirePlacement?
+
+  @@unique([tenantId, candidateId, requisitionId])
+  @@index([tenantId, requisitionId, status])
+  @@index([tenantId, ownerMembershipId, status])
+  @@index([tenantId, sourceChannelId])
+  @@map("hire_candidate_requisitions")
+}
+
+model HireSelection {
+  id                               String                                @id @default(cuid())
+  tenantId                         String                                @map("tenant_id")
+  candidateRequisitionId           String                                @unique @map("candidate_requisition_id")
+  decision                         HireSelectionDecision                 @default(recommended)
+  clientConfirmationStatus         HireSelectionClientConfirmationStatus @default(not_required) @map("client_confirmation_status")
+  recommendedCompMonthlyInr        Decimal?                              @map("recommended_comp_monthly_inr") @db.Decimal(12, 2)
+  recommendationRemarks            String?                               @map("recommendation_remarks")
+  recommendedByMembershipId        String?                               @map("recommended_by_membership_id")
+  recommendedAt                    DateTime                              @default(now()) @map("recommended_at")
+  approvedByMembershipId           String?                               @map("approved_by_membership_id")
+  approvedAt                       DateTime?                             @map("approved_at")
+  notApprovedAt                    DateTime?                             @map("not_approved_at")
+  decisionRemarks                  String?                               @map("decision_remarks")
+  clientConfirmedAt                DateTime?                             @map("client_confirmed_at")
+  clientConfirmationRemarks        String?                               @map("client_confirmation_remarks")
+  createdAt                        DateTime                              @default(now()) @map("created_at")
+  updatedAt                        DateTime                              @updatedAt @map("updated_at")
+
+  tenant               Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  candidateRequisition HireCandidateRequisition @relation(fields: [candidateRequisitionId], references: [id], onDelete: Cascade)
+  recommendedBy        Membership?              @relation("HireSelectionRecommendedByMembership", fields: [recommendedByMembershipId], references: [id], onDelete: SetNull)
+  approvedBy           Membership?              @relation("HireSelectionApprovedByMembership", fields: [approvedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, decision, recommendedAt])
+  @@index([tenantId, clientConfirmationStatus])
+  @@index([tenantId, approvedByMembershipId])
+  @@map("hire_selections")
+}
+
+model HireOffer {
+  id                            String          @id @default(cuid())
+  tenantId                      String          @map("tenant_id")
+  candidateRequisitionId        String          @map("candidate_requisition_id")
+  version                       Int
+  status                        HireOfferStatus @default(draft)
+  candidateCompMonthlyInr       Decimal?        @map("candidate_comp_monthly_inr") @db.Decimal(12, 2)
+  candidateAnnualCtcInr         Decimal?        @map("candidate_annual_ctc_inr") @db.Decimal(14, 2)
+  clientBillingRateMonthlyInr   Decimal?        @map("client_billing_rate_monthly_inr") @db.Decimal(12, 2)
+  joiningDate                   DateTime?       @map("joining_date")
+  expiryAt                      DateTime?       @map("expiry_at")
+  releaseRemarks                String?         @map("release_remarks")
+  approvalRemarks               String?         @map("approval_remarks")
+  responseRemarks               String?         @map("response_remarks")
+  revisionReason                String?         @map("revision_reason")
+  declineReasonId               String?         @map("decline_reason_id")
+  createdByMembershipId         String?         @map("created_by_membership_id")
+  approvedByMembershipId        String?         @map("approved_by_membership_id")
+  releasedByMembershipId        String?         @map("released_by_membership_id")
+  respondedByMembershipId       String?         @map("responded_by_membership_id")
+  approvedAt                    DateTime?       @map("approved_at")
+  releasedAt                    DateTime?       @map("released_at")
+  respondedAt                   DateTime?       @map("responded_at")
+  createdAt                     DateTime        @default(now()) @map("created_at")
+  updatedAt                     DateTime        @updatedAt @map("updated_at")
+
+  tenant               Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  candidateRequisition HireCandidateRequisition @relation(fields: [candidateRequisitionId], references: [id], onDelete: Cascade)
+  createdBy            Membership?              @relation("HireOfferCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
+  approvedBy           Membership?              @relation("HireOfferApprovedByMembership", fields: [approvedByMembershipId], references: [id], onDelete: SetNull)
+  releasedBy           Membership?              @relation("HireOfferReleasedByMembership", fields: [releasedByMembershipId], references: [id], onDelete: SetNull)
+  respondedBy          Membership?              @relation("HireOfferRespondedByMembership", fields: [respondedByMembershipId], references: [id], onDelete: SetNull)
+  onboardingCase       HireOnboardingCase?
+  placement            HirePlacement?
+
+  @@unique([tenantId, candidateRequisitionId, version])
+  @@index([tenantId, candidateRequisitionId, status])
+  @@index([tenantId, status, expiryAt])
+  @@index([tenantId, createdByMembershipId])
+  @@index([tenantId, approvedByMembershipId])
+  @@map("hire_offers")
+}
+
+model HireOnboardingCase {
+  id                          String                   @id @default(cuid())
+  tenantId                    String                   @map("tenant_id")
+  candidateRequisitionId      String                   @map("candidate_requisition_id")
+  offerId                     String                   @unique @map("offer_id")
+  employeeCategory            String                   @map("employee_category")
+  track                       HireOnboardingTrack
+  overallStatus               HireOnboardingCaseStatus @default(initiated) @map("overall_status")
+  employeeId                  String?                  @map("employee_id")
+  placementId                 String?                  @unique @map("placement_id")
+  startedByMembershipId       String?                  @map("started_by_membership_id")
+  createdAt                   DateTime                 @default(now()) @map("created_at")
+  updatedAt                   DateTime                 @updatedAt @map("updated_at")
+
+  tenant               Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  candidateRequisition HireCandidateRequisition @relation(fields: [candidateRequisitionId], references: [id], onDelete: Cascade)
+  offer                HireOffer                @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  employee             Employee?                @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+  placement            HirePlacement?           @relation(fields: [placementId], references: [id], onDelete: SetNull)
+  startedBy            Membership?              @relation("HireOnboardingCaseStartedByMembership", fields: [startedByMembershipId], references: [id], onDelete: SetNull)
+  prejoining           HirePrejoining?
+  documents            HireOnboardingDocument[]
+  joining              HireJoining?
+  inductions           HireInduction[]
+  assetAllocations     HireAssetAllocation[]
+  completion           HireOnboardingCompletion?
+
+  @@unique([tenantId, offerId])
+  @@index([tenantId, candidateRequisitionId, overallStatus])
+  @@index([tenantId, track, overallStatus])
+  @@map("hire_onboarding_cases")
+}
+
+model HirePrejoining {
+  id                    String              @id @default(cuid())
+  tenantId              String              @map("tenant_id")
+  onboardingCaseId      String              @unique @map("onboarding_case_id")
+  confirmedJoiningDate  DateTime?           @map("confirmed_joining_date")
+  checklistRef          String?             @map("checklist_ref")
+  bgvRequired           Boolean             @default(false) @map("bgv_required")
+  bgvVendor             String?             @map("bgv_vendor")
+  bgvStatus             HireBgvStatus       @default(not_required) @map("bgv_status")
+  bgvTatDays            Int?                @map("bgv_tat_days")
+  reminderSchedule      Json                @default("[]") @map("reminder_schedule")
+  deferralHistory       Json                @default("[]") @map("deferral_history")
+  withdrawnReasonId     String?             @map("withdrawn_reason_id")
+  status                HirePrejoiningStatus @default(initiated)
+  createdAt             DateTime            @default(now()) @map("created_at")
+  updatedAt             DateTime            @updatedAt @map("updated_at")
+
+  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  onboardingCase HireOnboardingCase @relation(fields: [onboardingCaseId], references: [id], onDelete: Cascade)
+  withdrawnReason HireReason?       @relation(fields: [withdrawnReasonId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, onboardingCaseId, status])
+  @@index([tenantId, bgvStatus])
+  @@index([tenantId, withdrawnReasonId])
+  @@map("hire_prejoining")
+}
+
+model HireOnboardingDocument {
+  id                 String                                   @id @default(cuid())
+  tenantId           String                                   @map("tenant_id")
+  onboardingCaseId   String                                   @map("onboarding_case_id")
+  documentTypeId     String                                   @map("document_type_id")
+  requirementLevel   HireDocumentRequirementLevel             @map("requirement_level")
+  documentRef        String?                                  @map("document_ref")
+  originalFileName   String?                                  @map("original_file_name")
+  mimeType           String?                                  @map("mime_type")
+  fileSizeBytes      Int?                                     @map("file_size_bytes")
+  documentNumber     String?                                  @map("document_number")
+  version            Int                                      @default(1)
+  verificationStatus HireOnboardingDocumentVerificationStatus @default(pending_upload) @map("verification_status")
+  verifiedByMembershipId String?                              @map("verified_by_membership_id")
+  rejectionRemark    String?                                  @map("rejection_remark")
+  createdAt          DateTime                                 @default(now()) @map("created_at")
+  updatedAt          DateTime                                 @updatedAt @map("updated_at")
+
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  onboardingCase HireOnboardingCase @relation(fields: [onboardingCaseId], references: [id], onDelete: Cascade)
+  documentType HireDocumentType   @relation(fields: [documentTypeId], references: [id], onDelete: Restrict)
+  verifiedBy   Membership?        @relation("HireOnboardingDocumentVerifiedByMembership", fields: [verifiedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, onboardingCaseId, documentTypeId, version])
+  @@index([tenantId, onboardingCaseId, verificationStatus])
+  @@index([tenantId, documentTypeId, verificationStatus])
+  @@index([tenantId, verifiedByMembershipId])
+  @@map("hire_onboarding_documents")
+}
+
+model HireJoining {
+  id                           String            @id @default(cuid())
+  tenantId                     String            @map("tenant_id")
+  onboardingCaseId             String            @unique @map("onboarding_case_id")
+  employeeId                   String?           @map("employee_id")
+  joiningDate                  DateTime          @map("joining_date")
+  generatedLetterRefs          Json              @default("[]") @map("generated_letter_refs")
+  ndaAcknowledgedAt            DateTime?         @map("nda_acknowledged_at")
+  policyAcknowledgements       Json              @default("[]") @map("policy_acknowledgements")
+  payrollEnrollmentTriggered   Boolean           @default(false) @map("payroll_enrollment_triggered")
+  clientIssuedEmployeeId       String?           @map("client_issued_employee_id")
+  clientIssuedEmail            String?           @map("client_issued_email")
+  placementFeeEventId          String?           @map("placement_fee_event_id")
+  replacementGuaranteeStartDate DateTime?        @map("replacement_guarantee_start_date")
+  noShowGraceDays              Int               @default(3) @map("no_show_grace_days")
+  status                       HireJoiningStatus @default(pending)
+  createdAt                    DateTime          @default(now()) @map("created_at")
+  updatedAt                    DateTime          @updatedAt @map("updated_at")
+
+  tenant          Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  onboardingCase  HireOnboardingCase @relation(fields: [onboardingCaseId], references: [id], onDelete: Cascade)
+  employee        Employee?          @relation(fields: [employeeId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, onboardingCaseId])
+  @@index([tenantId, employeeId])
+  @@index([tenantId, status, joiningDate])
+  @@map("hire_joinings")
+}
+
+model HirePlacement {
+  id                            String                @id @default(cuid())
+  tenantId                      String                @map("tenant_id")
+  candidateRequisitionId        String                @unique @map("candidate_requisition_id")
+  offerId                       String                @unique @map("offer_id")
+  employeeId                    String                @map("employee_id")
+  clientId                      String                @map("client_id")
+  placementType                 HireCommercialModel   @map("placement_type")
+  payrollRelationship           HirePayrollRelationship @map("payroll_relationship")
+  placementDate                 DateTime              @map("placement_date")
+  replacementGuaranteeStartDate DateTime?             @map("replacement_guarantee_start_date")
+  replacementGuaranteeDays      Int?                  @map("replacement_guarantee_days")
+  recruiterPartnerCommissionSplit Json?               @map("recruiter_partner_commission_split")
+  status                        HirePlacementStatus   @default(active)
+  createdAt                     DateTime              @default(now()) @map("created_at")
+  updatedAt                     DateTime              @updatedAt @map("updated_at")
+
+  tenant               Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  candidateRequisition HireCandidateRequisition @relation(fields: [candidateRequisitionId], references: [id], onDelete: Cascade)
+  offer                HireOffer                @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  onboardingCase       HireOnboardingCase?
+  employee             Employee                 @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  client               HireClient               @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  contract             HireContract?
+  offboarding          HireOffboarding?
+  feeEvents            HireFeeEvent[]
+
+  @@unique([tenantId, offerId])
+  @@index([tenantId, clientId, status])
+  @@index([tenantId, employeeId, status])
+  @@index([tenantId, candidateRequisitionId])
+  @@map("hire_placements")
+}
+
+model HireContract {
+  id                           String             @id @default(cuid())
+  tenantId                     String             @map("tenant_id")
+  placementId                  String             @unique @map("placement_id")
+  employeeId                   String             @map("employee_id")
+  clientId                     String             @map("client_id")
+  currentTermId                String?            @unique @map("current_term_id")
+  clientBillingRateMonthlyInr  Decimal?           @map("client_billing_rate_monthly_inr") @db.Decimal(12, 2)
+  candidateCostMonthlyInr      Decimal?           @map("candidate_cost_monthly_inr") @db.Decimal(12, 2)
+  overheadPercent              Decimal?           @map("overhead_percent") @db.Decimal(5, 2)
+  conversionEligible           Boolean            @default(false) @map("conversion_eligible")
+  windowBasis                  String?            @map("window_basis")
+  windowDays                   Int?               @map("window_days")
+  feeBasis                     String?            @map("fee_basis")
+  feeValue                     Decimal?           @map("fee_value") @db.Decimal(12, 2)
+  billingCycleDay              Int?               @map("billing_cycle_day")
+  lastWorkingDay               DateTime?          @map("last_working_day")
+  status                       HireContractStatus @default(active)
+  createdAt                    DateTime           @default(now()) @map("created_at")
+  updatedAt                    DateTime           @updatedAt @map("updated_at")
+
+  tenant       Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  placement    HirePlacement      @relation(fields: [placementId], references: [id], onDelete: Cascade)
+  employee     Employee           @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  client       HireClient         @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  currentTerm  HireContractTerm?  @relation("HireContractCurrentTerm", fields: [currentTermId], references: [id], onDelete: SetNull)
+  terms        HireContractTerm[] @relation("HireContractTerms")
+  conversionEvents HireConversionEvent[]
+  offboarding  HireOffboarding?
+  feeEvents    HireFeeEvent[]
+
+  @@index([tenantId, clientId, status])
+  @@index([tenantId, employeeId, status])
+  @@index([tenantId, billingCycleDay, status])
+  @@map("hire_contracts")
+}
+
+model HireContractTerm {
+  id                          String         @id @default(cuid())
+  tenantId                    String         @map("tenant_id")
+  contractId                  String         @map("contract_id")
+  version                     Int
+  startDate                   DateTime       @map("start_date")
+  endDate                     DateTime?      @map("end_date")
+  clientBillingRateMonthlyInr Decimal?       @map("client_billing_rate_monthly_inr") @db.Decimal(12, 2)
+  candidateCostMonthlyInr     Decimal?       @map("candidate_cost_monthly_inr") @db.Decimal(12, 2)
+  isCurrent                   Boolean        @default(true) @map("is_current")
+  createdAt                   DateTime       @default(now()) @map("created_at")
+  updatedAt                   DateTime       @updatedAt @map("updated_at")
+
+  tenant            Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contract          HireContract   @relation("HireContractTerms", fields: [contractId], references: [id], onDelete: Cascade)
+  currentForContract HireContract? @relation("HireContractCurrentTerm")
+
+  @@unique([tenantId, contractId, version])
+  @@index([tenantId, contractId, isCurrent])
+  @@map("hire_contract_terms")
+}
+
+model HireConversionEvent {
+  id                     String                  @id @default(cuid())
+  tenantId               String                  @map("tenant_id")
+  contractId             String                  @map("contract_id")
+  notifiedDate           DateTime                @map("notified_date")
+  windowEndDate          DateTime?               @map("window_end_date")
+  withinWindow           Boolean                 @default(false) @map("within_window")
+  feeEventId             String?                 @map("fee_event_id")
+  feeBasis               String?                 @map("fee_basis")
+  feeValueComputedInr    Decimal?                @map("fee_value_computed_inr") @db.Decimal(12, 2)
+  transitionDate         DateTime?               @map("transition_date")
+  newPayrollRelationship HirePayrollRelationship @map("new_payroll_relationship")
+  conversionLetterRef    String?                 @map("conversion_letter_ref")
+  status                 HireConversionStatus    @default(notified)
+  createdAt              DateTime                @default(now()) @map("created_at")
+  updatedAt              DateTime                @updatedAt @map("updated_at")
+
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  contract    HireContract   @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  feeEvents   HireFeeEvent[]
+
+  @@unique([tenantId, contractId])
+  @@index([tenantId, status, notifiedDate])
+  @@map("hire_conversion_events")
+}
+
+model HireFeeEvent {
+  id                String               @id @default(cuid())
+  tenantId          String               @map("tenant_id")
+  feeTypeId         String               @map("fee_type_id")
+  clientId          String               @map("client_id")
+  placementId       String               @map("placement_id")
+  contractId        String?              @map("contract_id")
+  conversionEventId String?              @map("conversion_event_id")
+  sourceTrigger     HireFeeSourceTrigger @map("source_trigger")
+  periodStart       DateTime?            @map("period_start")
+  periodEnd         DateTime?            @map("period_end")
+  basis             HireFeeBasis         @map("basis")
+  computedAmountInr Decimal              @map("computed_amount_inr") @db.Decimal(12, 2)
+  currency          String               @default("INR")
+  status            HireFeeEventStatus   @default(pending)
+  idempotencyKey    String               @map("idempotency_key")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
+
+  tenant          Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  feeType         HireFeeType          @relation(fields: [feeTypeId], references: [id], onDelete: Restrict)
+  client          HireClient           @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  placement       HirePlacement        @relation(fields: [placementId], references: [id], onDelete: Cascade)
+  contract        HireContract?        @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  conversionEvent HireConversionEvent? @relation(fields: [conversionEventId], references: [id], onDelete: SetNull)
+  invoiceLines    HireInvoiceLine[]
+
+  @@unique([tenantId, idempotencyKey])
+  @@index([tenantId, status, clientId])
+  @@index([tenantId, contractId, sourceTrigger])
+  @@index([tenantId, conversionEventId])
+  @@map("hire_fee_events")
+}
+
+model HireInvoice {
+  id                     String            @id @default(cuid())
+  tenantId               String            @map("tenant_id")
+  clientId               String            @map("client_id")
+  invoiceNumber          String            @map("invoice_number")
+  invoiceDate            DateTime          @map("invoice_date")
+  dueDate                DateTime          @map("due_date")
+  subtotalInr            Decimal           @map("subtotal_inr") @db.Decimal(12, 2)
+  gstSplitKind           HireGstSplitKind  @map("gst_split_kind")
+  cgstInr                Decimal           @default(0) @map("cgst_inr") @db.Decimal(12, 2)
+  sgstInr                Decimal           @default(0) @map("sgst_inr") @db.Decimal(12, 2)
+  igstInr                Decimal           @default(0) @map("igst_inr") @db.Decimal(12, 2)
+  tdsSection             String?           @map("tds_section")
+  tdsAmountInr           Decimal           @default(0) @map("tds_amount_inr") @db.Decimal(12, 2)
+  totalInr               Decimal           @map("total_inr") @db.Decimal(12, 2)
+  balanceInr             Decimal           @map("balance_inr") @db.Decimal(12, 2)
+  status                 HireInvoiceStatus @default(draft)
+  createdByMembershipId  String?           @map("created_by_membership_id")
+  approvedByMembershipId String?           @map("approved_by_membership_id")
+  dispatchedAt           DateTime?         @map("dispatched_at")
+  pdfRef                 String?           @map("pdf_ref")
+  createdAt              DateTime          @default(now()) @map("created_at")
+  updatedAt              DateTime          @updatedAt @map("updated_at")
+
+  tenant     Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client     HireClient    @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  createdBy  Membership?   @relation("HireInvoiceCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
+  approvedBy Membership?   @relation("HireInvoiceApprovedByMembership", fields: [approvedByMembershipId], references: [id], onDelete: SetNull)
+  lines      HireInvoiceLine[]
+  payments   HirePayment[]
+  creditNotes HireCreditNote[]
+
+  @@unique([tenantId, invoiceNumber])
+  @@index([tenantId, status, dueDate])
+  @@index([tenantId, clientId, invoiceDate])
+  @@map("hire_invoices")
+}
+
+model HireInvoiceLine {
+  id          String   @id @default(cuid())
+  tenantId    String   @map("tenant_id")
+  invoiceId   String   @map("invoice_id")
+  feeEventId  String   @map("fee_event_id")
+  description String
+  amountInr   Decimal  @map("amount_inr") @db.Decimal(12, 2)
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice  HireInvoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  feeEvent HireFeeEvent @relation(fields: [feeEventId], references: [id], onDelete: Restrict)
+
+  @@unique([tenantId, invoiceId, feeEventId])
+  @@index([tenantId, feeEventId])
+  @@map("hire_invoice_lines")
+}
+
+model HirePayment {
+  id                    String   @id @default(cuid())
+  tenantId              String   @map("tenant_id")
+  invoiceId             String   @map("invoice_id")
+  paymentModeId         String   @map("payment_mode_id")
+  amountInr             Decimal  @map("amount_inr") @db.Decimal(12, 2)
+  paymentDate           DateTime @map("payment_date")
+  reference             String?
+  tdsWithheldInr        Decimal  @default(0) @map("tds_withheld_inr") @db.Decimal(12, 2)
+  recordedByMembershipId String? @map("recorded_by_membership_id")
+  createdAt             DateTime @default(now()) @map("created_at")
+  updatedAt             DateTime @updatedAt @map("updated_at")
+
+  tenant      Tenant          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoice     HireInvoice     @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  paymentMode HirePaymentMode @relation(fields: [paymentModeId], references: [id], onDelete: Restrict)
+  recordedBy  Membership?     @relation("HirePaymentRecordedByMembership", fields: [recordedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, invoiceId, paymentDate])
+  @@index([tenantId, paymentModeId])
+  @@index([tenantId, recordedByMembershipId])
+  @@map("hire_payments")
+}
+
+model HireCreditNote {
+  id                    String            @id @default(cuid())
+  tenantId              String            @map("tenant_id")
+  clientId              String            @map("client_id")
+  originalInvoiceId     String            @map("original_invoice_id")
+  reason                String
+  amountInr             Decimal           @map("amount_inr") @db.Decimal(12, 2)
+  status                HireInvoiceStatus @default(credit_note_issued)
+  createdByMembershipId String?           @map("created_by_membership_id")
+  createdAt             DateTime          @default(now()) @map("created_at")
+  updatedAt             DateTime          @updatedAt @map("updated_at")
+
+  tenant         Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  client         HireClient  @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  originalInvoice HireInvoice @relation(fields: [originalInvoiceId], references: [id], onDelete: Cascade)
+  createdBy      Membership? @relation("HireCreditNoteCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, clientId, status])
+  @@index([tenantId, originalInvoiceId])
+  @@index([tenantId, createdByMembershipId])
+  @@map("hire_credit_notes")
+}
+
+model HireOffboarding {
+  id                          String                @id @default(cuid())
+  tenantId                    String                @map("tenant_id")
+  placementId                 String                @unique @map("placement_id")
+  contractId                  String?               @unique @map("contract_id")
+  employeeId                  String                @map("employee_id")
+  offboardingReasonId         String                @map("offboarding_reason_id")
+  lastWorkingDay              DateTime?             @map("last_working_day")
+  initiationRemarks           String?               @map("initiation_remarks")
+  assetReturnChecklistRef     String?               @map("asset_return_checklist_ref")
+  assetReturnComplete         Boolean               @default(false) @map("asset_return_complete")
+  accessDeprovisionComplete   Boolean               @default(false) @map("access_deprovision_complete")
+  finalInvoiceId              String?               @map("final_invoice_id")
+  finalSettlementStatus       String                @default("pending") @map("final_settlement_status")
+  finalSettlementRecordedAt   DateTime?             @map("final_settlement_recorded_at")
+  finalSettlementRemarks      String?               @map("final_settlement_remarks")
+  exitInterviewDone           Boolean               @default(false) @map("exit_interview_done")
+  exitInterviewRemarks        String?               @map("exit_interview_remarks")
+  abscondingFlagSet           Boolean               @default(false) @map("absconding_flag_set")
+  replacementGuaranteeOutcome String?               @map("replacement_guarantee_outcome")
+  status                      HireOffboardingStatus @default(initiated)
+  createdAt                   DateTime              @default(now()) @map("created_at")
+  updatedAt                   DateTime              @updatedAt @map("updated_at")
+
+  tenant            Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  placement         HirePlacement @relation(fields: [placementId], references: [id], onDelete: Cascade)
+  contract          HireContract? @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  employee          Employee      @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  offboardingReason HireReason    @relation(fields: [offboardingReasonId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, status, lastWorkingDay])
+  @@index([tenantId, employeeId, status])
+  @@index([tenantId, offboardingReasonId])
+  @@map("hire_offboardings")
+}
+
+model HireInduction {
+  id               String                        @id @default(cuid())
+  tenantId         String                        @map("tenant_id")
+  onboardingCaseId String                        @map("onboarding_case_id")
+  inductionType    HireInductionType             @map("induction_type")
+  scheduledAt      DateTime?                     @map("scheduled_at")
+  attendanceStatus HireInductionAttendanceStatus @default(pending) @map("attendance_status")
+  feedback         String?                       @map("feedback")
+  status           HireInductionStatus           @default(pending)
+  createdAt        DateTime                      @default(now()) @map("created_at")
+  updatedAt        DateTime                      @updatedAt @map("updated_at")
+
+  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  onboardingCase HireOnboardingCase @relation(fields: [onboardingCaseId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, onboardingCaseId, inductionType])
+  @@index([tenantId, onboardingCaseId, status])
+  @@index([tenantId, inductionType, status])
+  @@map("hire_inductions")
+}
+
+model HireAssetAllocation {
+  id                String                    @id @default(cuid())
+  tenantId          String                    @map("tenant_id")
+  onboardingCaseId  String                    @map("onboarding_case_id")
+  assetAccessTypeId String                    @map("asset_access_type_id")
+  providedBy        HireAssetProvidedBy       @map("provided_by")
+  assetRef          String?                   @map("asset_ref")
+  issuedAt          DateTime?                 @map("issued_at")
+  acknowledgedAt    DateTime?                 @map("acknowledged_at")
+  status            HireAssetAllocationStatus @default(requested)
+  createdAt         DateTime                  @default(now()) @map("created_at")
+  updatedAt         DateTime                  @updatedAt @map("updated_at")
+
+  tenant          Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  onboardingCase  HireOnboardingCase  @relation(fields: [onboardingCaseId], references: [id], onDelete: Cascade)
+  assetAccessType HireAssetAccessType @relation(fields: [assetAccessTypeId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, onboardingCaseId, providedBy])
+  @@index([tenantId, onboardingCaseId, status])
+  @@index([tenantId, assetAccessTypeId])
+  @@map("hire_asset_allocations")
+}
+
+model HireOnboardingCompletion {
+  id                      String                         @id @default(cuid())
+  tenantId                String                         @map("tenant_id")
+  onboardingCaseId        String                         @unique @map("onboarding_case_id")
+  mandatoryDocsComplete   Boolean                        @default(false) @map("mandatory_docs_complete")
+  joinedComplete          Boolean                        @default(false) @map("joined_complete")
+  inductionComplete       Boolean                        @default(false) @map("induction_complete")
+  assetsAcknowledged      Boolean                        @default(false) @map("assets_acknowledged")
+  managerOrSpocConfirmed  Boolean                        @default(false) @map("manager_or_spoc_confirmed")
+  hrClosed                Boolean                        @default(false) @map("hr_closed")
+  status                  HireOnboardingCompletionStatus @default(in_progress)
+  createdAt               DateTime                       @default(now()) @map("created_at")
+  updatedAt               DateTime                       @updatedAt @map("updated_at")
+
+  tenant         Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  onboardingCase HireOnboardingCase @relation(fields: [onboardingCaseId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, onboardingCaseId])
+  @@index([tenantId, status])
+  @@map("hire_onboarding_completions")
+}
+
+model HireCandidateSubmission {
+  id                         String   @id @default(cuid())
+  tenantId                   String   @map("tenant_id")
+  candidateRequisitionId     String   @map("candidate_requisition_id")
+  submittedAt                DateTime @default(now()) @map("submitted_at")
+  submittedByMembershipId    String?  @map("submitted_by_membership_id")
+  clientContactId            String?  @map("client_contact_id")
+  externalPortalSubmitted    Boolean  @default(false) @map("external_portal_submitted")
+  externalPortalReference    String?  @map("external_portal_reference")
+  externalPortalSubmittedAt  DateTime? @map("external_portal_submitted_at")
+  fourthDayFollowUpAt        DateTime? @map("fourth_day_follow_up_at")
+  eighthDayFollowUpAt        DateTime? @map("eighth_day_follow_up_at")
+  nextFollowUpAt             DateTime? @map("next_follow_up_at")
+  clientFeedback             String?  @map("client_feedback")
+  clientFeedbackAt           DateTime? @map("client_feedback_at")
+  candidateFeedback          String?  @map("candidate_feedback")
+  candidateFeedbackAt        DateTime? @map("candidate_feedback_at")
+  status                     String   @default("submitted")
+  remarks                    String?
+  createdAt                  DateTime @default(now()) @map("created_at")
+  updatedAt                  DateTime @updatedAt @map("updated_at")
+
+  tenant               Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  candidateRequisition HireCandidateRequisition @relation(fields: [candidateRequisitionId], references: [id], onDelete: Cascade)
+  submittedBy          Membership?              @relation("HireCandidateSubmissionSubmittedByMembership", fields: [submittedByMembershipId], references: [id], onDelete: SetNull)
+  clientContact        HireClientContact?       @relation(fields: [clientContactId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, candidateRequisitionId, submittedAt])
+  @@index([tenantId, status, nextFollowUpAt])
+  @@index([tenantId, submittedByMembershipId])
+  @@index([tenantId, clientContactId])
+  @@map("hire_candidate_submissions")
+}
+
+model HireScreening {
+  id                       String               @id @default(cuid())
+  tenantId                 String               @map("tenant_id")
+  candidateRequisitionId   String               @map("candidate_requisition_id")
+  screeningDate            DateTime             @default(now()) @map("screening_date")
+  screenedByMembershipId   String?              @map("screened_by_membership_id")
+  score                    Int
+  confirmedCtcMonthlyInr   Decimal?             @map("confirmed_ctc_monthly_inr") @db.Decimal(12, 2)
+  confirmedNoticePeriodId  String?              @map("confirmed_notice_period_id")
+  confirmedAvailabilityDate DateTime?            @map("confirmed_availability_date")
+  skillFit                 String?               @map("skill_fit")
+  locationFit              String?               @map("location_fit")
+  shiftFit                 String?               @map("shift_fit")
+  outcome                  HireScreeningOutcome
+  reasonId                 String?              @map("reason_id")
+  remarks                  String?
+  createdAt                DateTime             @default(now()) @map("created_at")
+  updatedAt                DateTime             @updatedAt @map("updated_at")
+
+  tenant               Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  candidateRequisition HireCandidateRequisition @relation(fields: [candidateRequisitionId], references: [id], onDelete: Cascade)
+  screenedBy           Membership?              @relation("HireScreeningScreenedByMembership", fields: [screenedByMembershipId], references: [id], onDelete: SetNull)
+  confirmedNoticePeriod HireNoticePeriod?       @relation(fields: [confirmedNoticePeriodId], references: [id], onDelete: SetNull)
+  reason               HireReason?              @relation(fields: [reasonId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, candidateRequisitionId, screeningDate])
+  @@index([tenantId, outcome])
+  @@index([tenantId, screenedByMembershipId])
+  @@index([tenantId, reasonId])
+  @@map("hire_screenings")
+}
+
+model HireInterviewRound {
+  id                               String                   @id @default(cuid())
+  tenantId                         String                   @map("tenant_id")
+  candidateRequisitionId           String                   @map("candidate_requisition_id")
+  sequence                         Int
+  roundTypeId                      String                   @map("round_type_id")
+  conductor                        HireRoundConductor
+  scheduledAt                      DateTime?                @map("scheduled_at")
+  modeId                           String?                  @map("mode_id")
+  modeLinkOrVenue                  String?                  @map("mode_link_or_venue")
+  internalInterviewerMembershipIds Json                     @default("[]") @map("internal_interviewer_membership_ids")
+  clientPanelContactIds            Json                     @default("[]") @map("client_panel_contact_ids")
+  status                           HireInterviewRoundStatus @default(awaiting_schedule)
+  outcomeReasonId                  String?                  @map("outcome_reason_id")
+  rating                           Int?
+  panelOrClientFeedback            String?                  @map("panel_or_client_feedback")
+  candidateExperienceFeedback      String?                  @map("candidate_experience_feedback")
+  clientFeedbackDate               DateTime?                @map("client_feedback_date")
+  externalPortalSubmitted          Boolean                  @default(false) @map("external_portal_submitted")
+  externalPortalReference          String?                  @map("external_portal_reference")
+  externalPortalSubmittedDate      DateTime?                @map("external_portal_submitted_date")
+  followUpDate                     DateTime?                @map("follow_up_date")
+  rescheduleHistory                Json                     @default("[]") @map("reschedule_history")
+  scheduledByMembershipId          String?                  @map("scheduled_by_membership_id")
+  createdAt                        DateTime                 @default(now()) @map("created_at")
+  updatedAt                        DateTime                 @updatedAt @map("updated_at")
+
+  tenant               Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  candidateRequisition HireCandidateRequisition @relation(fields: [candidateRequisitionId], references: [id], onDelete: Cascade)
+  roundType            HireRoundType            @relation(fields: [roundTypeId], references: [id], onDelete: Restrict)
+  mode                 HireInterviewMode?       @relation(fields: [modeId], references: [id], onDelete: SetNull)
+  outcomeReason        HireReason?              @relation(fields: [outcomeReasonId], references: [id], onDelete: SetNull)
+  scheduledBy          Membership?              @relation("HireInterviewRoundScheduledByMembership", fields: [scheduledByMembershipId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, candidateRequisitionId, sequence])
+  @@index([tenantId, candidateRequisitionId, status])
+  @@index([tenantId, roundTypeId])
+  @@index([tenantId, modeId])
+  @@index([tenantId, outcomeReasonId])
+  @@index([tenantId, scheduledAt])
+  @@map("hire_interview_rounds")
+}
+
+model HireCity {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  city         String
+  state        String
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  clientLocations HireClientLocation[]
+  candidates      HireCandidate[]
+
+  @@unique([tenantId, city, state])
+  @@index([tenantId, status, city])
+  @@map("hire_cities")
+}
+
+model HireDesignation {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  code         String
+  roleFamily   String           @map("role_family")
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  clientRoundConfigs HireClientRoundConfig[]
+  requisitions       HireRequisition[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, status, roleFamily])
+  @@map("hire_designations")
+}
+
+model HireSkill {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  name         String
+  family       String?
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  requisitionSkills HireRequisitionSkill[]
+  candidateSkills   HireCandidateSkill[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, status, family])
+  @@map("hire_skills")
+}
+
+model HireInternalDepartment {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  name         String
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  @@unique([tenantId, name])
+  @@index([tenantId, status, name])
+  @@map("hire_internal_departments")
+}
+
+model HireSourceChannel {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  channel      String
+  subFieldKind String?          @map("sub_field_kind")
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  candidateRequisitions HireCandidateRequisition[]
+  candidates            HireCandidate[]
+
+  @@unique([tenantId, channel])
+  @@index([tenantId, status, channel])
+  @@map("hire_source_channels")
+}
+
+model HireNoticePeriod {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  label        String
+  approxDays   Int?             @map("approx_days")
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  candidates  HireCandidate[]
+  screenings  HireScreening[]
+
+  @@unique([tenantId, label])
+  @@index([tenantId, status, approxDays])
+  @@map("hire_notice_periods")
+}
+
+model HireRoundType {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  name         String
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  requisitionRounds HireRequisitionRound[]
+  interviewRounds   HireInterviewRound[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, status, name])
+  @@map("hire_round_types")
+}
+
+model HireInterviewMode {
+  id             String           @id @default(cuid())
+  tenantId       String           @map("tenant_id")
+  mode           String
+  extraFieldKind String?          @map("extra_field_kind")
+  status         HireMasterStatus @default(active)
+  systemSeeded   Boolean          @default(false) @map("system_seeded")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  interviewRounds HireInterviewRound[]
+
+  @@unique([tenantId, mode])
+  @@index([tenantId, status, mode])
+  @@map("hire_interview_modes")
+}
+
+model HireReason {
+  id            String           @id @default(cuid())
+  tenantId      String           @map("tenant_id")
+  category      String
+  value         String
+  reasonKind    HireReasonKind   @map("reason_kind")
+  noteRequired  Boolean          @default(false) @map("note_required")
+  behaviorFlags Json             @default("{}") @map("behavior_flags")
+  status        HireMasterStatus @default(active)
+  systemSeeded  Boolean          @default(false) @map("system_seeded")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  screenings       HireScreening[]
+  interviewRounds  HireInterviewRound[]
+  prejoinings       HirePrejoining[]
+  offboardings     HireOffboarding[]
+
+  @@unique([tenantId, reasonKind, value])
+  @@index([tenantId, reasonKind, status])
+  @@index([tenantId, category])
+  @@map("hire_reasons")
+}
+
+model HireDocumentType {
+  id             String           @id @default(cuid())
+  tenantId       String           @map("tenant_id")
+  name           String
+  validationKind String?          @map("validation_kind")
+  supportsVersions Boolean        @default(true) @map("supports_versions")
+  status         HireMasterStatus @default(active)
+  systemSeeded   Boolean          @default(false) @map("system_seeded")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @updatedAt @map("updated_at")
+
+  onboardingDocuments HireOnboardingDocument[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, status, name])
+  @@map("hire_document_types")
+}
+
+model HireLetterTemplate {
+  id              String           @id @default(cuid())
+  tenantId        String           @map("tenant_id")
+  type            String
+  categoryVariant String?          @map("category_variant")
+  bodyTemplate    String           @map("body_template")
+  mergeFields     Json             @default("[]") @map("merge_fields")
+  status          HireMasterStatus @default(active)
+  systemSeeded    Boolean          @default(false) @map("system_seeded")
+  createdAt       DateTime         @default(now()) @map("created_at")
+  updatedAt       DateTime         @updatedAt @map("updated_at")
+
+  @@unique([tenantId, type, categoryVariant])
+  @@index([tenantId, status, type])
+  @@map("hire_letter_templates")
+}
+
+model HireAssetAccessType {
+  id                String           @id @default(cuid())
+  tenantId          String           @map("tenant_id")
+  name              String
+  defaultProvidedBy String?          @map("default_provided_by")
+  status            HireMasterStatus @default(active)
+  systemSeeded      Boolean          @default(false) @map("system_seeded")
+  createdAt         DateTime         @default(now()) @map("created_at")
+  updatedAt         DateTime         @updatedAt @map("updated_at")
+  assetAllocations  HireAssetAllocation[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, status, name])
+  @@map("hire_asset_access_types")
+}
+
+model HireFeeType {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  type         String
+  calcRuleRef  String?          @map("calc_rule_ref")
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  feeEvents    HireFeeEvent[]
+
+  @@unique([tenantId, type])
+  @@index([tenantId, status, type])
+  @@map("hire_fee_types")
+}
+
+model HireTaxConfig {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  state        String
+  gstRate      Decimal          @map("gst_rate") @db.Decimal(5, 2)
+  gstSplitKind String           @map("gst_split_kind")
+  tdsSection   String?          @map("tds_section")
+  tdsRate      Decimal?         @map("tds_rate") @db.Decimal(5, 2)
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, state])
+  @@index([tenantId, status, state])
+  @@map("hire_tax_configs")
+}
+
+model HirePaymentMode {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  mode         String
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  payments     HirePayment[]
+
+  @@unique([tenantId, mode])
+  @@index([tenantId, status, mode])
+  @@map("hire_payment_modes")
 }
 
 model PlatformAdmin {
@@ -1390,6 +3111,11 @@ model Employee {
 
   tenant                               Tenant                                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   membership                           Membership?                           @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+  hireJoinings                         HireJoining[]
+  hireOnboardingCases                  HireOnboardingCase[]
+  hirePlacements                       HirePlacement[]
+  hireContracts                        HireContract[]
+  hireOffboardings                     HireOffboarding[]
   department                           Department?                           @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   officeRecord                         Office?                               @relation(fields: [officeId], references: [id], onDelete: SetNull)
   jobTitleRecord                       JobTitle?                             @relation(fields: [jobTitleId], references: [id], onDelete: SetNull)

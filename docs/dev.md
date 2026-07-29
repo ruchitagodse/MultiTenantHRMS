@@ -63,6 +63,8 @@ SESSION_SECRET=replace-with-a-long-random-secret
 DATABASE_URL=postgresql://postgres:postgres@localhost:5432/saashrms?schema=public
 REDIS_URL=redis://localhost:6379
 APP_URL=http://localhost:3000
+CRON_SECRET=replace-with-a-long-random-secret
+INTERNAL_SCHEDULER_SECRET=replace-with-a-long-random-secret
 ```
 
 Firebase keys are required for real login flows:
@@ -82,6 +84,10 @@ Optional EmailJS keys for invite delivery:
 - `EMAILJS_SERVICE_ID`
 - `EMAILJS_ONBOARDING_TEMPLATE_ID`
 - `EMAILJS_PUBLIC_KEY`
+
+Scheduler jobs use:
+- `CRON_SECRET`
+- `INTERNAL_SCHEDULER_SECRET`
 
 Reference:
 - `D:\projects\saashrms\.env.example`
@@ -389,7 +395,25 @@ Use these docs while testing:
 - `D:\projects\saashrms\docs\MANUAL_TESTING.md`
 - `D:\projects\saashrms\docs\EMAILJS_ONBOARDING_TEMPLATE.md`
 
-## 18. Suggested Team Working Pattern
+## 18. Internal Scheduler Endpoints
+
+Protected internal jobs accept either:
+- `Authorization: Bearer <INTERNAL_SCHEDULER_SECRET>`
+- `x-scheduler-secret: <INTERNAL_SCHEDULER_SECRET>`
+
+Vercel cron compatibility:
+- set `CRON_SECRET` in the Vercel project
+- this app accepts `CRON_SECRET` as a valid scheduler secret too
+- `vercel.json` schedules Hire finance notifications daily at `03:35 UTC` (`09:05 IST`)
+
+Hire finance notifications can be triggered through:
+- `POST /api/internal/hire/finance/notifications`
+
+This route runs both:
+- invoice due-today alerts
+- overdue 30-day escalation alerts
+
+## 19. Suggested Team Working Pattern
 
 For stable progress on this project:
 - keep Docker infra running during active development
@@ -398,7 +422,7 @@ For stable progress on this project:
 - use SSOT before opening a new module slice
 - update `docs/improvements.md` for deferred follow-ups instead of losing context
 
-## 19. Quick Command Cheat Sheet
+## 20. Quick Command Cheat Sheet
 
 ```powershell
 cd D:\projects\saashrms

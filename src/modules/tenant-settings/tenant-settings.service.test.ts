@@ -18,6 +18,34 @@ describe('tenant-settings utilities', () => {
     expect(tenantSettingsUtils.DEFAULT_TIMEZONE).toBe('Asia/Calcutta');
   });
 
+  it('normalizes hire notification settings with defaults and sorted reminder days', () => {
+    expect(
+      tenantSettingsUtils.normalizeHireNotificationSettings({
+        firstSubmissionSlaDays: 5,
+        firstSubmissionEscalationDays: 9,
+        offerExpiryReminderDays: [1, 7, 3, 3],
+        joiningReminderDays: [3, 1, 7],
+        contractEndReminderDays: [15, 45],
+        conversionWindowReminderDays: [30],
+        invoiceOverdueEscalationDays: 21
+      })
+    ).toEqual({
+      firstSubmissionSlaDays: 5,
+      firstSubmissionEscalationDays: 9,
+      offerExpiryReminderDays: [7, 3, 1],
+      joiningReminderDays: [7, 3, 1],
+      contractEndReminderDays: [45, 15],
+      conversionWindowReminderDays: [30],
+      invoiceOverdueEscalationDays: 21
+    });
+  });
+
+  it('falls back to default hire notification settings when no value is stored', () => {
+    expect(tenantSettingsUtils.normalizeHireNotificationSettings(null)).toEqual(
+      tenantSettingsUtils.hireNotificationSettingsDefaults
+    );
+  });
+
   it('requires the full onboarding field set', () => {
     expect(
       tenantSettingsUtils.areRequiredOnboardingFieldsComplete({

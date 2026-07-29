@@ -22,7 +22,24 @@ type TenantShellProps = {
 const navigationGroups = [
   {
     label: 'Hire',
-    items: [{ label: 'Hire', icon: 'layers' as const }]
+    items: [
+      {
+        label: 'Hire',
+        icon: 'layers' as const,
+        children: [
+          { label: 'Dashboard', href: '/app/hire', icon: 'home' as const },
+          { label: 'Clients', href: '/app/hire/clients', icon: 'building' as const },
+          { label: 'Requisitions', href: '/app/hire/requisitions', icon: 'layers' as const },
+          { label: 'Candidates', href: '/app/hire/candidates', icon: 'users' as const },
+          { label: 'Placements', href: '/app/hire/placements', icon: 'grid' as const },
+          { label: 'Contracts', href: '/app/hire/contracts', icon: 'folder' as const },
+          { label: 'Finance', href: '/app/hire/finance', icon: 'grid' as const },
+          { label: 'Reports', href: '/app/hire/reports', icon: 'grid' as const },
+          { label: 'Onboarding', href: '/app/hire/onboarding', icon: 'folder' as const },
+          { label: 'Masters', href: '/app/hire/settings/masters', icon: 'settings' as const }
+        ]
+      }
+    ]
   },
   {
     label: 'Work',

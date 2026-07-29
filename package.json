@@ -14,6 +14,7 @@
     "infra:down": "docker compose down",
     "db:push": "prisma db push",
     "dev:bootstrap-user": "node --env-file=.env scripts/bootstrap-firebase-user.mjs",
+    "dev:change-password": "node --env-file=.env scripts/change-firebase-password.mjs",
     "assets:master:import": "node --env-file=.env scripts/import-assets-master.mjs",
     "assets:categories:backfill": "node --env-file=.env scripts/backfill-asset-categories.mjs",
     "assets:categories:sync-counters": "node --env-file=.env scripts/sync-asset-category-counters.mjs",
