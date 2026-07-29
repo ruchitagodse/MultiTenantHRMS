@@ -5,6 +5,7 @@ import { ConflictError } from '@/shared/errors';
 const mocks = vi.hoisted(() => {
   const tx = {
     employee: {
+      findFirst: vi.fn(),
       create: vi.fn(),
       updateMany: vi.fn()
     },
@@ -250,6 +251,7 @@ describe('hireOnboardingService flow', () => {
       created: false,
       recovered: false
     });
+    mocks.tx.employee.findFirst.mockResolvedValue(null);
     mocks.tx.employee.create.mockResolvedValue({ id: 'employee_1' });
     mocks.tx.employee.updateMany.mockResolvedValue({ count: 1 });
     mocks.tx.hireJoining.create.mockResolvedValue({

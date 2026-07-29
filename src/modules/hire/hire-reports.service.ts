@@ -201,7 +201,7 @@ const buildHireReportAccessProfile = (
       visibleSections: {
         pipeline: true,
         contracts: false,
-        finance: false,
+        finance: true,
         requisitionHealth: true
       }
     };
@@ -257,7 +257,7 @@ const buildHireReportAccessProfile = (
       visibleSections: {
         pipeline: true,
         contracts: true,
-        finance: false,
+        finance: true,
         requisitionHealth: true
       }
     };
@@ -270,7 +270,7 @@ const buildHireReportAccessProfile = (
     visibleSections: {
       pipeline: true,
       contracts: false,
-      finance: false,
+      finance: true,
       requisitionHealth: true
     }
   };

@@ -137,7 +137,7 @@ const baseInvoice = {
 describe('hire finance payments and credits', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.resolveHireCapabilities.mockResolvedValue({ canRunHireFinance: true });
+    mocks.resolveHireCapabilities.mockResolvedValue({ canRunHireFinance: true, roles: [], isTenantAdmin: false });
     mocks.resolveHireNotificationSettingsForTenant.mockResolvedValue({
       firstSubmissionSlaDays: 4,
       firstSubmissionEscalationDays: 8,

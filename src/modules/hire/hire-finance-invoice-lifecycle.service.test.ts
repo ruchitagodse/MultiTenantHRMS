@@ -80,7 +80,7 @@ const baseInvoice = {
 describe('hire finance invoice lifecycle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.resolveHireCapabilities.mockResolvedValue({ canRunHireFinance: true });
+    mocks.resolveHireCapabilities.mockResolvedValue({ canRunHireFinance: true, roles: [], isTenantAdmin: false });
     mocks.prisma.hireInvoice.findFirst.mockResolvedValue({ ...baseInvoice });
     mocks.prisma.hireInvoice.update.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => ({
       ...baseInvoice,

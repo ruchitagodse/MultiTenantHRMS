@@ -15,3 +15,6 @@ export * from '@/modules/hire/hire-reports.service';
 export * from '@/modules/hire/hire-screenings.service';
 export * from '@/modules/hire/hire-selections.service';
 export * from '@/modules/hire/hire-submissions.service';
+export * from '@/modules/hire/hire-dashboard.service';
+export * from '@/modules/hire/hire-revenue.service';
+

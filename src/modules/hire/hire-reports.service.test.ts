@@ -182,7 +182,7 @@ describe('hireReportsUtils', () => {
       visibleSections: {
         pipeline: true,
         contracts: false,
-        finance: false,
+        finance: true,
         requisitionHealth: true
       }
     });

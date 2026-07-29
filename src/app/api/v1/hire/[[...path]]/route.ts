@@ -63,6 +63,8 @@ import {
   listHireRequisitionReferenceData,
   listHireRequisitions,
   listHirePipelineReports,
+  getHireDashboardSummary,
+  getHireRevenueDashboardSummary,
   listRequisitionCandidates,
   initiateHireConversion,
   issueHireCreditNote,
@@ -301,6 +303,23 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         await listHirePlacements(tenantId, session, {
           status: url.searchParams.get('status') ?? undefined,
           search: url.searchParams.get('search') ?? undefined
+        })
+      );
+    }
+
+    if (path[0] === 'dashboard' && path.length === 1) {
+      return NextResponse.json(
+        await getHireDashboardSummary(tenantId, session)
+      );
+    }
+
+    if (path[0] === 'dashboard' && path[1] === 'revenue' && path.length === 2) {
+      const url = new URL(request.url);
+      return NextResponse.json(
+        await getHireRevenueDashboardSummary(tenantId, session, {
+          range: url.searchParams.get('range') ?? undefined,
+          startDate: url.searchParams.get('startDate') ?? undefined,
+          endDate: url.searchParams.get('endDate') ?? undefined
         })
       );
     }

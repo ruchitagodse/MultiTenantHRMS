@@ -6,7 +6,7 @@ import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  linkTenantProviderForCurrentUser,
+  linkTenantProviderCredentialForCurrentUser,
   ProviderAccountCollisionError,
   signInWithGoogleProvider,
   signInWithMicrosoftProvider,
@@ -114,7 +114,9 @@ export function HomePortal({
   const [tenantPassword, setTenantPassword] = useState('');
   const [platformError, setPlatformError] = useState<string | null>(null);
   const [tenantError, setTenantError] = useState<string | null>(null);
+  const [tenantStatusMessage, setTenantStatusMessage] = useState<string | null>(null);
   const [pendingProviderLink, setPendingProviderLink] = useState<TenantProvider | null>(null);
+  const [pendingProviderEmail, setPendingProviderEmail] = useState<string | null>(null);
   const [platformPending, startPlatformTransition] = useTransition();
   const [tenantPending, startTenantTransition] = useTransition();
   const [, startSessionTransition] = useTransition();
@@ -123,6 +125,8 @@ export function HomePortal({
   const [tenantManualEntry, setTenantManualEntry] = useState(false);
   const platformAutoSubmittedRef = useRef(false);
   const tenantAutoSubmittedRef = useRef(false);
+  const pendingProviderCredentialRef =
+    useRef<ProviderAccountCollisionError['credential']>(null);
 
   const getProviderLabel = useCallback(
     (provider: TenantProvider) => (provider === 'google' ? 'Google' : 'Microsoft'),
@@ -175,6 +179,15 @@ export function HomePortal({
       if (code === 'auth/cancelled-popup-request') {
         return 'A sign-in popup is already open.';
       }
+      if (code === 'auth/credential-already-in-use') {
+        return 'This Microsoft account is already linked to another login in Firebase.';
+      }
+      if (code === 'auth/email-already-in-use') {
+        return 'Firebase says this email already belongs to another login. Use the same email/password account that Microsoft reported.';
+      }
+      if (code === 'auth/provider-already-linked') {
+        return 'Microsoft is already linked to the currently signed-in Firebase user. Try signing in with Microsoft again.';
+      }
     }
 
     return error instanceof Error ? error.message : 'Tenant login failed';
@@ -186,6 +199,18 @@ export function HomePortal({
       : session.role === 'tenant_admin'
         ? '/app'
         : '/ess';
+
+  const continueWithSession = useCallback(
+    (data: SessionResponse) => {
+      setSessionState(data);
+      setSessionResolved(true);
+
+      if (data.session) {
+        router.replace(resolveWorkspacePath(data.session));
+      }
+    },
+    [router]
+  );
 
   const refreshSession = useCallback(() => {
     startSessionTransition(async () => {
@@ -228,72 +253,98 @@ export function HomePortal({
     startPlatformTransition(async () => {
       try {
         const idToken = await signInWithPlatformPassword(platformEmail, platformPassword);
-        await apiRequest('/api/auth/platform/login', {
+        const data = await apiRequest<SessionResponse>('/api/auth/platform/login', {
           method: 'POST',
           body: JSON.stringify({ idToken })
         });
-        refreshSession();
+        continueWithSession(data);
       } catch (error) {
         setPlatformError(error instanceof Error ? error.message : 'Platform login failed');
       }
     });
-  }, [platformEmail, platformPassword, refreshSession, startPlatformTransition]);
+  }, [continueWithSession, platformEmail, platformPassword, startPlatformTransition]);
 
   const handleTenantProviderLogin = (provider: 'google' | 'microsoft') => {
     setTenantError(null);
+    setTenantStatusMessage(null);
     startTenantTransition(async () => {
       try {
         setPendingProviderLink(null);
+        setPendingProviderEmail(null);
+        pendingProviderCredentialRef.current = null;
         const idToken =
           provider === 'google'
             ? await signInWithGoogleProvider()
             : await signInWithMicrosoftProvider();
 
-        await apiRequest('/api/auth/tenant/login', {
+        const data = await apiRequest<SessionResponse>('/api/auth/tenant/login', {
           method: 'POST',
           body: JSON.stringify({ idToken })
         });
-        refreshSession();
+        setPendingProviderLink(null);
+        setPendingProviderEmail(null);
+        setTenantError(null);
+        continueWithSession(data);
       } catch (error) {
         if (error instanceof ProviderAccountCollisionError) {
           setPendingProviderLink(error.provider);
+          setPendingProviderEmail(error.email);
+          pendingProviderCredentialRef.current = error.credential;
+          if (error.email) {
+            setTenantEmail(error.email);
+          }
         }
         setTenantError(formatTenantAuthError(error));
+        setTenantStatusMessage(null);
       }
     });
   };
 
   const handleTenantPasswordLogin = useCallback(() => {
     setTenantError(null);
+    setTenantStatusMessage(null);
     startTenantTransition(async () => {
       try {
+        if (
+          pendingProviderEmail &&
+          tenantEmail.trim().toLowerCase() !== pendingProviderEmail.toLowerCase()
+        ) {
+          throw new Error(
+            `Use ${pendingProviderEmail} for the password step so Firebase can link ${getProviderLabel(pendingProviderLink ?? 'microsoft')}.`
+          );
+        }
+
         let idToken = await signInWithTenantPassword(tenantEmail, tenantPassword);
 
         if (pendingProviderLink) {
-          try {
-            idToken = await linkTenantProviderForCurrentUser(pendingProviderLink);
-            setPendingProviderLink(null);
-          } catch {
-            setTenantError(
-              `Signed in with email/password, but ${getProviderLabel(pendingProviderLink)} linking failed. You can still continue and retry linking later.`
-            );
-          }
+          setTenantStatusMessage(`Linking ${getProviderLabel(pendingProviderLink)} to this email...`);
+          idToken = await linkTenantProviderCredentialForCurrentUser(
+            pendingProviderLink,
+            pendingProviderCredentialRef.current
+          );
         }
 
-        await apiRequest('/api/auth/tenant/login', {
+        const data = await apiRequest<SessionResponse>('/api/auth/tenant/login', {
           method: 'POST',
           body: JSON.stringify({ idToken })
         });
-        refreshSession();
+        setPendingProviderLink(null);
+        setPendingProviderEmail(null);
+        pendingProviderCredentialRef.current = null;
+        setTenantError(null);
+        setTenantStatusMessage(null);
+        continueWithSession(data);
       } catch (error) {
         setTenantError(formatTenantAuthError(error));
+        setTenantStatusMessage(null);
       }
     });
   }, [
+    continueWithSession,
     formatTenantAuthError,
     getProviderLabel,
+    pendingProviderEmail,
     pendingProviderLink,
-    refreshSession,
     startTenantTransition,
     tenantEmail,
     tenantPassword
@@ -320,7 +371,13 @@ export function HomePortal({
   ]);
 
   useEffect(() => {
-    if (isPlatformHost || tenantManualEntry || tenantPending || tenantAutoSubmittedRef.current) {
+    if (
+      isPlatformHost ||
+      pendingProviderLink ||
+      tenantManualEntry ||
+      tenantPending ||
+      tenantAutoSubmittedRef.current
+    ) {
       return;
     }
 
@@ -333,6 +390,7 @@ export function HomePortal({
   }, [
     handleTenantPasswordLogin,
     isPlatformHost,
+    pendingProviderLink,
     tenantEmail,
     tenantManualEntry,
     tenantPassword,
@@ -587,6 +645,11 @@ export function HomePortal({
                       Next step: sign in with email/password once to link{' '}
                       <strong className="text-slate-900">{getProviderLabel(pendingProviderLink)}</strong>{' '}
                       for future one-click login.
+                    </p>
+                  ) : null}
+                  {tenantStatusMessage ? (
+                    <p className="rounded-xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-3 py-2 text-sm text-[color:var(--text-muted)]">
+                      {tenantStatusMessage}
                     </p>
                   ) : null}
                   {tenantError ?? tenantErrorFromQuery ? (

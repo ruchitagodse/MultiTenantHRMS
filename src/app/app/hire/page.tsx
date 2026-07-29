@@ -1,14 +1,18 @@
-import { ModulePlaceholder } from '@/components/ui/module-placeholder';
+import { redirect } from 'next/navigation';
+import { HireDashboardManager } from '@/components/hire/hire-dashboard-manager';
+import { assertTenantSession } from '@/modules/auth-session';
+import { getCurrentServerSession } from '@/modules/auth-session/request';
+import { resolveHireCapabilities } from '@/modules/hire';
 
-export default function AppHirePage() {
+export default async function AppHirePage() {
+  const session = assertTenantSession(await getCurrentServerSession());
+  const capabilities = await resolveHireCapabilities(session);
+
+  if (!capabilities.canAccessHireOperations && !capabilities.isTenantAdmin) {
+    redirect('/app');
+  }
+
   return (
-    <ModulePlaceholder
-      label="Hire governance"
-      title="Hire"
-      subtitle="Tenant-wide Hire configuration, oversight, access correction, and governance controls will live here."
-      nextStep="Configure module access, seed Hire masters, then continue into recruitment and onboarding workflows."
-      primaryHref="/app/hire/settings/masters"
-      primaryLabel="Manage masters"
-    />
+    <HireDashboardManager capabilities={capabilities} isEss={false} />
   );
 }
