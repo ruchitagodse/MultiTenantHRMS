@@ -6,12 +6,17 @@ import {
   withTenantAttendanceRequestContext
 } from '../route-helpers';
 
+type LoginBody = {
+  workMode?: string | null;
+};
+
 export async function POST(request: NextRequest) {
   return withTenantAttendanceRequestContext(request, async () => {
     try {
       const { session } = await requireTenantAttendanceSession(request);
+      const body = (await request.json().catch(() => ({}))) as LoginBody;
 
-      const attendance = await markAttendanceLogin(session);
+      const attendance = await markAttendanceLogin(session, body.workMode);
 
       return NextResponse.json({
         attendance
