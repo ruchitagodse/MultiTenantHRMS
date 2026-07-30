@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma, WorkTaskType } from '@prisma/client';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import type {
@@ -527,6 +527,8 @@ const projectTasks = (row: Awaited<ReturnType<typeof getWorkspaceProject>>): Wor
         description: task.description,
         status: task.status,
         priority: task.priority,
+        taskType: task.taskType,
+        startDate: task.startDate?.toISOString() ?? null,
         dueDate: task.dueDate?.toISOString() ?? null,
         completedAt: task.completedAt?.toISOString() ?? null,
         updatedAt: task.updatedAt.toISOString(),
@@ -551,6 +553,7 @@ const projectTaskScope = (tenantId: string, projectId: string) => Prisma.sql`
       category_id,
       assignee_employee_id,
       status,
+      task_type,
       updated_at
     FROM workspace_tasks
     WHERE tenant_id = ${tenantId}
@@ -567,13 +570,16 @@ const projectTaskScope = (tenantId: string, projectId: string) => Prisma.sql`
   )
 `;
 
-type ProjectTaskView = 'assigned' | 'completed' | 'all';
+type ProjectTaskView = 'assigned' | 'completed' | 'all' | 'bucket';
 
 const projectTaskViewWhere = (view: ProjectTaskView) =>
-  view === 'completed'
-    ? { status: 'completed' as const }
+  view === 'bucket'
+    ? { taskType: WorkTaskType.bucket }
+    : view === 'completed'
+    ? { taskType: WorkTaskType.normal, status: 'completed' as const }
     : view === 'assigned'
       ? {
+          taskType: WorkTaskType.normal,
           status: {
             in: ['pending', 'in_progress', 'awaiting_review', 'on_hold'] as WorkspaceProjectTask['status'][]
           }
@@ -587,6 +593,8 @@ const summarizeProjectTask = (
     description: string | null;
     status: WorkspaceProjectTask['status'];
     priority: WorkspaceProjectTask['priority'];
+    taskType: WorkspaceProjectTask['taskType'];
+    startDate: Date | null;
     dueDate: Date | null;
     completedAt: Date | null;
     updatedAt: Date;
@@ -606,6 +614,8 @@ const summarizeProjectTask = (
   description: task.description,
   status: task.status,
   priority: task.priority,
+  taskType: task.taskType,
+  startDate: task.startDate?.toISOString() ?? null,
   dueDate: task.dueDate?.toISOString() ?? null,
   completedAt: task.completedAt?.toISOString() ?? null,
   updatedAt: task.updatedAt.toISOString(),
@@ -624,6 +634,7 @@ const getWorkspaceProjectTaskSummary = async (tenantId: string, projectId: strin
       total_tasks: bigint | number | string;
       active_tasks: bigint | number | string;
       completed_tasks: bigint | number | string;
+      bucket_tasks: bigint | number | string;
       total_minutes: bigint | number | string;
     }>
   >(Prisma.sql`
@@ -634,6 +645,7 @@ const getWorkspaceProjectTaskSummary = async (tenantId: string, projectId: strin
         WHERE project_tasks.status IN ('pending', 'in_progress', 'awaiting_review', 'on_hold')
       )::bigint AS active_tasks,
       COUNT(*) FILTER (WHERE project_tasks.status = 'completed')::bigint AS completed_tasks,
+      COUNT(*) FILTER (WHERE project_tasks.task_type = 'bucket')::bigint AS bucket_tasks,
       COALESCE(SUM(COALESCE(tm.minutes_spent, 0)), 0)::bigint AS total_minutes
     FROM project_tasks
     LEFT JOIN task_minutes tm ON tm.task_id = project_tasks.id
@@ -644,6 +656,7 @@ const getWorkspaceProjectTaskSummary = async (tenantId: string, projectId: strin
     totalTasks: toNumber(row?.total_tasks),
     activeTasks: toNumber(row?.active_tasks),
     completedTasks: toNumber(row?.completed_tasks),
+    bucketTasks: toNumber(row?.bucket_tasks),
     totalTimeLoggedMinutes: toNumber(row?.total_minutes)
   };
 };

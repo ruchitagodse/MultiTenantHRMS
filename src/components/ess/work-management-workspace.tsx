@@ -76,9 +76,9 @@ type TaskBase = {
   createdAt: string;
   updatedAt: string;
   workspaceProjectId: string | null;
-  taskType: 'normal' | 'backlog';
-  backlogStatus: 'pending' | 'finalised' | null;
-  originatedFromBacklog: boolean;
+  taskType: 'normal' | 'bucket';
+  bucketStatus: 'finalised' | null;
+  originatedFromBucket: boolean;
   category: {
     id: string;
     name: string;
@@ -174,7 +174,7 @@ type WorkspacePayload = {
   categories: CategorySummary[];
   myTasks: TaskSummary[];
   teamTasks: TaskSummary[];
-  backlogTasks: TaskSummary[];
+  bucketTasks: TaskSummary[];
   pendingReviews: Array<{
     id: string;
     taskId: string;
@@ -289,6 +289,22 @@ const formatMinutes = (minutes: number) => {
   }
 
   return `${String(hours)}h ${String(remainder)}m`;
+};
+
+const taskPriorityOrder: Record<string, number> = {
+  urgent: 0,
+  high: 1,
+  medium: 2,
+  low: 3
+};
+
+const taskStatusOrder: Record<string, number> = {
+  in_progress: 0,
+  awaiting_review: 1,
+  on_hold: 2,
+  pending: 3,
+  completed: 4,
+  cancelled: 5
 };
 
 const labelize = (value: string) =>
@@ -428,7 +444,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   );
   const todayFormatted = useMemo(() => formatDate(todayStr), [todayStr]);
   const { settings: dateDisplaySettings, dateHint } = useTenantDateTimeFormat();
-  const [activeView, setActiveView] = useState<'my' | 'backlog' | 'review' | 'category'>('my');
+  const [activeView, setActiveView] = useState<'my' | 'bucket' | 'review' | 'category'>('my');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
   const [taskDetailLoading, setTaskDetailLoading] = useState(false);
@@ -460,8 +476,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [completionTimeMinutes, setCompletionTimeMinutes] = useState('60');
   const [completionNotes, setCompletionNotes] = useState('');
   const [completionTask, setCompletionTask] = useState<TaskBase | null>(null);
-  const [backlogStartTask, setBacklogStartTask] = useState<TaskBase | null>(null);
-  const [backlogFinalizeTask, setBacklogFinalizeTask] = useState<TaskBase | null>(null);
+  const [bucketStartTask, setBucketStartTask] = useState<TaskBase | null>(null);
 
   const [editingCategory, setEditingCategory] = useState<CategorySummary | null>(null);
   const [editingTask, setEditingTask] = useState<TaskBase | null>(null);
@@ -492,8 +507,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     shareWithDirectReports: false
   });
   const [taskForm, setTaskForm] = useState({
-    taskType: 'normal' as 'normal' | 'backlog',
-    backlogStatus: 'pending' as 'pending' | 'finalised',
+    taskType: 'normal' as 'normal' | 'bucket',
     workspaceProjectId: '',
     categoryId: '',
     title: '',
@@ -681,14 +695,21 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     }
   }, [workspace, selectedTaskId, taskDetailOpen]);
 
-  const isBacklogView = activeView === 'backlog';
+  const isBucketView = activeView === 'bucket';
   const isCategoryView = activeView === 'category';
   const isReviewView = activeView === 'review';
-  const activeTasks = isBacklogView ? workspace.backlogTasks : workspace.myTasks;
+  const activeTasks = isBucketView ? workspace.bucketTasks : workspace.myTasks;
+  const myTasks = isBucketView
+    ? activeTasks
+    : activeTasks.filter((task) => {
+        const startDateKey = task.startDate ? dateKeyInTimeZone(task.startDate, workspace.timeZone) : null;
+        const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
+        return [startDateKey, dueDateKey].some((dateKey) => Boolean(dateKey && dateKey >= todayStr));
+      });
 
   const filteredTasks = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const result = activeTasks.filter((task) => {
+    const result = myTasks.filter((task) => {
       if (query) {
         const haystack = [
           task.title,
@@ -705,21 +726,21 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         }
       }
 
-      if (!isBacklogView && categoryFilter.length > 0 && (!task.category?.id || !categoryFilter.includes(task.category.id))) {
+      if (!isBucketView && categoryFilter.length > 0 && (!task.category?.id || !categoryFilter.includes(task.category.id))) {
         return false;
       }
 
-      if (!isBacklogView && projectFilter.length > 0 && (!task.workspaceProjectId || !projectFilter.includes(task.workspaceProjectId))) {
+      if (!isBucketView && projectFilter.length > 0 && (!task.workspaceProjectId || !projectFilter.includes(task.workspaceProjectId))) {
         return false;
       }
 
-      if (!isBacklogView && statusFilter.length > 0) {
+      if (!isBucketView && statusFilter.length > 0) {
         if (!statusFilter.includes(task.status)) {
           return false;
         }
       }
 
-      if (!isBacklogView && workDate) {
+      if (!isBucketView && workDate) {
         const workedOnSelectedDate = task.workLogEntries.some(
           (entry) => dateKeyInTimeZone(entry.logDate, workspace.timeZone) === workDate
         );
@@ -728,7 +749,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         }
       }
 
-      if (!isBacklogView && (dueFrom || dueTo)) {
+      if (!isBucketView && (dueFrom || dueTo)) {
         const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
         if (!dueDateKey) {
           return false;
@@ -741,7 +762,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         }
       }
 
-      if (!isBacklogView && (startFrom || startTo)) {
+      if (!isBucketView && (startFrom || startTo)) {
         const startDateKey = task.startDate ? dateKeyInTimeZone(task.startDate, workspace.timeZone) : null;
         if (!startDateKey) {
           return false;
@@ -755,7 +776,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       }
 
       // Quick Filter Pills logic
-      if (!isBacklogView && priorityFilterPill === 'urgent') {
+      if (!isBucketView && priorityFilterPill === 'urgent') {
         if (task.priority !== 'urgent') return false;
       } else if (priorityFilterPill === 'high') {
         if (task.priority !== 'high') return false;
@@ -778,13 +799,27 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       return true;
     });
 
-    // Keep the full task list easy to scan by showing the newest tasks first.
-    // This also makes the "Show All Tasks" view return to a predictable recent-first order.
+    // Keep work ordered by urgency first, then by the current workflow state.
     return result.sort((a, b) => {
-      const createdAtDifference = new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      return Number.isFinite(createdAtDifference) ? createdAtDifference : 0;
+      const priorityDifference = (taskPriorityOrder[a.priority] ?? 99) - (taskPriorityOrder[b.priority] ?? 99);
+      if (priorityDifference !== 0) {
+        return priorityDifference;
+      }
+
+      const statusDifference = (taskStatusOrder[a.status] ?? 99) - (taskStatusOrder[b.status] ?? 99);
+      if (statusDifference !== 0) {
+        return statusDifference;
+      }
+
+      const dueDateDifference = (a.dueDate ? new Date(a.dueDate).getTime() : Number.MAX_SAFE_INTEGER)
+        - (b.dueDate ? new Date(b.dueDate).getTime() : Number.MAX_SAFE_INTEGER);
+      if (dueDateDifference !== 0) {
+        return dueDateDifference;
+      }
+
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-  }, [activeTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, priorityFilterPill, todayStr, startFrom, startTo, workspace.timeZone, isBacklogView]);
+  }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, priorityFilterPill, todayStr, startFrom, startTo, workspace.timeZone, isBucketView]);
 
   useEffect(() => {
     setVisibleTaskCount(10);
@@ -850,7 +885,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const taskStats = useMemo(() => {
     // 1. Due today / Overdue
-    const dueTodayOrOverdue = activeTasks.filter((task) => {
+    const dueTodayOrOverdue = myTasks.filter((task) => {
       if (task.status === 'completed' || task.status === 'cancelled') return false;
       const dueKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
       const startsToday = task.startDate && dateKeyInTimeZone(task.startDate, workspace.timeZone) === todayStr;
@@ -913,14 +948,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const resetTaskForm = () => {
     setEditingTask(null);
+    const defaultAssigneeId = workspace.currentEmployee.directReportsCount > 0
+      ? (workspace.assignableEmployees[0]?.id ?? workspace.currentEmployee.id)
+      : workspace.currentEmployee.id;
     setTaskForm({
       taskType: 'normal',
-      backlogStatus: 'pending',
       workspaceProjectId: workspace.workspaceProjects[0]?.id ?? '',
       categoryId: workspace.workspaceProjects[0]?.workCategories[0]?.id ?? '',
       title: '',
       description: '',
-      assigneeEmployeeId: workspace.assignableEmployees[0]?.id ?? '',
+      assigneeEmployeeId: defaultAssigneeId,
       startDate: '',
       dueDate: '',
       priority: 'medium'
@@ -948,7 +985,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       setEditingTask(task);
       setTaskForm({
         taskType: task.taskType,
-        backlogStatus: task.backlogStatus ?? 'pending',
         workspaceProjectId: task.workspaceProjectId ?? '',
         categoryId: task.category?.id ?? '',
         title: task.title,
@@ -1003,23 +1039,31 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     setPending(true);
     clearSurfaceFeedback('task');
     try {
-      if (!editingTask && taskForm.taskType === 'backlog') {
+      if (taskForm.taskType !== 'bucket') {
+        if (!taskForm.dueDate) {
+          throw new Error('End date is required.');
+        }
+        if (taskForm.startDate && taskForm.startDate > taskForm.dueDate) {
+          throw new Error('Start date cannot be after end date.');
+        }
+      }
+
+      if (!editingTask && taskForm.taskType === 'bucket') {
         if (!taskForm.workspaceProjectId || !taskForm.title.trim()) {
-          throw new Error('Backlog items require a title and project. Activity is optional.');
+          throw new Error('Bucket items require a title and project. Activity is optional.');
         }
         await requestJson('/api/ess/work-management/tasks', {
           method: 'POST',
           body: JSON.stringify({
-            taskType: 'backlog',
+            taskType: 'bucket',
             workspaceProjectId: taskForm.workspaceProjectId,
             title: taskForm.title,
             description: taskForm.description,
             priority: taskForm.priority,
-            backlogStatus: taskForm.backlogStatus
           })
         });
         await loadWorkspace();
-        setSurfaceSuccess('task', 'Backlog item added.', () => {
+        setSurfaceSuccess('task', 'Bucket item added.', () => {
           setTaskModalOpen(false);
           resetTaskForm();
         });
@@ -1134,9 +1178,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     }
   };
 
-  const updateTaskStatusInline = async (task: TaskBase, newStatus: string, confirmedBacklogStart = false) => {
-    if (newStatus === 'in_progress' && task.taskType === 'backlog' && !confirmedBacklogStart) {
-      setBacklogStartTask(task);
+  const updateTaskStatusInline = async (task: TaskBase, newStatus: string, confirmedBucketStart = false) => {
+    if (newStatus === 'in_progress' && task.taskType === 'bucket' && !confirmedBucketStart) {
+      setBucketStartTask(task);
       return;
     }
     if (newStatus === 'completed') {
@@ -1162,28 +1206,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       }
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Unable to update status');
-    } finally {
-      setPending(false);
-    }
-  };
-
-  const finalizeBacklogTask = async (task: TaskBase) => {
-    setPending(true);
-    setPageError(null);
-    try {
-      await requestJson(`/api/ess/work-management/tasks/${task.id}`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          backlogStatus: task.backlogStatus === 'pending' ? 'finalised' : 'pending'
-        })
-      });
-      setBacklogFinalizeTask(null);
-      await loadWorkspace();
-      if (selectedTaskId === task.id) {
-        await loadTaskDetail(task.id, false);
-      }
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : 'Unable to finalise backlog item');
     } finally {
       setPending(false);
     }
@@ -1477,12 +1499,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             <button
               type="button"
               className={
-                activeView === 'backlog'
+                activeView === 'bucket'
                   ? 'btn-primary !rounded-full !px-5 !py-2'
                   : 'btn-secondary !rounded-full !px-5 !py-2'
               }
               onClick={() => {
-                setActiveView('backlog');
+                setActiveView('bucket');
                 setSearch('');
                 setCategoryFilter([]);
                 setProjectFilter([]);
@@ -1501,7 +1523,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 setShowFilters(false);
               }}
             >
-              Backlog {workspace.backlogTasks.length ? `(${String(workspace.backlogTasks.length)})` : ''}
+              Bucket {workspace.bucketTasks.length ? `(${String(workspace.bucketTasks.length)})` : ''}
             </button>
             <button
               type="button"
@@ -1547,16 +1569,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         </div>
 
         <div className="surface-card p-5 md:p-6">
-          {isBacklogView ? (
+          {isBucketView ? (
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="section-label">Planned work</p>
-                <h2 className="mt-1 text-xl font-semibold text-slate-900">Backlog items</h2>
+                <h2 className="mt-1 text-xl font-semibold text-slate-900">Bucket items</h2>
                 <p className="mt-1 max-w-2xl text-sm text-slate-600">
-                  Backlog items use the same task list and detail view as active work. They remain here until they are assigned.
+                  Bucket items use the same task list and detail view as active work. They remain here until they are assigned.
                 </p>
               </div>
-              <span className="status-pill-warning">Backlog · Pending</span>
+                <span className="status-pill-warning">Bucket · Finalised</span>
             </div>
           ) : isReviewView ? (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -1687,10 +1709,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 className="input-field min-h-12 w-full"
                 value={search}
                 onChange={(event) => { setSearch(event.target.value); }}
-                placeholder={isCategoryView ? 'Search categories...' : isReviewView ? 'Search reviews...' : isBacklogView ? 'Search backlog items...' : 'Search tasks...'}
+                placeholder={isCategoryView ? 'Search categories...' : isReviewView ? 'Search reviews...' : isBucketView ? 'Search bucket items...' : 'Search tasks...'}
               />
             </div>
-            {!isCategoryView && !isReviewView && !isBacklogView && (
+            {!isCategoryView && !isReviewView && !isBucketView && (
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-slate-500">Quick Filters:</span>
                 <div className="flex items-center gap-1.5 p-1 bg-slate-100/80 rounded-xl border border-slate-200/50">
@@ -1752,7 +1774,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             )}
 
             <div className="flex items-center gap-2">
-              {!isCategoryView && !isReviewView && !isBacklogView && (
+              {!isCategoryView && !isReviewView && !isBucketView && (
                 <button
                   type="button"
                   onClick={() => setShowFilters(!showFilters)}
@@ -1775,7 +1797,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             </div>
           </div>
 
-          {showFilters && !isCategoryView && !isReviewView && !isBacklogView && (
+          {showFilters && !isCategoryView && !isReviewView && !isBucketView && (
             <div className="mt-4 p-4 border border-[color:var(--border)] bg-slate-50 rounded-2xl space-y-4">
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
@@ -1991,7 +2013,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           }}
                           className="text-xs font-bold text-red-650 hover:underline uppercase tracking-wide"
                         >
-                          Show Active Tasks
+                          My Tasks
                         </button>
                       )}
                     </div>
@@ -2003,7 +2025,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                        priorityFilterPill === 'urgent' ? '🔥 FILTER: URGENT PRIORITY ONLY' :
                        priorityFilterPill === 'high' ? '⚡ FILTER: HIGH PRIORITY ONLY' :
                        dueTo === todayStr && !dueFrom ? '⏰ FILTER: DUE TODAY OR OVERDUE' :
-                       '✨ VIEW: ALL ACTIVE TASKS'}
+                       '✨ VIEW: MY TASKS'}
                     </span>
                   </div>
                   
@@ -2025,7 +2047,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           onClick={() => void loadTaskDetail(task.id, false)}
                           className={`w-full text-left p-4 rounded-2xl border transition-all flex flex-col gap-2 shadow-sm relative overflow-hidden flex-shrink-0 ${
                             isSelected
-                              ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] ring-1 ring-[color:var(--brand)]'
+                              ? 'border-[color:var(--border)] border-b-4 border-b-[color:var(--brand)] bg-white'
                               : 'border-[color:var(--border)] bg-white hover:bg-slate-50'
                           } ${task.priority === 'urgent' ? 'border-l-4 border-l-[#DC2626]' : ''}`}
                         >
@@ -2049,7 +2071,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           <p className="line-clamp-2 text-xs leading-5 text-slate-500" title={task.description ?? undefined}>
                             {task.description || 'No description added.'}
                           </p>
-                          {!isBacklogView ? (
+                          {!isBucketView ? (
                             <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-medium text-slate-500">
                             <span>Start: {task.startDate ? formatDate(task.startDate) : '—'}</span>
                             <span>End: {task.dueDate ? formatDate(task.dueDate) : '—'}</span>
@@ -2058,8 +2080,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           
                           <div className="flex justify-between items-center text-xs mt-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={`inline-flex items-center rounded-lg border px-1.5 py-0.5 text-[9px] font-semibold tracking-wide ${isBacklogView ? 'border-amber-200 bg-amber-50 text-amber-700' : statusTone(task.status).replace('hover:', 'no-hover:')}`}>
-                                {isBacklogView ? `Backlog · ${labelize(task.backlogStatus ?? 'pending')}` : labelize(task.status)}
+                              <span className={`inline-flex items-center rounded-lg border px-1.5 py-0.5 text-[9px] font-semibold tracking-wide ${isBucketView ? 'border-amber-200 bg-amber-50 text-amber-700' : statusTone(task.status).replace('hover:', 'no-hover:')}`}>
+                                {isBucketView ? 'Bucket · Finalised' : labelize(task.status)}
                               </span>
                               {task.status === 'completed' && (
                                 <>
@@ -2173,16 +2195,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2">
-                            {taskDetail.taskType === 'backlog' ? (
-                              <button
-                                type="button"
-                                disabled={pending}
-                                onClick={() => setBacklogFinalizeTask(taskDetail)}
-                                className="btn-secondary !py-2 !px-4 text-xs font-semibold"
-                              >
-                                {taskDetail.backlogStatus === 'pending' ? 'Finalise Backlog' : 'Move to Pending'}
-                              </button>
-                            ) : null}
                             {/* Start Work Action */}
                             {(taskDetail.status === 'pending' || taskDetail.status === 'on_hold') && (
                               <button
@@ -2728,9 +2740,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             </div>
             <div className="order-3 md:col-span-2 rounded-2xl border border-slate-200 bg-slate-50 p-4">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Type</p>
-              <p className="mt-1 text-sm text-slate-600">Is this active work or planned backlog work?</p>
+              <p className="mt-1 text-sm text-slate-600">Is this active work or a bucket item?</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                {(['normal', 'backlog'] as const).map((taskType) => (
+                {(['normal', 'bucket'] as const).map((taskType) => (
                   <button
                     key={taskType}
                     type="button"
@@ -2739,33 +2751,18 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       setTaskForm((current) => ({
                         ...current,
                         taskType,
-                        backlogStatus: taskType === 'backlog' ? current.backlogStatus : 'pending',
-                        assigneeEmployeeId: taskType === 'backlog' ? '' : current.assigneeEmployeeId
+                        assigneeEmployeeId: taskType === 'bucket'
+                          ? ''
+                          : (workspace.currentEmployee.directReportsCount > 0
+                            ? current.assigneeEmployeeId
+                            : workspace.currentEmployee.id)
                       }));
                     }}
                   >
-                    {taskType === 'normal' ? 'Normal task' : 'Backlog item'}
+                    {taskType === 'normal' ? 'Normal task' : 'Bucket item'}
                   </button>
                 ))}
               </div>
-              {taskForm.taskType === 'backlog' ? (
-                <div className="mt-4 border-t border-slate-200 pt-4">
-                  <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Backlog state</p>
-                  <p className="mt-1 text-sm text-slate-600">Finalised items stay in Backlog until someone is assigned.</p>
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    {(['pending', 'finalised'] as const).map((backlogStatus) => (
-                      <button
-                        key={backlogStatus}
-                        type="button"
-                        className={taskForm.backlogStatus === backlogStatus ? 'btn-primary !px-4 !py-2' : 'btn-secondary !px-4 !py-2'}
-                        onClick={() => setTaskForm((current) => ({ ...current, backlogStatus }))}
-                      >
-                        {labelize(backlogStatus)}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
             </div>
             <div className="order-4 md:col-span-2">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Other details</p>
@@ -2782,7 +2779,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               </select>
             </label>
             <label className="order-2 space-y-2 text-sm font-medium">
-                  <FormLabel required={taskForm.taskType !== 'backlog'}>Category / Activity{taskForm.taskType === 'backlog' ? ' (optional)' : ''}</FormLabel>
+                  <FormLabel required={taskForm.taskType !== 'bucket'}>Category / Activity{taskForm.taskType === 'bucket' ? ' (optional)' : ''}</FormLabel>
               <select
                 className="input-field"
                 value={taskForm.categoryId}
@@ -2801,11 +2798,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               </select>
             </label>
             <label className="order-4 space-y-2 text-sm font-medium">
-              <FormLabel required={taskForm.taskType !== 'backlog'}>Assignee{taskForm.taskType === 'backlog' ? ' (optional)' : ''}</FormLabel>
+              <FormLabel required={taskForm.taskType !== 'bucket'}>Assignee{taskForm.taskType === 'bucket' ? ' (optional)' : ''}</FormLabel>
               <select
                 className="input-field"
                 value={taskForm.assigneeEmployeeId}
-                disabled={taskForm.taskType === 'backlog'}
+                disabled={taskForm.taskType === 'bucket'}
                 onChange={(event) => {
                   setTaskForm((current) => ({
                     ...current,
@@ -2844,7 +2841,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 }}
               />
             </label>
-            {taskForm.taskType !== 'backlog' ? (
+            {taskForm.taskType !== 'bucket' ? (
               <>
                 <label className="order-4 space-y-2 text-sm font-medium">
                   <FormLabel>Start date</FormLabel>
@@ -2856,7 +2853,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   />
                 </label>
                 <label className="order-4 space-y-2 text-sm font-medium">
-                  <FormLabel>End date</FormLabel>
+                  <FormLabel required>End date</FormLabel>
                   <FormattedDateInput
                     className="input-field"value={taskForm.dueDate}
                     onChange={(event) => {
@@ -2892,61 +2889,35 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         </Modal>
       ) : null}
 
-      {backlogStartTask ? (
+      {bucketStartTask ? (
         <Modal
-          title="Start this backlog item?"
-          description="Starting it will assign the work to you and move it out of the Backlog permanently."
+          title="Start this bucket item?"
+          description="Starting it will assign the work to you and move it out of the Bucket permanently."
           variant="popup"
-          onClose={() => setBacklogStartTask(null)}
+          onClose={() => setBucketStartTask(null)}
         >
           <div className="space-y-4">
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-              <p className="font-semibold text-slate-900">{backlogStartTask.title}</p>
+              <p className="font-semibold text-slate-900">{bucketStartTask.title}</p>
               <p className="mt-2 text-sm leading-6 text-slate-700">
-                This will assign the item to you, mark it as Finalised, and start it as an active task. You cannot return it to the Backlog afterward.
+                This will assign the item to you, mark it as Finalised, and start it as an active task. You cannot return it to the Bucket afterward.
               </p>
             </div>
             <div className="flex justify-end gap-2">
-              <button type="button" className="btn-secondary" onClick={() => setBacklogStartTask(null)}>
-                Keep in Backlog
+              <button type="button" className="btn-secondary" onClick={() => setBucketStartTask(null)}>
+                Keep in Bucket
               </button>
               <button
                 type="button"
                 className="btn-primary"
                 disabled={pending}
                 onClick={() => {
-                  const task = backlogStartTask;
-                  setBacklogStartTask(null);
+                  const task = bucketStartTask;
+                  setBucketStartTask(null);
                   void updateTaskStatusInline(task, 'in_progress', true);
                 }}
               >
                 {pending ? 'Starting...' : 'Start and assign to me'}
-              </button>
-            </div>
-          </div>
-        </Modal>
-      ) : null}
-
-      {backlogFinalizeTask ? (
-        <Modal
-          title={backlogFinalizeTask.backlogStatus === 'pending' ? 'Finalise this backlog item?' : 'Move this backlog item to Pending?'}
-          description="The item will remain in Backlog until it is assigned."
-          variant="popup"
-          onClose={() => setBacklogFinalizeTask(null)}
-        >
-          <div className="space-y-4">
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-              <p className="font-semibold text-slate-900">{backlogFinalizeTask.title}</p>
-              <p className="mt-2 text-sm leading-6 text-slate-700">
-                This changes the backlog state to {backlogFinalizeTask.backlogStatus === 'pending' ? 'Finalised' : 'Pending'}. It will stay in Backlog until an assignee is selected.
-              </p>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button type="button" className="btn-secondary" onClick={() => setBacklogFinalizeTask(null)}>
-                Cancel
-              </button>
-              <button type="button" className="btn-primary" disabled={pending} onClick={() => { void finalizeBacklogTask(backlogFinalizeTask); }}>
-                {pending ? 'Saving...' : backlogFinalizeTask.backlogStatus === 'pending' ? 'Finalise Backlog' : 'Move to Pending'}
               </button>
             </div>
           </div>
@@ -3234,13 +3205,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <div className="rounded-2xl bg-slate-50 p-4">
                 <p className="section-label">Task type</p>
                 <p className="mt-2 text-base font-semibold text-slate-900">
-                  {taskDetail.taskType === 'backlog' ? 'Backlog item' : 'Normal task'}
+                  {taskDetail.taskType === 'bucket' ? 'Bucket item' : 'Normal task'}
                 </p>
               </div>
               <div className="rounded-2xl bg-slate-50 p-4">
-                <p className="section-label">Backlog status</p>
+                <p className="section-label">Bucket status</p>
                 <p className="mt-2 text-base font-semibold text-slate-900">
-                  {taskDetail.taskType === 'backlog' ? labelize(taskDetail.backlogStatus ?? 'pending') : 'Not applicable'}
+                  {taskDetail.taskType === 'bucket' ? 'Finalised' : 'Not applicable'}
                 </p>
               </div>
               <div className="rounded-2xl bg-slate-50 p-4">

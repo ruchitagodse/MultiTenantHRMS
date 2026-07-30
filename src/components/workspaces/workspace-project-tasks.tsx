@@ -12,7 +12,8 @@ import type {
 } from '@/modules/workspaces';
 
 type Option = { id: string; label: string };
-type TaskView = 'assigned' | 'completed' | 'all';
+type TaskView = 'assigned' | 'completed' | 'all' | 'bucket';
+type ProjectTaskRecord = WorkspaceProjectTask & { startDate?: string | null };
 
 type TaskDetail = {
   id: string;
@@ -111,8 +112,40 @@ const Spinner = ({ className = '' }: { className?: string }) => (
 );
 
 const waitForPaint = async () => {
-  await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
-  await new Promise<void>((resolve) => window.requestAnimationFrame(() => resolve()));
+  await new Promise<void>((resolve) => {
+    window.requestAnimationFrame(() => {
+      resolve();
+    });
+  });
+  await new Promise<void>((resolve) => {
+    window.requestAnimationFrame(() => {
+      resolve();
+    });
+  });
+};
+
+const readDateField = (form: FormData, name: string) => {
+  const value = form.get(name);
+  return typeof value === 'string' && value ? value : '';
+};
+
+const validateFormDateRange = (form: FormData, taskType: 'normal' | 'bucket' = 'normal') => {
+  if (taskType === 'bucket') {
+    return null;
+  }
+
+  const startDate = readDateField(form, 'startDate');
+  const dueDate = readDateField(form, 'dueDate');
+
+  if (!dueDate) {
+    return 'End date is required';
+  }
+
+  if (startDate && dueDate && startDate > dueDate) {
+    return 'Start date cannot be after end date';
+  }
+
+  return null;
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -159,7 +192,8 @@ export function WorkspaceProjectTasks({
   const [page, setPage] = useState(initialData.data.pagination.page);
   const [pageSize, setPageSize] = useState(initialData.data.pagination.pageSize);
   const [createOpen, setCreateOpen] = useState(false);
-  const [editingTask, setEditingTask] = useState<WorkspaceProjectTask | null>(null);
+  const [createTaskType, setCreateTaskType] = useState<'normal' | 'bucket'>('normal');
+  const [editingTask, setEditingTask] = useState<ProjectTaskRecord | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
@@ -332,24 +366,33 @@ export function WorkspaceProjectTasks({
 
   const onCreateTask = async (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const dateError = validateFormDateRange(form, readDateField(form, 'taskType') === 'bucket' ? 'bucket' : 'normal');
+    if (dateError) {
+      setListError(dateError);
+      return;
+    }
+
     setPending(true);
     setListError(null);
-    const form = new FormData(event.currentTarget);
 
     try {
       await requestJson(`${taskApiBase}/tasks`, {
         method: 'POST',
         body: JSON.stringify({
           workspaceProjectId: projectId,
-          categoryId: form.get('categoryId'),
+          categoryId: form.get('categoryId') || null,
           title: form.get('title'),
           description: form.get('description') || null,
-          assigneeEmployeeId: form.get('assigneeEmployeeId'),
+          assigneeEmployeeId: form.get('assigneeEmployeeId') || null,
+          startDate: form.get('startDate') || null,
           dueDate: form.get('dueDate') || null,
-          priority: form.get('priority')
+          priority: form.get('priority'),
+          taskType: form.get('taskType') || 'normal',
         })
       });
       setCreateOpen(false);
+      setCreateTaskType('normal');
       await loadTaskPage(view, page, pageSize, true);
     } catch (error) {
       setListError(error instanceof Error ? error.message : 'Unable to create task');
@@ -364,9 +407,15 @@ export function WorkspaceProjectTasks({
       return;
     }
 
+    const form = new FormData(event.currentTarget);
+    const dateError = validateFormDateRange(form, editingTask.taskType === 'bucket' ? 'bucket' : 'normal');
+    if (dateError) {
+      setListError(dateError);
+      return;
+    }
+
     setPending(true);
     setListError(null);
-    const form = new FormData(event.currentTarget);
     const readField = (name: string) => {
       const value = form.get(name);
       return typeof value === 'string' ? value : '';
@@ -382,6 +431,7 @@ export function WorkspaceProjectTasks({
           categoryId: form.get('categoryId'),
           title: form.get('title'),
           description: form.get('description') || null,
+          startDate: form.get('startDate') || null,
           dueDate: form.get('dueDate') || null,
           priority: form.get('priority')
         })
@@ -417,6 +467,7 @@ export function WorkspaceProjectTasks({
   const openTasksLabel = `Assigned (${String(summary.activeTasks)})`;
   const completedTasksLabel = `Completed (${String(summary.completedTasks)})`;
   const allTasksLabel = `All (${String(summary.totalTasks)})`;
+  const bucketTasksLabel = `Bucket (${String(summary.bucketTasks)})`;
 
   return (
     <div className="space-y-5">
@@ -425,7 +476,8 @@ export function WorkspaceProjectTasks({
           {([
             ['assigned', openTasksLabel],
             ['completed', completedTasksLabel],
-            ['all', allTasksLabel]
+            ['all', allTasksLabel],
+            ['bucket', bucketTasksLabel]
           ] as const).map(([key, text]) => (
             <button
               key={key}
@@ -456,6 +508,7 @@ export function WorkspaceProjectTasks({
             disabled={categories.length === 0 || employees.length === 0}
             onClick={() => {
               setListError(null);
+              setCreateTaskType('normal');
               setCreateOpen(true);
             }}
           >
@@ -612,7 +665,10 @@ export function WorkspaceProjectTasks({
             type="button"
             className="app-drawer-backdrop"
             aria-label="Close new task"
-            onClick={pending ? undefined : () => { setCreateOpen(false); }}
+            onClick={pending ? undefined : () => {
+              setCreateOpen(false);
+      setCreateTaskType('normal');
+            }}
           />
           <aside className="app-drawer-panel" role="dialog" aria-modal="true" aria-label="Create project task">
             <div className="flex items-start justify-between gap-4">
@@ -623,18 +679,40 @@ export function WorkspaceProjectTasks({
                   Assign a categorized task to a project team member.
                 </p>
               </div>
-              <button type="button" className="btn-secondary !rounded-xl !px-4 !py-2.5" disabled={pending} onClick={() => { setCreateOpen(false); }}>
+              <button
+                type="button"
+                className="btn-secondary !rounded-xl !px-4 !py-2.5"
+                disabled={pending}
+                onClick={() => {
+                  setCreateOpen(false);
+                  setCreateTaskType('normal');
+                }}
+              >
                 Close
               </button>
             </div>
             <form onSubmit={onCreateTask} className="mt-8 space-y-5">
+              <input type="hidden" name="taskType" value={createTaskType} />
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Title
+                <span>Title <span className="text-[color:var(--danger)]">*</span></span>
                 <input name="title" required minLength={2} maxLength={160} className="control-input" autoFocus />
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Category
-                <select name="categoryId" required defaultValue="" className="control-input">
+                Description
+                <textarea name="description" rows={5} maxLength={5000} className="control-textarea" />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Project
+                <input
+                  type="text"
+                  value={`${data.data.projectCode} - ${data.data.name}`}
+                  readOnly
+                  className="control-input bg-slate-100 text-slate-700"
+                />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <span>Category{createTaskType !== 'bucket' ? <span className="text-[color:var(--danger)]"> *</span> : null}</span>
+                <select name="categoryId" required={createTaskType !== 'bucket'} defaultValue="" className="control-input">
                   <option value="" disabled>Select category</option>
                   {categories.map((category) => (
                     <option key={category.id} value={category.id}>
@@ -643,22 +721,50 @@ export function WorkspaceProjectTasks({
                   ))}
                 </select>
               </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Assignee
-                <select name="assigneeEmployeeId" required defaultValue="" className="control-input">
-                  <option value="" disabled>Select employee</option>
-                  {employees.map((employee) => (
-                    <option key={employee.id} value={employee.id}>
-                      {employee.label}
-                    </option>
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Type</p>
+                <p className="mt-1 text-sm text-slate-600">Choose whether this is active work or a bucket item.</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {(['normal', 'bucket'] as const).map((taskType) => (
+                    <button
+                      key={taskType}
+                      type="button"
+                      className={createTaskType === taskType ? 'btn-primary !px-4 !py-2' : 'btn-secondary !px-4 !py-2'}
+                      onClick={() => {
+                        setCreateTaskType(taskType);
+                      }}
+                    >
+                      {taskType === 'normal' ? 'Normal task' : 'Bucket item'}
+                    </button>
                   ))}
-                </select>
-              </label>
-              <div className="grid gap-5 sm:grid-cols-2">
+                </div>
+              </div>
+              {createTaskType !== 'bucket' ? (
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Due date
-                  <FormattedDateInput name="dueDate"className="control-input" />
+                  <span>Assignee <span className="text-[color:var(--danger)]">*</span></span>
+                  <select name="assigneeEmployeeId" required defaultValue="" className="control-input">
+                    <option value="" disabled>Select employee</option>
+                    {employees.map((employee) => (
+                      <option key={employee.id} value={employee.id}>
+                        {employee.label}
+                      </option>
+                    ))}
+                  </select>
                 </label>
+              ) : null}
+              <div className={createTaskType === 'bucket' ? 'grid gap-5' : 'grid gap-5 sm:grid-cols-3'}>
+                {createTaskType !== 'bucket' ? (
+                  <>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Task Assigned date
+                      <FormattedDateInput name="startDate" className="control-input" />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      <span>Task end date <span className="text-[color:var(--danger)]">*</span></span>
+                      <FormattedDateInput name="dueDate" required className="control-input" />
+                    </label>
+                  </>
+                ) : null}
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Priority
                   <select name="priority" defaultValue="medium" className="control-input">
@@ -669,17 +775,21 @@ export function WorkspaceProjectTasks({
                   </select>
                 </label>
               </div>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Description
-                <textarea name="description" rows={5} maxLength={5000} className="control-textarea" />
-              </label>
-              {listError && createOpen ? (
+              {listError ? (
                 <p className="feedback-error" role="alert">
                   {listError}
                 </p>
               ) : null}
               <div className="flex justify-end gap-3 border-t border-[color:var(--border)] pt-5">
-                <button type="button" className="btn-secondary !rounded-xl !px-4 !py-2.5" disabled={pending} onClick={() => { setCreateOpen(false); }}>
+                <button
+                  type="button"
+                  className="btn-secondary !rounded-xl !px-4 !py-2.5"
+                  disabled={pending}
+                  onClick={() => {
+                    setCreateOpen(false);
+                    setCreateTaskType('normal');
+                  }}
+                >
                   Cancel
                 </button>
                 <button type="submit" className="btn-primary !rounded-xl !px-4 !py-2.5" disabled={pending}>
@@ -727,21 +837,48 @@ export function WorkspaceProjectTasks({
                   ))}
                 </select>
               </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Assignee
-                <select name="assigneeEmployeeId" required defaultValue={editingTask.assignee.employeeId} className="control-input">
-                  {employees.map((employee) => (
-                    <option key={employee.id} value={employee.id}>
-                      {employee.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="grid gap-5 sm:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Due date
-                  <FormattedDateInput name="dueDate"defaultValue={editingTask.dueDate?.slice(0, 10) ?? ''} className="control-input" />
-                </label>
+              {editingTask.taskType !== 'bucket' ? (
+                <>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Assignee
+                    <select name="assigneeEmployeeId" required defaultValue={editingTask.assignee.employeeId} className="control-input">
+                      {employees.map((employee) => (
+                        <option key={employee.id} value={employee.id}>
+                          {employee.label}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="grid gap-5 sm:grid-cols-3">
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Start date
+                      <FormattedDateInput
+                        name="startDate"
+                        defaultValue={editingTask.startDate?.slice(0, 10) ?? ''}
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Due date
+                      <FormattedDateInput
+                        name="dueDate"
+                        defaultValue={editingTask.dueDate?.slice(0, 10) ?? ''}
+                        required
+                        className="control-input"
+                      />
+                    </label>
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Priority
+                      <select name="priority" defaultValue={editingTask.priority} className="control-input">
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                        <option value="urgent">Urgent</option>
+                      </select>
+                    </label>
+                  </div>
+                </>
+              ) : (
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Priority
                   <select name="priority" defaultValue={editingTask.priority} className="control-input">
@@ -751,7 +888,7 @@ export function WorkspaceProjectTasks({
                     <option value="urgent">Urgent</option>
                   </select>
                 </label>
-              </div>
+              )}
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Status
                 <select name="status" defaultValue={editingTask.status} className="control-input">
@@ -767,7 +904,7 @@ export function WorkspaceProjectTasks({
                 Description
                 <textarea name="description" rows={5} maxLength={5000} defaultValue={editingTask.description ?? ''} className="control-textarea" />
               </label>
-              {listError && editingTask ? (
+              {listError ? (
                 <p className="feedback-error" role="alert">
                   {listError}
                 </p>
@@ -836,7 +973,7 @@ export function WorkspaceProjectTasks({
                     ['Start date', date(taskDetail.startDate)],
                     ['Completed', dateTime(taskDetail.completedAt)],
                     ['Logged time', formatMinutes(taskDetail.totalTimeLoggedMinutes)]
-                  ].map(([label, value]) => (
+                  ].filter(([label]) => taskDetail.taskType !== 'bucket' || !['Assignee', 'Due date', 'Start date'].includes(label)).map(([label, value]) => (
                     <div key={label} className="rounded-2xl bg-slate-50 p-4">
                       <p className="section-label">{label}</p>
                       <p className="mt-2 text-base font-semibold text-slate-900">{value}</p>
