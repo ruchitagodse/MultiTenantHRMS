@@ -20,6 +20,7 @@ type TenantDocument = {
   mimeType: string | null;
   fileSizeBytes: number;
   visibleToEmployee: boolean;
+  versionNumber?: number;
   createdAt: string;
   documentKind?: 'policy' | 'handbook' | 'hr_notice';
 };
@@ -348,6 +349,7 @@ export function TenantDocumentsManager() {
               <tr>
                 <th className="px-4 py-3 font-semibold">Sr No</th>
                 <th className="px-4 py-3 font-semibold">HR Policies</th>
+                <th className="px-4 py-3 font-semibold">Latest version</th>
                 <th className="px-4 py-3 font-semibold">Visibility</th>
                 <th className="px-4 py-3 font-semibold">Size</th>
                 <th className="px-4 py-3 font-semibold">View</th>
@@ -356,7 +358,7 @@ export function TenantDocumentsManager() {
             <tbody>
               {documents.length === 0 ? (
                 <tr>
-                  <td colSpan={5} className="px-4 py-6 text-[color:var(--text-muted)]">
+                    <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
                     No HR Policies uploaded yet.
                   </td>
                 </tr>
@@ -367,6 +369,11 @@ export function TenantDocumentsManager() {
                     <td className="px-4 py-4">
                       <p className="font-medium text-slate-900">{document.title}</p>
                       <p className="text-xs text-[color:var(--text-muted)]">{document.fileName}</p>
+                    </td>
+                    <td className="px-4 py-4">
+                      <span className="font-medium text-slate-900">
+                        v{document.versionNumber ?? 1}
+                      </span>
                     </td>
                     <td className="px-4 py-4">
                       {document.visibleToEmployee ? (
@@ -391,7 +398,7 @@ export function TenantDocumentsManager() {
                         <button
                           type="button"
                           onClick={() => {
-                            openEditDrawer(document);
+                            loadDocumentHistory(document);
                           }}
                           className="btn-secondary !rounded-full !px-4 !py-2"
                         >
@@ -553,13 +560,13 @@ export function TenantDocumentsManager() {
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="section-label">Policy history</p>
+                <p className="section-label">Edit HR Policies</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {historyDocument?.title ?? 'Edit history'}
+                  {historyDocument?.title ?? 'Current document'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  Latest version stays on the main policy row. Every update is captured here as a
-                  new version snapshot.
+                  Review the current uploaded document and its versions below. Add a new version
+                  when you are ready to upload a replacement.
                 </p>
               </div>
               <button type="button" onClick={resetHistoryDrawer} className="btn-secondary !px-4 !py-2">
@@ -582,7 +589,7 @@ export function TenantDocumentsManager() {
                 className="btn-primary"
                 disabled={!historyDocument}
               >
-                Edit latest version
+                Add new version
               </button>
               {historyVersions[0] ? (
                 <span className="status-pill-neutral">
@@ -604,6 +611,7 @@ export function TenantDocumentsManager() {
                     <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
                       <tr>
                         <th className="px-4 py-3 font-semibold">Version</th>
+                        <th className="px-4 py-3 font-semibold">Usage</th>
                         <th className="px-4 py-3 font-semibold">Title</th>
                         <th className="px-4 py-3 font-semibold">Changed by</th>
                         <th className="px-4 py-3 font-semibold">Visibility</th>
@@ -615,6 +623,13 @@ export function TenantDocumentsManager() {
                         <tr key={version.id} className="border-t border-[color:var(--border)]">
                           <td className="px-4 py-4 font-semibold text-slate-900">
                             v{version.versionNumber}
+                          </td>
+                          <td className="px-4 py-4">
+                            {version.versionNumber === historyVersions[0]?.versionNumber ? (
+                              <span className="font-medium text-slate-900">Current version</span>
+                            ) : (
+                              <span className="text-slate-500">Not in current use</span>
+                            )}
                           </td>
                           <td className="px-4 py-4">
                             <p className="font-medium text-slate-900">{version.title}</p>

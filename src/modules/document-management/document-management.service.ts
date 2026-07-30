@@ -329,7 +329,17 @@ export const listTenantDocuments = async (
     )
   );
 
-  return documents.map(formatTenantDocument);
+  const latestVersionNumbers = await loadLatestVersionNumbers(
+    documents.map((document) => document.id),
+    tenantId
+  );
+
+  return documents.map((document) =>
+    formatTenantDocument({
+      ...document,
+      versionNumber: latestVersionNumbers.get(document.id) ?? 1
+    })
+  );
 };
 
 export const createTenantDocumentRecord = async (
