@@ -1,5 +1,7 @@
 import {
+  AttendanceWorkMode,
   AttendanceBreakSource,
+  EmployeeWorkMode,
   HolidayScope,
   WorkScheduleAssigneeType,
   type Prisma
@@ -140,6 +142,9 @@ type AttendanceDayRecord = {
   workScheduleId: string | null;
   workScheduleAssignmentId: string | null;
   workScheduleSource: WorkScheduleAssigneeType | null;
+  workMode: AttendanceWorkMode | null;
+  workModeChangedAt: Date | null;
+  workModeChangedByMembershipId: string | null;
   isHoliday: boolean;
   holidayId: string | null;
   holidayName: string | null;
@@ -450,6 +455,51 @@ const getEmployeeBySessionCached = cache(
   return employee;
   }
 );
+
+const resolveDailyAttendanceWorkMode = (
+  employeeWorkMode: EmployeeWorkMode | null,
+  requestedWorkMode?: string | null
+): AttendanceWorkMode => {
+  const normalizedRequestedMode = requestedWorkMode?.trim().toLowerCase() ?? '';
+  const defaultMode =
+    employeeWorkMode === EmployeeWorkMode.wfo
+      ? AttendanceWorkMode.wfo
+      : employeeWorkMode === EmployeeWorkMode.wfh
+        ? AttendanceWorkMode.wfh
+        : null;
+
+  if (!normalizedRequestedMode && defaultMode) {
+    return defaultMode;
+  }
+
+  if (
+    normalizedRequestedMode !== AttendanceWorkMode.wfo &&
+    normalizedRequestedMode !== AttendanceWorkMode.wfh
+  ) {
+    throw new ValidationError('Select Work from home or Office for today');
+  }
+
+  const selectedMode = normalizedRequestedMode as AttendanceWorkMode;
+
+  if (employeeWorkMode === EmployeeWorkMode.wfo && selectedMode !== AttendanceWorkMode.wfo) {
+    throw new ValidationError('This employee is assigned to Work from office');
+  }
+
+  if (employeeWorkMode === EmployeeWorkMode.wfh && selectedMode !== AttendanceWorkMode.wfh) {
+    throw new ValidationError('This employee is assigned to Work from home');
+  }
+
+  return selectedMode;
+};
+
+const getEmployeeDefaultAttendanceWorkMode = (
+  employeeWorkMode: EmployeeWorkMode | null
+): AttendanceWorkMode | null =>
+  employeeWorkMode === EmployeeWorkMode.wfo
+    ? AttendanceWorkMode.wfo
+    : employeeWorkMode === EmployeeWorkMode.wfh
+      ? AttendanceWorkMode.wfh
+      : null;
 
 const businessDateFormatterCache = new Map<string, Intl.DateTimeFormat>();
 
@@ -1570,6 +1620,8 @@ const formatAttendanceDay = (
     nextAction: state.nextAction,
     activeSessionId: state.activeSessionId,
     activeBreakId: state.activeBreakId,
+    workMode: day?.workMode ?? null,
+    workModeChangedAt: day?.workModeChangedAt?.toISOString() ?? null,
     totalWorkedMinutes: state.totalWorkedMinutes,
     totalWorkedLabel: formatMinutesAsHours(state.totalWorkedMinutes),
     totalBreakMinutes: state.totalBreakMinutes,
@@ -1686,6 +1738,7 @@ const logOperationalEvent = (message: string, payload: Record<string, unknown>) 
 type AttendanceAuditAction =
   | 'check_in'
   | 'check_out'
+  | 'work_mode_update'
   | 'break_start'
   | 'break_end'
   | 'correction_request_submit'
@@ -1693,6 +1746,7 @@ type AttendanceAuditAction =
   | 'correction_request_reject'
   | 'session_create'
   | 'session_update'
+  | 'session_cancel'
   | 'break_create'
   | 'break_update';
 
@@ -2353,15 +2407,20 @@ const getTodayAttendanceForEmployee = async (
     }
   });
 
+  const formattedToday = formatAttendanceDay(
+    day,
+    context.resolution,
+    context.holiday,
+    context.scheduleDay,
+    now,
+    context.businessDateKey
+  );
+
   return attachCorrectionRequestsToAttendanceDay(
-    formatAttendanceDay(
-      day,
-      context.resolution,
-      context.holiday,
-      context.scheduleDay,
-      now,
-      context.businessDateKey
-    ),
+    {
+      ...formattedToday,
+      workMode: formattedToday.workMode ?? getEmployeeDefaultAttendanceWorkMode(employee.workMode)
+    },
     correctionRequests.map((request) =>
       formatCorrectionRequestSummary({
         ...request,
@@ -2842,10 +2901,14 @@ const formatMonthData = async (
   };
 };
 
-export const markAttendanceLogin = async (session: TenantScopedSession) => {
+export const markAttendanceLogin = async (
+  session: TenantScopedSession,
+  requestedWorkMode?: string | null
+) => {
   const employeeSession = ensureEmployeeSession(session);
   const employee = await getEmployeeBySession(employeeSession);
   const now = new Date();
+  const workMode = resolveDailyAttendanceWorkMode(employee.workMode, requestedWorkMode);
   const context = await resolveAttendanceContext(employee, now);
   await closeStaleAttendanceSessions(employee, context.businessDateKey);
   const existingDay = await getAttendanceDayRecord(
@@ -2882,6 +2945,9 @@ export const markAttendanceLogin = async (session: TenantScopedSession) => {
         workScheduleSource: context.resolution.source,
         workScheduleSourceLabel: context.resolution.sourceLabel,
         workScheduleAssignmentId: context.resolution.assignmentId,
+        workMode,
+        workModeChangedAt: now,
+        workModeChangedByMembershipId: employeeSession.membershipId,
         isHoliday: Boolean(context.holiday),
         holidayId: context.holiday?.id ?? null,
         holidayName: context.holiday?.name ?? null
@@ -2893,6 +2959,9 @@ export const markAttendanceLogin = async (session: TenantScopedSession) => {
         workScheduleSource: context.resolution.source,
         workScheduleSourceLabel: context.resolution.sourceLabel,
         workScheduleAssignmentId: context.resolution.assignmentId,
+        workMode,
+        workModeChangedAt: now,
+        workModeChangedByMembershipId: employeeSession.membershipId,
         isHoliday: Boolean(context.holiday),
         holidayId: context.holiday?.id ?? null,
         holidayName: context.holiday?.name ?? null
@@ -2914,7 +2983,8 @@ export const markAttendanceLogin = async (session: TenantScopedSession) => {
         attendanceDayId: attendanceDay.id,
         businessDateKey: context.businessDateKey,
         sessionId: createdSession.id,
-        loginAt: createdSession.loginAt.toISOString()
+        loginAt: createdSession.loginAt.toISOString(),
+        workMode
       },
       metadata: {
         attendanceDayId: attendanceDay.id,
@@ -2962,6 +3032,80 @@ export const markAttendanceLogin = async (session: TenantScopedSession) => {
   }
 
   return formatAttendanceDay(day, context.resolution, context.holiday, context.scheduleDay, now);
+};
+
+export const updateAttendanceWorkMode = async (
+  session: TenantScopedSession,
+  requestedWorkMode: string | null | undefined
+) => {
+  const employeeSession = ensureEmployeeSession(session);
+  const employee = await getEmployeeBySession(employeeSession);
+  const now = new Date();
+  const context = await resolveAttendanceContext(employee, now);
+  await closeStaleAttendanceSessions(employee, context.businessDateKey);
+
+  const day = await getAttendanceDayRecord(employee.tenantId, employee.id, context.businessDateKey);
+  const activeSession = getActiveSession(day);
+
+  if (!day || !activeSession) {
+    throw new ConflictError('Check in before changing today\'s work mode');
+  }
+
+  const workMode = resolveDailyAttendanceWorkMode(employee.workMode, requestedWorkMode);
+
+  if (day.workMode === workMode) {
+    return formatAttendanceDay(day, context.resolution, context.holiday, context.scheduleDay, now);
+  }
+
+  await prisma.$transaction(async (transaction) => {
+    await transaction.attendanceDay.update({
+      where: { id: day.id },
+      data: {
+        workMode,
+        workModeChangedAt: now,
+        workModeChangedByMembershipId: employeeSession.membershipId
+      }
+    });
+
+    await recordAttendanceAuditEvent(transaction, session, {
+      action: 'work_mode_update',
+      entityType: 'attendance_day',
+      entityId: day.id,
+      summary: 'Attendance work mode updated',
+      beforeData: {
+        workMode: day.workMode,
+        workModeChangedAt: day.workModeChangedAt?.toISOString() ?? null
+      },
+      afterData: {
+        workMode,
+        workModeChangedAt: now.toISOString()
+      },
+      metadata: {
+        attendanceDayId: day.id,
+        businessDateKey: day.businessDateKey,
+        employeeId: employee.id,
+        workMode
+      }
+    });
+  });
+
+  const updatedDay = await getAttendanceDayRecord(
+    employee.tenantId,
+    employee.id,
+    context.businessDateKey
+  );
+
+  if (!updatedDay) {
+    throw new ValidationError('Attendance day could not be loaded after work mode update');
+  }
+
+  return formatAttendanceDay(
+    updatedDay,
+    context.resolution,
+    context.holiday,
+    context.scheduleDay,
+    now
+  );
 };
 
 const normalizeLogoutBreaks = (
@@ -4088,9 +4232,10 @@ export const getTenantAttendanceWorkspaceData = async (
     scheduleStartTime: string | null;
     loginTimeLabel: string;
     logoutTimeLabel: string;
-    attendanceState: TenantAttendanceStatusKey;
-    attendanceLabel: string;
-    nextAction: string;
+     attendanceState: TenantAttendanceStatusKey;
+     attendanceLabel: string;
+     workMode: AttendanceWorkMode | null;
+     nextAction: string;
     totalWorkedLabel: string;
     totalBreakLabel: string;
     totalBreakMinutes: number;
@@ -4318,6 +4463,7 @@ export const getTenantAttendanceWorkspaceData = async (
           : formatTimestampTimeOnlyInTimezone(lastLogoutAt, timezone),
         attendanceState: status.state,
         attendanceLabel: status.label,
+        workMode: day?.workMode ?? null,
         nextAction,
         totalWorkedLabel: formatMinutesAsHours(totalWorkedMinutes),
         totalBreakLabel: formatMinutesAsHours(totalBreakMinutes),
@@ -4749,8 +4895,8 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
         payableDays: summary.payableDays,
         lopDays: summary.lopDays,
         halfDayDays: summary.halfDayDays,
-        halfDayCount: summary.halfDayCount ?? Math.round(summary.halfDayDays * 2),
-        lateMarkHalfDayLopDays: summary.lateMarkHalfDayLopDays ?? 0,
+        halfDayCount: summary.halfDayCount,
+        lateMarkHalfDayLopDays: summary.lateMarkHalfDayLopDays,
         paidLeaveDays: summary.paidLeaveDays,
         presentDays: summary.presentDays,
         presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
@@ -4767,8 +4913,8 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
           payableDays: summary.payableDays,
           lopDays: summary.lopDays,
           halfDayDays: summary.halfDayDays,
-          halfDayCount: summary.halfDayCount ?? Math.round(summary.halfDayDays * 2),
-          lateMarkHalfDayLopDays: summary.lateMarkHalfDayLopDays ?? 0,
+          halfDayCount: summary.halfDayCount,
+          lateMarkHalfDayLopDays: summary.lateMarkHalfDayLopDays,
           paidLeaveDays: summary.paidLeaveDays,
           presentDays: summary.presentDays,
           absentDays: summary.absentDays,
@@ -5000,6 +5146,7 @@ export const getTenantMonthlyAttendanceReportData = async (
         return {
           dateKey,
           code: '',
+          workMode: null,
           loginTimeLabel: '--',
           logoutTimeLabel: '--',
           totalWorkedLabel: '--',
@@ -5046,6 +5193,7 @@ export const getTenantMonthlyAttendanceReportData = async (
       return {
         dateKey,
         code,
+        workMode: report?.workMode ?? null,
         loginTimeLabel: report?.loginTimeLabel ?? '--',
         logoutTimeLabel: report?.logoutTimeLabel ?? '--',
         totalWorkedLabel: report?.totalWorkedLabel ?? '--',
@@ -5108,6 +5256,8 @@ export const getTenantMonthlyAttendanceReportData = async (
       cells,
       summary: {
         workingDays,
+        wfhWorkdays: cells.filter((cell) => cell.code !== '' && cell.workMode === 'wfh').length,
+        wfoWorkdays: cells.filter((cell) => cell.code !== '' && cell.workMode === 'wfo').length,
         presentAdjustedLeaves,
         absent: Number(attendanceSummaryBreakdown.absent.toFixed(2)),
         halfDay: Number(attendanceSummaryBreakdown.halfDay.toFixed(2)),
@@ -6215,6 +6365,96 @@ export const updateTenantAttendanceSession = async (
     attendanceDayId: updatedSession.attendanceDayId,
     loginAt: updatedSession.loginAt.toISOString(),
     logoutAt: updatedSession.logoutAt?.toISOString() ?? null
+  };
+};
+
+export const cancelTenantAttendanceDay = async (
+  session: TenantScopedSession,
+  input: {
+    employeeId: string;
+    businessDateKey: string;
+  }
+) => {
+  parseBusinessDateKey(input.businessDateKey);
+
+  const attendanceDay = await prisma.attendanceDay.findFirst({
+    where: {
+      tenantId: session.tenantId,
+      employeeId: input.employeeId,
+      businessDateKey: input.businessDateKey
+    },
+    include: {
+      sessions: {
+        include: {
+          breaks: true,
+          breakSkipLogs: true
+        },
+        orderBy: { loginAt: 'asc' }
+      },
+      employee: {
+        select: { id: true, displayName: true }
+      }
+    }
+  });
+
+  if (!attendanceDay || attendanceDay.sessions.length === 0) {
+    throw new NotFoundError('Attendance session');
+  }
+
+  await ensureAttendanceCorrectionAuthority(session, attendanceDay.employee.id);
+
+  await prisma.$transaction(async (tx) => {
+    await recordAttendanceAuditEvent(tx, session, {
+      action: 'session_cancel',
+      entityType: 'attendance_day',
+      entityId: attendanceDay.id,
+      summary: 'Attendance sessions cancelled from tenant attendance workspace',
+      beforeData: {
+        attendanceDayId: attendanceDay.id,
+        businessDateKey: attendanceDay.businessDateKey,
+        sessions: attendanceDay.sessions.map((attendanceSession) => ({
+          sessionId: attendanceSession.id,
+          loginAt: attendanceSession.loginAt.toISOString(),
+          logoutAt: attendanceSession.logoutAt?.toISOString() ?? null,
+          breaks: attendanceSession.breaks.map((attendanceBreak) => ({
+            breakId: attendanceBreak.id,
+            breakStartAt: attendanceBreak.breakStartAt.toISOString(),
+            breakEndAt: attendanceBreak.breakEndAt?.toISOString() ?? null
+          })),
+          skippedBreaks: attendanceSession.breakSkipLogs.map((skippedBreak) => ({
+            id: skippedBreak.id,
+            reason: skippedBreak.reason
+          }))
+        }))
+      },
+      afterData: { attendanceDayId: attendanceDay.id, sessions: [] },
+      metadata: {
+        attendanceDayId: attendanceDay.id,
+        businessDateKey: attendanceDay.businessDateKey,
+        employeeId: attendanceDay.employee.id,
+        sessionIds: attendanceDay.sessions.map((attendanceSession) => attendanceSession.id)
+      }
+    });
+
+    await tx.attendanceSession.deleteMany({
+      where: { attendanceDayId: attendanceDay.id }
+    });
+  });
+
+  logOperationalEvent('Attendance sessions cancelled from tenant attendance workspace', {
+    tenantId: session.tenantId,
+    employeeId: attendanceDay.employee.id,
+    employeeDisplayName: attendanceDay.employee.displayName,
+    attendanceDayId: attendanceDay.id,
+    cancelledSessionIds: attendanceDay.sessions.map((attendanceSession) => attendanceSession.id),
+    correctedByUserId: session.userId,
+    businessDateKey: attendanceDay.businessDateKey
+  });
+
+  return {
+    attendanceDayId: attendanceDay.id,
+    businessDateKey: attendanceDay.businessDateKey,
+    cancelledSessionCount: attendanceDay.sessions.length
   };
 };
 
