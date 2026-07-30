@@ -20,6 +20,20 @@ type EssAttendanceWorkspaceProps = {
 };
 
 type AttendanceEntry = EssAttendanceWorkspaceProps['data']['today'];
+type DailyWorkMode = 'wfh' | 'wfo';
+
+const toDailyWorkMode = (value: unknown): DailyWorkMode | null =>
+  value === 'wfh' || value === 'wfo' ? value : null;
+
+const dailyWorkModeOptions: Array<{
+  value: DailyWorkMode;
+  label: string;
+  description: string;
+}> = [
+  { value: 'wfh', label: 'Work from home', description: 'I am working remotely' },
+  { value: 'wfo', label: 'Office', description: 'I am working from the office' }
+];
+
 type LogoutBreakForm = {
   id: string;
   name: string;
@@ -368,6 +382,8 @@ function AttendanceHero({
   employeeName,
   subtitle,
   dateDisplaySettings,
+  selectedWorkMode,
+  onWorkModeChange,
   onCheckIn,
   onToggleBreak,
   onCheckOut
@@ -378,6 +394,8 @@ function AttendanceHero({
   employeeName: string;
   subtitle: string;
   dateDisplaySettings: DateDisplaySettings;
+  selectedWorkMode: DailyWorkMode | null;
+  onWorkModeChange: (mode: DailyWorkMode) => void;
   onCheckIn: () => void;
   onToggleBreak: () => void;
   onCheckOut: () => void;
@@ -494,10 +512,49 @@ function AttendanceHero({
             </div>
 
             <div className="flex flex-col gap-3 xl:self-center">
+              <div className="rounded-2xl border border-white/14 bg-white/8 p-3">
+                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-white/55">
+                  Today&apos;s work mode
+                </p>
+                <div className="mt-3 grid gap-2">
+                  {dailyWorkModeOptions.map((option) => {
+                    const isSelected = selectedWorkMode === option.value;
+
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={isSelected}
+                        onClick={() => {
+                          onWorkModeChange(option.value);
+                        }}
+                        disabled={pending || today.state === 'completed'}
+                        className={`rounded-xl border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-55 ${
+                          isSelected
+                            ? 'border-white bg-white text-slate-900 shadow-sm'
+                            : 'border-white/14 bg-white/5 text-white hover:bg-white/14'
+                        }`}
+                      >
+                        <span className="block text-sm font-semibold">{option.label}</span>
+                        <span
+                          className={`mt-0.5 block text-xs ${
+                            isSelected ? 'text-slate-500' : 'text-white/60'
+                          }`}
+                        >
+                          {option.description}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="mt-3 text-xs leading-5 text-white/55">
+                  Select where you are working today before logging in.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={onCheckIn}
-                disabled={pending || today.state !== 'not_marked'}
+                disabled={pending || today.state !== 'not_marked' || !selectedWorkMode}
                 className="min-w-[15rem] rounded-2xl border border-white/14 bg-white/8 px-5 py-3 text-lg font-semibold text-white transition hover:bg-white/14 disabled:cursor-not-allowed disabled:border-white/8 disabled:bg-white/25 disabled:text-white/55"
               >
                 {pending ? 'Updating...' : 'Login'}
@@ -507,6 +564,11 @@ function AttendanceHero({
                   </span>
                 ) : null}
               </button>
+              {!selectedWorkMode && today.state === 'not_marked' ? (
+                <p className="text-center text-xs font-medium text-white/65">
+                  Choose a work mode to enable Login.
+                </p>
+              ) : null}
               <button
                 type="button"
                 onClick={onToggleBreak}
@@ -546,14 +608,31 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
   const [skipBreakReasonOpen, setSkipBreakReasonOpen] = useState(false);
   const [expandedSessionBreaks, setExpandedSessionBreaks] = useState<Record<string, boolean>>({});
   const [today, setToday] = useState(data.today);
+  const [selectedWorkMode, setSelectedWorkMode] = useState<DailyWorkMode | null>(
+    toDailyWorkMode(data.today.workMode)
+  );
   const { employee } = data;
 
   useEffect(() => {
     setToday(sharedAttendance);
+    setSelectedWorkMode(toDailyWorkMode(sharedAttendance.workMode));
   }, [sharedAttendance]);
 
   const handleCheckIn = () => {
-    runAction('/api/tenant/attendance/login', 'Logged in successfully.');
+    runAction('/api/tenant/attendance/login', 'Logged in successfully.', {
+      body: JSON.stringify({ workMode: selectedWorkMode })
+    });
+  };
+
+  const handleWorkModeChange = (workMode: DailyWorkMode) => {
+    setSelectedWorkMode(workMode);
+
+    if (today.state !== 'not_marked' && today.state !== 'completed') {
+      runAction('/api/tenant/attendance/work-mode', 'Work mode updated.', {
+        method: 'PATCH',
+        body: JSON.stringify({ workMode })
+      });
+    }
   };
 
   const handleToggleBreak = () => {
@@ -593,6 +672,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
         });
         setToday(response.attendance);
         setAttendance(response.attendance);
+        setSelectedWorkMode(toDailyWorkMode(response.attendance.workMode));
         setStatusMessage(successMessage);
       } catch (actionError) {
         setError(
@@ -690,6 +770,8 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
             .join(' | ') || 'Employee workspace'
         }
         dateDisplaySettings={dateDisplaySettings}
+        selectedWorkMode={selectedWorkMode}
+        onWorkModeChange={handleWorkModeChange}
         onCheckIn={handleCheckIn}
         onToggleBreak={handleToggleBreak}
         onCheckOut={handleCheckOut}

@@ -123,6 +123,25 @@ const getApprovalStageClassName = (
 const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
+const getTodayKey = () => new Date().toISOString().slice(0, 10);
+
+const addDaysToDateKey = (dateKey: string, days: number) => {
+  const date = new Date(`${dateKey}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
+const canCancelLeaveRequest = (request: ApprovalRequest) => {
+  const todayKey = getTodayKey();
+  const graceEndKey = addDaysToDateKey(request.endDateKey, 7);
+
+  return (
+    (request.status === 'pending' || request.status === 'approved') &&
+    todayKey >= request.endDateKey &&
+    todayKey <= graceEndKey
+  );
+};
+
 export function EssApprovalsManager() {
   const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
   const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
@@ -133,6 +152,7 @@ export function EssApprovalsManager() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const todayKey = getTodayKey();
 
   const loadWorkspace = () => {
     startTransition(() => {
@@ -552,31 +572,45 @@ export function EssApprovalsManager() {
                         >
                           Approve
                         </button>
+                        {canCancelLeaveRequest(request) ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              cancelRequest(request.id);
+                            }}
+                            disabled={pending}
+                            className="btn-secondary !rounded-xl !px-4 !py-2"
+                          >
+                            Cancel
+                          </button>
+                        ) : (
+                          <p className="text-xs text-[color:var(--text-muted)]">
+                            Cancellation is available from {request.endDateKey} through{' '}
+                            {addDaysToDateKey(request.endDateKey, 7)}.
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ) : request.status === 'approved' || request.status === 'pending' ? (
+                    canCancelLeaveRequest(request) ? (
+                      <div className="w-full max-w-md space-y-3">
                         <button
                           type="button"
                           onClick={() => {
                             cancelRequest(request.id);
                           }}
                           disabled={pending}
-                          className="btn-secondary !rounded-xl !px-4 !py-2"
+                          className="btn-secondary"
                         >
-                          Cancel
+                          Cancel leave
                         </button>
                       </div>
-                    </div>
-                  ) : request.status === 'approved' || request.status === 'pending' ? (
-                    <div className="w-full max-w-md space-y-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          cancelRequest(request.id);
-                        }}
-                        disabled={pending}
-                        className="btn-secondary"
-                      >
-                        Cancel leave
-                      </button>
-                    </div>
+                    ) : (
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        This leave can be cancelled from {request.endDateKey} through{' '}
+                        {addDaysToDateKey(request.endDateKey, 7)} on the manager screen.
+                      </p>
+                    )
                   ) : (
                     <p className="text-sm text-[color:var(--text-muted)]">
                       {request.status === 'cancelled'

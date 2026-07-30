@@ -4,6 +4,7 @@ import {
   getCurrentSessionFromRequest
 } from '@/modules/auth-session';
 import {
+  cancelTenantAttendanceDay,
   createTenantAttendanceSession,
   getTenantAttendanceEmployeeDetail
 } from '@/modules/attendance';
@@ -22,6 +23,10 @@ type CreateSessionBody = {
   businessDateKey?: string;
   loginAt?: string;
   logoutAt?: string | null;
+};
+
+type CancelAttendanceBody = {
+  businessDateKey?: string;
 };
 
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -74,6 +79,32 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({
         session: createdSession
       });
+    } catch (error) {
+      return toErrorResponse(error);
+    }
+  });
+}
+
+export async function DELETE(request: NextRequest, { params }: RouteParams) {
+  return withTenantAttendanceRequestContext(request, async () => {
+    try {
+      const session = assertTenantSession(
+        await getCurrentSessionFromRequest(request)
+      );
+      const tenant = await getTenantContextFromRequest(request);
+
+      if (!tenant) {
+        throw new ValidationError('Tenant context is required');
+      }
+
+      const { employeeId } = await params;
+      const body = (await request.json()) as CancelAttendanceBody;
+      const attendance = await cancelTenantAttendanceDay(session, {
+        employeeId,
+        businessDateKey: body.businessDateKey ?? ''
+      });
+
+      return NextResponse.json({ attendance });
     } catch (error) {
       return toErrorResponse(error);
     }
