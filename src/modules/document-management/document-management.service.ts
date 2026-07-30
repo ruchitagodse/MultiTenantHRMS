@@ -21,7 +21,12 @@ const updateTenantDocumentSchema = z.object({
   documentId: z.string().min(1),
   title: z.string().trim().min(2).max(160).optional(),
   description: z.string().trim().max(400).optional().nullable(),
-  visibleToEmployee: z.boolean().optional()
+  visibleToEmployee: z.boolean().optional(),
+  fileName: z.string().trim().min(1).max(180).optional(),
+  fileUrl: z.string().url().optional(),
+  storagePath: z.string().trim().min(1).max(320).optional(),
+  mimeType: z.string().trim().max(120).optional().nullable(),
+  fileSizeBytes: z.coerce.number().int().min(1).max(25_000_000).optional()
 });
 
 const normalizeValue = (value: string | null | undefined) => {
@@ -464,6 +469,11 @@ export const updateTenantDocumentRecord = async (
     data: {
       title: nextTitle,
       description: nextDescription,
+      fileName: parsed.fileName ?? existing.fileName,
+      fileUrl: parsed.fileUrl ?? existing.fileUrl,
+      storagePath: parsed.storagePath ?? existing.storagePath,
+      mimeType: parsed.mimeType === undefined ? existing.mimeType : normalizeValue(parsed.mimeType),
+      fileSizeBytes: parsed.fileSizeBytes ?? existing.fileSizeBytes,
       visibleToEmployee: parsed.visibleToEmployee ?? existing.visibleToEmployee
     }
   });

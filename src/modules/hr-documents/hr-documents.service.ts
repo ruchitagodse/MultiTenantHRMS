@@ -32,7 +32,12 @@ const updateHrDocumentSchema = z.object({
   title: z.string().trim().min(2).max(160).optional(),
   description: z.string().trim().max(400).optional().nullable(),
   visibleToEmployee: z.boolean().optional(),
-  documentKind: hrDocumentKindSchema.optional()
+  documentKind: hrDocumentKindSchema.optional(),
+  fileName: z.string().trim().min(1).max(180).optional(),
+  fileUrl: z.string().url().optional(),
+  storagePath: z.string().trim().min(1).max(320).optional(),
+  mimeType: z.string().trim().max(120).optional().nullable(),
+  fileSizeBytes: z.coerce.number().int().min(1).max(25_000_000).optional()
 });
 
 const normalizeValue = (value: string | null | undefined) => {
@@ -169,7 +174,12 @@ export const updateHrDocument = async (
         parsed.description === undefined
           ? undefined
           : appendKindTag(parsed.description, nextKind),
-      visibleToEmployee: parsed.visibleToEmployee
+      visibleToEmployee: parsed.visibleToEmployee,
+      fileName: parsed.fileName,
+      fileUrl: parsed.fileUrl,
+      storagePath: parsed.storagePath,
+      mimeType: parsed.mimeType,
+      fileSizeBytes: parsed.fileSizeBytes
     },
     session
   );

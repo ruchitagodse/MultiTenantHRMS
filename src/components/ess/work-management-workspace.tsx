@@ -1668,14 +1668,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setSearch('');
                   setStatusFilter(['completed']);
                 }}
-                className={`${summaryCardBaseClass} border-t-4 border-t-emerald-500 ${statusFilter === 'completed' ? `${summaryCardActiveClass} ring-emerald-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
+                className={`${summaryCardBaseClass} border-t-4 border-t-emerald-500 ${statusFilter.includes('completed') ? `${summaryCardActiveClass} ring-emerald-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
               >
-                <span className={`${summaryCardOverlayClass} bg-emerald-600 ${statusFilter === 'completed' ? 'scale-y-100' : ''}`} />
+                <span className={`${summaryCardOverlayClass} bg-emerald-600 ${statusFilter.includes('completed') ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
-                  <p className={`text-xs font-semibold uppercase tracking-wider ${statusFilter === 'completed' ? 'text-white/80' : 'text-slate-500'}`}>Completed Week</p>
-                  <p className={`mt-3 text-3xl font-extrabold ${statusFilter === 'completed' ? 'text-white' : 'text-slate-900'}`}>{taskStats.completedThisWeek}</p>
+                  <p className={`text-xs font-semibold uppercase tracking-wider ${statusFilter.includes('completed') ? 'text-white/80' : 'text-slate-500'}`}>Completed Week</p>
+                  <p className={`mt-3 text-3xl font-extrabold ${statusFilter.includes('completed') ? 'text-white' : 'text-slate-900'}`}>{taskStats.completedThisWeek}</p>
                 </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 ${statusFilter === 'completed' ? 'text-white/90' : 'text-emerald-600'}`}>✅ Goal target: 10</span>
+                <span className={`relative z-10 text-[10px] font-bold mt-2 ${statusFilter.includes('completed') ? 'text-white/90' : 'text-emerald-600'}`}>✅ Goal target: 10</span>
               </button>
             </div>
           )}

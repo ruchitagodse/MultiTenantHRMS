@@ -101,6 +101,13 @@ const requestForm = async <T,>(input: RequestInfo, formData: FormData): Promise<
   return data as T;
 };
 
+const requestMultipart = async <T,>(input: RequestInfo, method: string, formData: FormData) => {
+  const response = await fetch(input, { method, body: formData, credentials: 'include' });
+  const data: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw new Error(getErrorMessage(data, 'Request failed'));
+  return data as T;
+};
+
 const formatFileSize = (size: number) => {
   if (size < 1024) {
     return String(size) + ' B';
@@ -218,23 +225,25 @@ export function TenantDocumentsManager() {
       setError('Select a document to update.');
       return;
     }
+    if (!file) {
+      setError('Select a new file before adding a version.');
+      return;
+    }
 
     setStatusMessage(null);
     setError(null);
     startTransition(async () => {
       try {
-        await requestJson<{ document: TenantDocument }>(
-          `/api/tenant/hr-documents/${editingDocumentId}`,
-          {
-            method: 'PATCH',
-            body: JSON.stringify({
-              title,
-              description,
-              visibleToEmployee
-            })
-          }
+        const formData = new FormData();
+        formData.set('title', title);
+        formData.set('description', description);
+        formData.set('visibleToEmployee', String(visibleToEmployee));
+        formData.set('documentKind', 'policy');
+        formData.set('file', file);
+        await requestMultipart<{ document: TenantDocument }>(
+          `/api/tenant/hr-documents/${editingDocumentId}`, 'PATCH', formData
         );
-        setStatusMessage('HR Policies updated.');
+        setStatusMessage('New HR Policies version added.');
         resetForm();
         loadDocuments();
       } catch (updateError) {
@@ -379,15 +388,24 @@ export function TenantDocumentsManager() {
                           >
                             View
                           </a>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              loadDocumentHistory(document);
-                            }}
-                            className="btn-secondary !rounded-full !px-4 !py-2"
-                          >
-                          View edit history
-                          </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openEditDrawer(document);
+                          }}
+                          className="btn-secondary !rounded-full !px-4 !py-2"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            loadDocumentHistory(document);
+                          }}
+                          className="btn-secondary !rounded-full !px-4 !py-2"
+                        >
+                          History
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -420,11 +438,11 @@ export function TenantDocumentsManager() {
               <div>
                 <p className="section-label">Quick add</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingDocumentId ? 'Edit HR Policies' : 'Add HR Policies'}
+                  {editingDocumentId ? 'Add new HR Policies version' : 'Add HR Policies'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
                   {editingDocumentId
-                    ? 'Update HR Policies metadata and ESS visibility settings.'
+                    ? 'Upload a replacement file to create the next version.'
                     : 'Upload a policy, handbook, or HR notice for tenant and ESS visibility.'}
                 </p>
               </div>
@@ -447,31 +465,28 @@ export function TenantDocumentsManager() {
                     />
                 </label>
 
-                {editingDocumentId ? null : (
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    <FormLabel required>File</FormLabel>
-                    <input
-                      type="file"
-                      accept={DOCUMENT_UPLOAD_ACCEPT}
-                      className="control-input"
-                      onChange={(event) => {
-                        const selectedFile = event.target.files?.[0] ?? null;
-                        const validationError = selectedFile
-                          ? getDocumentUploadValidationError(selectedFile)
-                          : null;
-                        setError(validationError);
-                        setFile(validationError ? null : selectedFile);
-                      }}
-                    />
-                  </label>
-                )}
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <FormLabel required>{editingDocumentId ? 'New file' : 'File'}</FormLabel>
+                  <input
+                    type="file"
+                    accept={DOCUMENT_UPLOAD_ACCEPT}
+                    className="control-input"
+                    onChange={(event) => {
+                      const selectedFile = event.target.files?.[0] ?? null;
+                      const validationError = selectedFile
+                        ? getDocumentUploadValidationError(selectedFile)
+                        : null;
+                      setError(validationError);
+                      setFile(validationError ? null : selectedFile);
+                    }}
+                  />
+                </label>
               </div>
 
-              {!editingDocumentId ? (
-                <p className="text-xs text-[color:var(--text-muted)]">
-                  Allowed: {DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL}. Maximum size: {DOCUMENT_UPLOAD_MAX_SIZE_LABEL}.
-                </p>
-              ) : null}
+              <p className="text-xs text-[color:var(--text-muted)]">
+                {editingDocumentId ? 'Upload a file to add the next version. ' : ''}
+                Allowed: {DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL}. Maximum size: {DOCUMENT_UPLOAD_MAX_SIZE_LABEL}.
+              </p>
 
               {file ? (
                 <p className="text-sm text-[color:var(--text-muted)]">Selected: {file.name}</p>
@@ -509,10 +524,10 @@ export function TenantDocumentsManager() {
                 >
                   {pending
                     ? editingDocumentId
-                      ? 'Updating...'
+                      ? 'Adding version...'
                       : 'Uploading...'
                     : editingDocumentId
-                      ? 'Update HR Policies'
+                      ? 'Add new version'
                       : 'Upload HR Policies'}
                 </button>
                 <button type="button" onClick={resetForm} className="btn-secondary">
