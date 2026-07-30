@@ -581,6 +581,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const taskDetailRequestIdRef = useRef(0);
   const workspaceRequestInFlightRef = useRef<Promise<void> | null>(null);
   const priorityQueue = workspace.pendingReviews.slice(0, PRIORITY_QUEUE_LIMIT);
+  const summaryCardBaseClass =
+    'text-left rounded-[var(--radius-lg)] border-x border-b px-6 py-5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between relative overflow-hidden bg-white';
+  const summaryCardOverlayClass =
+    'absolute inset-0 origin-top scale-y-0 transition-transform duration-500 ease-out';
+  const summaryCardActiveClass = 'shadow-md ring-1 ring-offset-0';
 
   const clearSurfaceFeedback = (surface: FeedbackSurface) => {
     setSurfaceFeedback((current) => ({
@@ -1536,16 +1541,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setPriorityFilterPill('all');
                   setSearch('');
                 }}
-                className="text-left rounded-[var(--radius-lg)] border-t-4 border-t-blue-500 border-x border-b border-slate-200/80 bg-slate-50/50 backdrop-blur-sm px-6 py-5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between"
+                className={`${summaryCardBaseClass} border-t-4 border-t-blue-500 ${priorityFilterPill === 'today_overdue' ? `${summaryCardActiveClass} ring-blue-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
               >
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center justify-between">
+                <span className={`${summaryCardOverlayClass} bg-blue-600 ${priorityFilterPill === 'today_overdue' ? 'scale-y-100' : ''}`} />
+                <div className="relative z-10">
+                  <p className={`text-xs font-semibold uppercase tracking-wider flex items-center justify-between ${priorityFilterPill === 'today_overdue' ? 'text-white/80' : 'text-slate-500'}`}>
                     <span>Due Today / Overdue</span>
-                    <svg className="h-4 w-4 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+                    <svg className={`h-4 w-4 ${priorityFilterPill === 'today_overdue' ? 'text-white/70' : 'text-slate-400'}`} fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
                   </p>
-                  <p className="mt-3 text-3xl font-extrabold text-slate-900">{taskStats.dueTodayOrOverdue}</p>
+                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'today_overdue' ? 'text-white' : 'text-slate-900'}`}>{taskStats.dueTodayOrOverdue}</p>
                 </div>
-                <span className="text-[10px] text-blue-600 font-bold mt-2">📅 Priority Action Needed</span>
+                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'today_overdue' ? 'text-white/90' : 'text-blue-600'}`}>📅 Priority Action Needed</span>
               </button>
 
               <button
@@ -1558,18 +1564,19 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setPriorityFilterPill('urgent_high');
                   setSearch('');
                 }}
-                className="text-left rounded-[var(--radius-lg)] border-t-4 border-t-red-500 border-x border-b border-red-200/80 bg-red-50/20 backdrop-blur-sm px-6 py-5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 relative overflow-hidden flex flex-col justify-between"
+                className={`${summaryCardBaseClass} border-t-4 border-t-red-500 ${priorityFilterPill === 'urgent_high' ? `${summaryCardActiveClass} ring-red-200` : 'border-red-200/80 bg-red-50/20 backdrop-blur-sm'}`}
               >
+                <span className={`${summaryCardOverlayClass} bg-red-600 ${priorityFilterPill === 'urgent_high' ? 'scale-y-100' : ''}`} />
                 <div className="absolute top-0 right-0 h-16 w-16 pointer-events-none">
                   <div className="absolute bg-[#DC2626] rotate-45 text-[8px] text-white font-bold py-0.5 text-center w-[90px] -right-[24px] top-[14px]">BLOCKER</div>
                 </div>
-                <div>
-                  <p className="text-xs font-semibold text-red-700 uppercase tracking-wider flex items-center gap-1">
+                <div className="relative z-10">
+                  <p className={`text-xs font-semibold uppercase tracking-wider flex items-center gap-1 ${priorityFilterPill === 'urgent_high' ? 'text-white/85' : 'text-red-700'}`}>
                     <span>🔥 URGENT / HIGH</span>
                   </p>
-                  <p className="mt-3 text-3xl font-extrabold text-red-950">{taskStats.urgentAndHigh}</p>
+                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'urgent_high' ? 'text-white' : 'text-red-950'}`}>{taskStats.urgentAndHigh}</p>
                 </div>
-                <span className="text-[10px] text-red-650 font-bold mt-2">⚠️ High Severity Blockers</span>
+                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'urgent_high' ? 'text-white/90' : 'text-red-650'}`}>⚠️ High Severity Blockers</span>
               </button>
 
               <button
@@ -1578,13 +1585,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setActiveView('review');
                   setSearch('');
                 }}
-                className="text-left rounded-[var(--radius-lg)] border-t-4 border-t-amber-500 border-x border-b border-slate-200/80 bg-slate-50/50 backdrop-blur-sm px-6 py-5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between"
+                className={`${summaryCardBaseClass} border-t-4 border-t-amber-500 ${isReviewView ? `${summaryCardActiveClass} ring-amber-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
               >
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Needs Action</p>
-                  <p className="mt-3 text-3xl font-extrabold text-slate-900">{taskStats.needsAction}</p>
+                <span className={`${summaryCardOverlayClass} bg-amber-500 ${isReviewView ? 'scale-y-100' : ''}`} />
+                <div className="relative z-10">
+                  <p className={`text-xs font-semibold uppercase tracking-wider ${isReviewView ? 'text-white/80' : 'text-slate-500'}`}>Needs Action</p>
+                  <p className={`mt-3 text-3xl font-extrabold ${isReviewView ? 'text-white' : 'text-slate-900'}`}>{taskStats.needsAction}</p>
                 </div>
-                <span className="text-[10px] text-amber-600 font-bold mt-2">💬 Review inbox ({workspace.pendingReviews.length})</span>
+                <span className={`relative z-10 text-[10px] font-bold mt-2 ${isReviewView ? 'text-white/90' : 'text-amber-600'}`}>💬 Review inbox ({workspace.pendingReviews.length})</span>
               </button>
 
               <button
@@ -1598,13 +1606,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setSearch('');
                   setStatusFilter('completed');
                 }}
-                className="text-left rounded-[var(--radius-lg)] border-t-4 border-t-emerald-500 border-x border-b border-slate-200/80 bg-slate-50/50 backdrop-blur-sm px-6 py-5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between"
+                className={`${summaryCardBaseClass} border-t-4 border-t-emerald-500 ${statusFilter === 'completed' ? `${summaryCardActiveClass} ring-emerald-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
               >
-                <div>
-                  <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Completed Week</p>
-                  <p className="mt-3 text-3xl font-extrabold text-slate-900">{taskStats.completedThisWeek}</p>
+                <span className={`${summaryCardOverlayClass} bg-emerald-600 ${statusFilter === 'completed' ? 'scale-y-100' : ''}`} />
+                <div className="relative z-10">
+                  <p className={`text-xs font-semibold uppercase tracking-wider ${statusFilter === 'completed' ? 'text-white/80' : 'text-slate-500'}`}>Completed Week</p>
+                  <p className={`mt-3 text-3xl font-extrabold ${statusFilter === 'completed' ? 'text-white' : 'text-slate-900'}`}>{taskStats.completedThisWeek}</p>
                 </div>
-                <span className="text-[10px] text-emerald-600 font-bold mt-2">✅ Goal target: 10</span>
+                <span className={`relative z-10 text-[10px] font-bold mt-2 ${statusFilter === 'completed' ? 'text-white/90' : 'text-emerald-600'}`}>✅ Goal target: 10</span>
               </button>
             </div>
           )}
@@ -1914,7 +1923,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           }}
                           className="text-xs font-bold text-red-650 hover:underline uppercase tracking-wide"
                         >
-                          Show All Tasks
+                          Show Active Tasks
                         </button>
                       )}
                     </div>

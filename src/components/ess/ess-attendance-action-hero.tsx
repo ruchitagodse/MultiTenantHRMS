@@ -15,6 +15,19 @@ import {
 
 type AttendanceEntry = Awaited<ReturnType<typeof getTodayAttendance>>;
 type AttendanceSession = AttendanceEntry['sessions'][number];
+type DailyWorkMode = 'wfh' | 'wfo';
+
+const toDailyWorkMode = (value: unknown): DailyWorkMode | null =>
+  value === 'wfh' || value === 'wfo' ? value : null;
+
+const dailyWorkModeOptions: Array<{
+  value: DailyWorkMode;
+  label: string;
+  description: string;
+}> = [
+  { value: 'wfh', label: 'Work from home', description: 'I am working remotely' },
+  { value: 'wfo', label: 'Office', description: 'I am working from the office' }
+];
 
 type EssAttendanceActionHeroProps = {
   initialToday: AttendanceEntry;
@@ -367,9 +380,13 @@ export function EssAttendanceActionHero({
   const [skipBreakReasonOpen, setSkipBreakReasonOpen] = useState(false);
   const [pending, startTransition] = useTransition();
   const [currentTime, setCurrentTime] = useState(() => new Date(initialNowIso));
+  const [selectedWorkMode, setSelectedWorkMode] = useState<DailyWorkMode | null>(
+    toDailyWorkMode(initialToday.workMode)
+  );
 
   useEffect(() => {
     setToday(sharedAttendance);
+    setSelectedWorkMode(toDailyWorkMode(sharedAttendance.workMode));
   }, [sharedAttendance]);
 
   useEffect(() => {
@@ -412,6 +429,7 @@ export function EssAttendanceActionHero({
       });
       setToday(response.attendance);
       setAttendance(response.attendance);
+      setSelectedWorkMode(toDailyWorkMode(response.attendance.workMode));
       setStatusMessage(successMessage);
     };
 
@@ -420,6 +438,17 @@ export function EssAttendanceActionHero({
         setError(actionError instanceof Error ? actionError.message : 'Attendance action failed');
       });
     });
+  };
+
+  const handleWorkModeChange = (workMode: DailyWorkMode) => {
+    setSelectedWorkMode(workMode);
+
+    if (today.state !== 'not_marked' && today.state !== 'completed') {
+      runAction('/api/tenant/attendance/work-mode', 'Work mode updated.', {
+        method: 'PATCH',
+        body: JSON.stringify({ workMode })
+      });
+    }
   };
 
   const handleCheckOut = () => {
@@ -527,7 +556,7 @@ export function EssAttendanceActionHero({
         ? 'Ready to start'
         : 'Active session';
   const employeeInitials = getInitials(employeeDisplayName);
-  const loginDisabled = pending || today.state !== 'not_marked';
+  const loginDisabled = pending || today.state !== 'not_marked' || !selectedWorkMode;
   const breakDisabled = pending || today.state === 'not_marked' || today.state === 'completed';
   const logoutDisabled = pending || today.state === 'not_marked' || today.state === 'completed';
   const loginActive = today.state === 'not_marked';
@@ -576,6 +605,47 @@ export function EssAttendanceActionHero({
             </div>
           </div>
 
+          <div className="mt-6 rounded-[1.5rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Today&apos;s work mode</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Choose where you are working before Login.
+                </p>
+              </div>
+              {!selectedWorkMode && today.state === 'not_marked' ? (
+                <span className="status-pill-neutral">Required</span>
+              ) : null}
+            </div>
+            <div className="mt-3 grid gap-2">
+              {dailyWorkModeOptions.map((option) => {
+                const isSelected = selectedWorkMode === option.value;
+
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    aria-pressed={isSelected}
+                    onClick={() => {
+                      handleWorkModeChange(option.value);
+                    }}
+                    disabled={pending || today.state === 'completed'}
+                    className={`rounded-xl border px-3 py-2.5 text-left transition disabled:cursor-not-allowed disabled:opacity-55 ${
+                      isSelected
+                        ? 'border-[color:var(--brand)] bg-white text-[color:var(--brand-deep)] shadow-sm'
+                        : 'border-[color:var(--border)] bg-white text-slate-700 hover:border-[color:var(--brand)]'
+                    }`}
+                  >
+                    <span className="block text-sm font-semibold">{option.label}</span>
+                    <span className="mt-0.5 block text-xs text-slate-500">
+                      {option.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <p className="mt-5 max-w-md text-sm leading-6 text-slate-500">
             {heroSubcopy}
           </p>
@@ -591,7 +661,9 @@ export function EssAttendanceActionHero({
               <button
                 type="button"
                 onClick={() => {
-                  runAction('/api/tenant/attendance/login', 'Logged in successfully.');
+                   runAction('/api/tenant/attendance/login', 'Logged in successfully.', {
+                     body: JSON.stringify({ workMode: selectedWorkMode })
+                   });
                 }}
                 disabled={loginDisabled}
                 className={getAttendanceActionButtonClasses({
@@ -696,6 +768,11 @@ export function EssAttendanceActionHero({
                 </div>
               </button>
               </div>
+              {!selectedWorkMode && today.state === 'not_marked' ? (
+                <p className="text-xs font-medium text-[color:var(--brand)]">
+                  Select a work mode to enable Login.
+                </p>
+              ) : null}
             </div>
 
             <div className="grid grid-cols-3 gap-3">

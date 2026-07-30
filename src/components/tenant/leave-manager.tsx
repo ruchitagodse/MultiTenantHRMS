@@ -156,6 +156,25 @@ const getHalfDayPlacementLabel = (halfDayPlacement: LeaveRequest['halfDayPlaceme
       ? 'Last day half-day'
       : 'All full days';
 
+const getTodayKey = () => new Date().toISOString().slice(0, 10);
+
+const addDaysToDateKey = (dateKey: string, days: number) => {
+  const date = new Date(`${dateKey}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
+const canCancelLeaveRequest = (request: LeaveRequest) => {
+  const todayKey = getTodayKey();
+  const graceEndKey = addDaysToDateKey(request.endDateKey, 7);
+
+  return (
+    (request.status === 'pending' || request.status === 'approved') &&
+    todayKey >= request.endDateKey &&
+    todayKey <= graceEndKey
+  );
+};
+
 const getApprovalStageClassName = (
   status: LeaveRequest['approvals']['manager']['status']
 ) =>
@@ -347,6 +366,7 @@ export function LeaveManager({
     () => leaveRequests.find((request) => request.id === selectedRequestId) ?? null,
     [leaveRequests, selectedRequestId]
   );
+  const todayKey = getTodayKey();
 
   useEffect(() => {
     if (!createDrawerOpen) {
@@ -1086,31 +1106,41 @@ export function LeaveManager({
                         </div>
                       </div>
                     ) : selectedRequest.status === 'approved' || selectedRequest.status === 'pending' ? (
-                      <div className="mt-4 space-y-3">
-                        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                          Cancellation reason
-                          <textarea
-                            value={cancelReason}
-                            onChange={(event) => {
-                              setCancelReason(event.target.value);
-                            }}
-                            className="control-input min-h-28"
-                            placeholder="Explain why this leave should be cancelled"
-                          />
-                        </label>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              submitCancelLeaveRequest(selectedRequest);
-                            }}
-                            disabled={isActionLoading(`cancel:${selectedRequest.id}`)}
-                            className="btn-secondary"
-                          >
-                            {isActionLoading(`cancel:${selectedRequest.id}`) ? 'Cancelling...' : 'Cancel leave'}
-                          </button>
+                      canCancelLeaveRequest(selectedRequest) ? (
+                        <div className="mt-4 space-y-3">
+                          <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                            Cancellation reason
+                            <textarea
+                              value={cancelReason}
+                              onChange={(event) => {
+                                setCancelReason(event.target.value);
+                              }}
+                              className="control-input min-h-28"
+                              placeholder="Explain why this leave should be cancelled"
+                            />
+                          </label>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                submitCancelLeaveRequest(selectedRequest);
+                              }}
+                              disabled={isActionLoading(`cancel:${selectedRequest.id}`)}
+                              className="btn-secondary"
+                            >
+                              {isActionLoading(`cancel:${selectedRequest.id}`)
+                                ? 'Cancelling...'
+                                : 'Cancel leave'}
+                            </button>
+                          </div>
                         </div>
-                      </div>
+                      ) : (
+                        <p className="mt-4 text-sm text-[color:var(--text-muted)]">
+                          This leave can be cancelled from {selectedRequest.endDateKey} through
+                          {` ${addDaysToDateKey(selectedRequest.endDateKey, 7)}`}. After that,
+                          cancellation is no longer available from this screen.
+                        </p>
+                      )
                     ) : (
                       <p className="mt-4 text-sm text-[color:var(--text-muted)]">
                         {selectedRequest.status === 'cancelled'

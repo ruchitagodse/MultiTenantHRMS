@@ -7,6 +7,7 @@ import {
   SectionCard,
   StatCard
 } from '@/components/ui/workspace-primitives';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import type { getTenantAttendanceWorkspaceData } from '@/modules/attendance';
@@ -225,6 +226,18 @@ const formatAttendanceStateLabel = (state: AttendanceReport['attendanceState']) 
   return state.replaceAll('_', ' ');
 };
 
+const formatWorkModeLabel = (workMode: AttendanceReport['workMode']) => {
+  if (workMode === 'wfo') {
+    return 'Office';
+  }
+
+  if (workMode === 'wfh') {
+    return 'Work from home';
+  }
+
+  return 'Not selected';
+};
+
 const formatDateKeyInTimeZone = (value: Date, timeZone: string) =>
   new Intl.DateTimeFormat('en-CA', {
     timeZone,
@@ -304,6 +317,8 @@ export function TenantAttendanceWorkspace({
   const [breakSavePendingId, setBreakSavePendingId] = useState<string | null>(null);
   const [breakCreatePendingSessionId, setBreakCreatePendingSessionId] = useState<string | null>(null);
   const [createPendingDateKey, setCreatePendingDateKey] = useState<string | null>(null);
+  const [cancelPendingDateKey, setCancelPendingDateKey] = useState<string | null>(null);
+  const [cancelConfirmationDateKey, setCancelConfirmationDateKey] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailData, setDetailData] = useState<AttendanceDetailResponse | null>(null);
   const [sessionEdits, setSessionEdits] = useState<Record<string, SessionEditState>>({});
@@ -714,10 +729,10 @@ export function TenantAttendanceWorkspace({
           day.businessDateKey ?? '',
           {
             loginAt: day.businessDateKey
-              ? buildAttendanceDateTimeLocalValue(day.businessDateKey, '09:00')
+              ? buildAttendanceDateTimeLocalValue(day.businessDateKey, '00:00')
               : '',
             logoutAt: day.businessDateKey
-              ? buildAttendanceDateTimeLocalValue(day.businessDateKey, '18:00')
+              ? buildAttendanceDateTimeLocalValue(day.businessDateKey, '00:00')
               : ''
           }
         ])
@@ -862,6 +877,8 @@ export function TenantAttendanceWorkspace({
     setBreakSavePendingId(null);
     setBreakCreatePendingSessionId(null);
     setCreatePendingDateKey(null);
+    setCancelPendingDateKey(null);
+    setCancelConfirmationDateKey(null);
     setViewPendingReportId(null);
     setDetailError(null);
     setDetailData(null);
@@ -921,6 +938,49 @@ export function TenantAttendanceWorkspace({
       setDetailError(error instanceof Error ? error.message : 'Unable to save attendance correction');
     } finally {
       setSavePendingId(null);
+    }
+  };
+
+  const cancelAttendanceDay = async () => {
+    const day = detailData?.days.find(
+      (candidate) => candidate.businessDateKey === cancelConfirmationDateKey
+    );
+
+    if (!detailData || !day?.businessDateKey || day.sessions.length === 0) {
+      return;
+    }
+
+    setCancelPendingDateKey(day.businessDateKey);
+    setDetailError(null);
+
+    try {
+      await requestJson<{ attendance: { cancelledSessionCount: number } }>(
+        `/api/tenant/attendance/${detailData.employee.id}`,
+        {
+          method: 'DELETE',
+          body: JSON.stringify({ businessDateKey: day.businessDateKey })
+        }
+      );
+
+      const currentDetail = detailData;
+      await loadDetail(
+        currentDetail.employee.id,
+        currentDetail.filters.fromDateKey,
+        currentDetail.filters.toDateKey,
+        {
+          cacheKey: getDetailCacheKey(
+            currentDetail.employee.id,
+            currentDetail.filters.fromDateKey,
+            currentDetail.filters.toDateKey
+          )
+        }
+      );
+      router.refresh();
+    } catch (error) {
+      setDetailError(error instanceof Error ? error.message : 'Unable to cancel attendance');
+    } finally {
+      setCancelPendingDateKey(null);
+      setCancelConfirmationDateKey(null);
     }
   };
 
@@ -1313,7 +1373,7 @@ export function TenantAttendanceWorkspace({
 
           <div className="table-shell mt-6">
             <div className="max-h-[68vh] overflow-y-auto">
-              <div className="table-grid-header sticky top-0 z-10 bg-white lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_1.15fr_0.55fr]">
+              <div className="table-grid-header sticky top-0 z-10 bg-white lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_1.15fr_0.9fr_0.55fr]">
                 <span>Employee</span>
                 <span>Department</span>
                 <span>Date</span>
@@ -1322,6 +1382,7 @@ export function TenantAttendanceWorkspace({
                 <span>Total working</span>
                 <span>Total break</span>
                 <span>Status</span>
+                <span>Work mode</span>
                 <span>View</span>
               </div>
 
@@ -1333,7 +1394,7 @@ export function TenantAttendanceWorkspace({
                 visibleReports.map((report) => (
                   <div
                     key={report.reportId}
-                    className="table-grid-row lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_1.15fr_0.55fr]"
+                    className="table-grid-row lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_1.15fr_0.9fr_0.55fr]"
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900">{report.displayName}</p>
@@ -1365,6 +1426,17 @@ export function TenantAttendanceWorkspace({
                       <p className="text-xs text-[color:var(--text-soft)]">
                         {report.liveActivity.detail}
                       </p>
+                    </div>
+                    <div className="min-w-0">
+                      <span
+                        className={
+                          report.workMode
+                            ? 'status-pill-neutral'
+                            : 'text-sm text-[color:var(--text-soft)]'
+                        }
+                      >
+                        {formatWorkModeLabel(report.workMode)}
+                      </span>
                     </div>
                     <div>
                       {canOpenDetail(report) ? (
@@ -1702,6 +1774,20 @@ export function TenantAttendanceWorkspace({
                             Worked {day.totalWorkedLabel} | Breaks {day.totalBreakLabel} | {day.timezone}
                           </p>
                         </div>
+                        {day.sessions.length > 0 && day.businessDateKey ? (
+                          <button
+                            type="button"
+                            className="btn-secondary !border-rose-200 !text-rose-700 hover:!border-rose-300"
+                            onClick={() => {
+                              setCancelConfirmationDateKey(day.businessDateKey);
+                            }}
+                            disabled={cancelPendingDateKey === day.businessDateKey}
+                          >
+                            {cancelPendingDateKey === day.businessDateKey
+                              ? 'Cancelling...'
+                              : 'Cancel attendance'}
+                          </button>
+                        ) : null}
                       </div>
 
                       <div className="mt-5 space-y-4">
@@ -2132,6 +2218,27 @@ export function TenantAttendanceWorkspace({
           </aside>
         </>
       ) : null}
+      <ConfirmModal
+        open={Boolean(cancelConfirmationDateKey)}
+        title="Cancel attendance for this day?"
+        message={
+          <p>
+            This will cancel all attendance sessions for {cancelConfirmationDateKey}. The day will return to
+            Absent/Missed if no other attendance remains.
+          </p>
+        }
+        confirmLabel={cancelPendingDateKey ? 'Cancelling...' : 'Cancel attendance'}
+        confirmButtonClassName="btn-secondary !border-rose-200 !text-rose-700"
+        pending={Boolean(cancelPendingDateKey)}
+        onConfirm={() => {
+          void cancelAttendanceDay();
+        }}
+        onCancel={() => {
+          if (!cancelPendingDateKey) {
+            setCancelConfirmationDateKey(null);
+          }
+        }}
+      />
     </>
   );
 }
