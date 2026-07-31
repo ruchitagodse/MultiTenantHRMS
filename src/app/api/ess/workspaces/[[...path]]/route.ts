@@ -35,7 +35,7 @@ const parsePageNumber = (value: string | null, fallback: number) => {
 };
 
 const parseTaskView = (value: string | null) =>
-  value === 'completed' || value === 'all' ? value : 'assigned';
+  value === 'completed' || value === 'all' || value === 'bucket' ? value : 'assigned';
 
 export async function GET(request: NextRequest, { params }: Params) {
   try {
@@ -59,7 +59,10 @@ export async function GET(request: NextRequest, { params }: Params) {
         await getWorkspaceProjectPageView(path[1], ctx, {
           page: parsePageNumber(request.nextUrl.searchParams.get('page'), 1),
           pageSize: parsePageNumber(request.nextUrl.searchParams.get('pageSize'), 10),
-          view: parseTaskView(request.nextUrl.searchParams.get('view'))
+          view: parseTaskView(request.nextUrl.searchParams.get('view')),
+          employeeId: request.nextUrl.searchParams.get('employeeId') || undefined,
+          startDate: request.nextUrl.searchParams.get('startDate') || undefined,
+          endDate: request.nextUrl.searchParams.get('endDate') || undefined
         })
       );
     }

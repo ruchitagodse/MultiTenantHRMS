@@ -535,11 +535,10 @@ enum WorkTaskStatus {
 
 enum WorkTaskType {
   normal
-  backlog
+  bucket
 }
 
-enum WorkTaskBacklogStatus {
-  pending
+enum WorkTaskBucketStatus {
   finalised
 }
 
@@ -1937,8 +1936,8 @@ model WorkTask {
   priority               WorkTaskPriority @default(medium)
   status                 WorkTaskStatus   @default(pending)
   taskType               WorkTaskType     @default(normal) @map("task_type")
-  backlogStatus          WorkTaskBacklogStatus? @map("backlog_status")
-  originatedFromBacklog  Boolean          @default(false) @map("originated_from_backlog")
+  bucketStatus           WorkTaskBucketStatus? @map("bucket_status")
+  originatedFromBucket  Boolean          @default(false) @map("originated_from_bucket")
   createdByMembershipId  String           @map("created_by_membership_id")
   createdByEmployeeId    String           @map("created_by_employee_id")
   startDate              DateTime?        @map("start_date")

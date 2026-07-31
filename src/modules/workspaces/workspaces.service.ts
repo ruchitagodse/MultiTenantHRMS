@@ -299,10 +299,9 @@ export const removeWorkspaceProjectMember = async (projectId: string, memberId: 
 const categoryInput = z.object({ name: z.string().trim().min(2).max(180), description: nullableText(5000), shareWithDirectReports: z.boolean().optional() });
 export const createWorkspaceProjectCategory = async (projectId: string, input: unknown, ctx: TenantScopedSession) => {
   const project = await getManagedProject(projectId, ctx, true); const data = categoryInput.parse(input); const employee = await getEmployeeContext(ctx);
-  if (!employee) throw new ForbiddenError('A linked employee profile is required to create categories');
   const duplicate = await prisma.workCategory.findFirst({ where: { tenantId: ctx.tenantId, workspaceProjectId: project.id, name: { equals: data.name, mode: 'insensitive' } } });
   if (duplicate) throw new ConflictError('Category name already exists');
-  return prisma.workCategory.create({ data: { tenantId: ctx.tenantId, name: data.name, description: data.description ?? null, shareWithDirectReports: data.shareWithDirectReports ?? false, createdByMembershipId: ctx.membershipId, createdByEmployeeId: employee.id, workspaceProjectId: project.id } as never });
+  return prisma.workCategory.create({ data: { tenantId: ctx.tenantId, name: data.name, description: data.description ?? null, shareWithDirectReports: data.shareWithDirectReports ?? false, createdByMembershipId: ctx.membershipId, createdByEmployeeId: employee?.id ?? project.managerEmployeeId, workspaceProjectId: project.id } as never });
 };
 
 export const updateWorkspaceProjectCategory = async (projectId: string, categoryId: string, input: unknown, ctx: TenantScopedSession) => {

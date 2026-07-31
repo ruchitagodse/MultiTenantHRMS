@@ -241,7 +241,10 @@ export function CategoryDrawerButton({ projectId, apiBase, category }: { project
         <Drawer title={editing ? 'Edit category' : 'Add category'} description="Manage the work classification used by this project's tasks." pending={pending} onClose={drawer.close}>
           <form onSubmit={onSubmit} className="space-y-5">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Name
+              <span className="flex items-center gap-1">
+                <span>Name</span>
+                <span className="text-rose-500">*</span>
+              </span>
               <input name="name" required defaultValue={category?.name ?? ''} className="control-input" autoFocus />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
