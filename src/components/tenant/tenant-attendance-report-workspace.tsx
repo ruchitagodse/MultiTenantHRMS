@@ -18,14 +18,15 @@ type TenantAttendanceReportWorkspaceProps = {
 
 type AttendanceReportRow = TenantAttendanceReportWorkspaceProps['data']['rows'][number];
 type PayrollAttendanceReportRow = NonNullable<TenantAttendanceReportWorkspaceProps['data']['payrollFreeze']>['rows'][number];
-type ReportDisplayOption = 'attendance' | 'login' | 'logout' | 'break' | 'totalWork';
+type ReportDisplayOption = 'attendance' | 'login' | 'logout' | 'break' | 'totalWork' | 'workMode';
 
 const displayOptionMeta: Array<{ key: ReportDisplayOption; label: string }> = [
   { key: 'attendance', label: 'Attendance' },
   { key: 'login', label: 'Login' },
   { key: 'logout', label: 'Logout' },
   { key: 'break', label: 'Break' },
-  { key: 'totalWork', label: 'Total work' }
+  { key: 'totalWork', label: 'Total work' },
+  { key: 'workMode', label: 'Work mode' }
 ];
 
 const toCsvValue = (value: string | number | null | undefined) =>
@@ -33,6 +34,18 @@ const toCsvValue = (value: string | number | null | undefined) =>
 
 const formatNumber = (value: number) =>
   Number.isInteger(value) ? String(value) : value.toFixed(1);
+
+const formatWorkMode = (workMode: AttendanceReportRow['cells'][number]['workMode']) => {
+  if (workMode === 'wfo') {
+    return 'Office';
+  }
+
+  if (workMode === 'wfh') {
+    return 'WFH';
+  }
+
+  return '--';
+};
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -186,6 +199,10 @@ const getCellValue = (
     return cell.totalWorkedLabel;
   }
 
+  if (option === 'workMode') {
+    return formatWorkMode(cell.workMode);
+  }
+
   return cell.breakTimeLabel;
 };
 
@@ -230,7 +247,8 @@ export function TenantAttendanceReportWorkspace({
     login: false,
     logout: false,
     break: false,
-    totalWork: false
+    totalWork: false,
+    workMode: true
   });
   const payrollPeriodsHref = '/app/payroll/periods';
   const payrollFreeze = data.payrollFreeze ?? null;
@@ -351,6 +369,8 @@ export function TenantAttendanceReportWorkspace({
       [
         '',
         ...data.days.map((day) => day.weekday),
+        'Workday count - WFH',
+        'Workday count - WFO',
         'Working days',
         'Present + adjusted leaves',
         'Absent',
@@ -364,6 +384,11 @@ export function TenantAttendanceReportWorkspace({
         '',
         '',
         '',
+        '',
+        '',
+        '',
+        '',
+        '',
         ''
       ],
       ...liveVisibleRows.flatMap((row) =>
@@ -371,6 +396,8 @@ export function TenantAttendanceReportWorkspace({
           `${getRowDisplayName(row)} - ${option.label}`,
           ...row.cells.map((cell) => getCellValue(cell, option.key)),
           option.key === 'attendance' ? row.summary.workingDays : '',
+          option.key === 'attendance' ? row.summary.wfhWorkdays : '',
+          option.key === 'attendance' ? row.summary.wfoWorkdays : '',
           option.key === 'attendance' ? formatNumber(row.summary.presentAdjustedLeaves) : '',
           option.key === 'attendance' ? formatNumber(row.summary.absent) : '',
           option.key === 'attendance' ? formatNumber(row.summary.halfDay) : '',
@@ -615,6 +642,12 @@ export function TenantAttendanceReportWorkspace({
                         {day.weekday}
                       </th>
                     ))}
+                    <th
+                      colSpan={2}
+                      className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900"
+                    >
+                      Workday count
+                    </th>
                     <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
                       Working days
                     </th>
@@ -646,6 +679,12 @@ export function TenantAttendanceReportWorkspace({
                         {day.dayNumber}
                       </th>
                     ))}
+                    <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2 text-center text-[10px] font-semibold text-slate-700">
+                      WFH
+                    </th>
+                    <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2 text-center text-[10px] font-semibold text-slate-700">
+                      WFO
+                    </th>
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
@@ -658,7 +697,7 @@ export function TenantAttendanceReportWorkspace({
                   {liveVisibleRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={data.days.length + 7}
+                        colSpan={data.days.length + 9}
                         className="px-4 py-8 text-center text-[color:var(--text-muted)]"
                       >
                         No employees match the selected filters.
@@ -752,6 +791,12 @@ export function TenantAttendanceReportWorkspace({
                               )}
                             </td>
                           ))}
+                          <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                            {option.key === 'attendance' ? row.summary.wfhWorkdays : ''}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                            {option.key === 'attendance' ? row.summary.wfoWorkdays : ''}
+                          </td>
                           <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
                             {option.key === 'attendance' ? row.summary.workingDays : ''}
                           </td>

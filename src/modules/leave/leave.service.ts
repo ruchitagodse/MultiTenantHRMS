@@ -352,6 +352,32 @@ const canHrActOnRequest = (request: {
 const canCancelLeaveRequest = (status: LeaveRequestStatus) =>
   status === 'pending' || status === 'approved';
 
+const getDateKey = (value: Date) => value.toISOString().slice(0, 10);
+
+const addDaysToDateKey = (dateKey: string, days: number) => {
+  const date = new Date(`${dateKey}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+
+const canCancelLeaveRequestWithinGracePeriod = (
+  request: {
+    status: LeaveRequestStatus;
+    endDate: Date;
+  },
+  referenceNow: Date = new Date()
+) => {
+  if (!canCancelLeaveRequest(request.status)) {
+    return false;
+  }
+
+  const todayKey = getDateKey(referenceNow);
+  const endDateKey = getDateKey(request.endDate);
+  const graceEndKey = addDaysToDateKey(endDateKey, 7);
+
+  return todayKey >= endDateKey && todayKey <= graceEndKey;
+};
+
 const normalizeBusinessDateInput = (value: string) => {
   const trimmed = value.trim().slice(0, 10);
   const parsed = new Date(`${trimmed}T00:00:00.000Z`);
@@ -2636,8 +2662,10 @@ export const cancelLeaveRequest = async (
     throw new NotFoundError('Leave request', parsedInput.requestId);
   }
 
-  if (!canCancelLeaveRequest(request.status)) {
-    throw new ConflictError('Only pending or approved leave requests can be cancelled');
+  if (!canCancelLeaveRequestWithinGracePeriod(request)) {
+    throw new ConflictError(
+      'Leave requests can only be cancelled from the end date through 7 days after the end date'
+    );
   }
 
   const now = new Date();
@@ -2647,9 +2675,6 @@ export const cancelLeaveRequest = async (
   if (session.role === 'employee') {
     if (request.employee.membershipId !== session.membershipId) {
       throw new ForbiddenError('Employees can cancel only their own leave requests');
-    }
-    if (isStarted) {
-      throw new ConflictError('Started leave can only be cancelled by manager or HR/Admin');
     }
     cancelSource = LeaveCancellationSource.employee;
   } else if (session.role === 'tenant_admin') {
