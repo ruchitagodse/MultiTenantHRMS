@@ -170,7 +170,7 @@ const findEmployeeAccessByEmail = async (tenantId: string, email: string) =>
   prisma.employee.findFirst({
     where: {
       tenantId,
-      archivedAt: null,
+      employmentStatus: { not: 'terminated' },
       email: {
         equals: email,
         mode: 'insensitive'
