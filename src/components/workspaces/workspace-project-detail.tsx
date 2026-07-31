@@ -8,6 +8,7 @@ import {
   EditMemberNoteDrawerButton,
   EditProjectDrawerButton
 } from '@/components/workspaces/workspace-project-drawers';
+import { WorkspaceProjectFilterBar } from '@/components/workspaces/workspace-project-filter';
 import type { WorkspaceProjectPageResponse } from '@/modules/workspaces';
 
 const formatDate = (value: string | null) =>
@@ -34,13 +35,19 @@ export function WorkspaceProjectDetail({
   basePath = '/app/workspaces',
   canManage = true,
   employees = [],
-  taskEmployees = []
+  taskEmployees = [],
+  employeeId,
+  startDate,
+  endDate
 }: {
   response: WorkspaceProjectPageResponse;
   basePath?: string;
   canManage?: boolean;
   employees?: Array<{ id: string; label: string }>;
   taskEmployees?: Array<{ id: string; label: string }>;
+  employeeId?: string;
+  startDate?: string;
+  endDate?: string;
 }) {
   const project = response.data;
   const apiBase = basePath.startsWith('/ess') ? '/api/ess/workspaces' : '/api/tenant/workspaces';
@@ -126,7 +133,14 @@ export function WorkspaceProjectDetail({
           description="Categories are the project activities used to classify work-management tasks."
           actions={canManage ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} /> : undefined}
         >
-          <div className="table-shell">
+          <WorkspaceProjectFilterBar
+            members={project.members}
+            currentEmployeeId={employeeId}
+            currentStartDate={startDate}
+            currentEndDate={endDate}
+          />
+
+          <div className="table-shell mt-4">
             <table className="w-full min-w-[1100px] text-left text-sm">
               <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                 <tr>
@@ -136,7 +150,6 @@ export function WorkspaceProjectDetail({
                   <th className="px-5 py-3 font-semibold">Completed</th>
                   <th className="px-5 py-3 font-semibold">Completed time</th>
                   <th className="px-5 py-3 text-center font-semibold">Open issues</th>
-                  <th className="px-5 py-3 font-semibold">Note</th>
                   <th className="px-5 py-3 font-semibold">Latest update</th>
                   <th className="px-5 py-3 text-right font-semibold">Action</th>
                 </tr>
@@ -155,7 +168,6 @@ export function WorkspaceProjectDetail({
                     <td className="px-5 py-4 text-center">
                       <span className="text-slate-500">-</span>
                     </td>
-                    <td className="max-w-56 px-5 py-4 text-slate-600">-</td>
                     <td className="whitespace-nowrap px-5 py-4 text-slate-600">{formatDate(category.latestWorkUpdateAt)}</td>
                     <td className="px-5 py-4 text-right">
                       {canManage ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} category={category} /> : '-'}
@@ -185,6 +197,9 @@ export function WorkspaceProjectDetail({
             canManage={canManage}
             workspaceApiBase={apiBase}
             taskApiBase={taskApiBase}
+            employeeId={employeeId}
+            startDate={startDate}
+            endDate={endDate}
           />
         </SectionCard>
       </section>

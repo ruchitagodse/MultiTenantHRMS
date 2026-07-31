@@ -9,7 +9,6 @@ import {
 } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { TenantDateFilterInput } from '@/components/shared/tenant-date-filter-input';
-import { DateFilterHelp } from '@/components/shared/date-filter-help';
 import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
 import {
   formatDisplayDateTime
@@ -38,6 +37,7 @@ type CategorySummary = {
 
 type TaskReviewSummary = {
   id: string;
+  cycleNumber: number;
   status: string;
   comments: Array<{
     id: string;
@@ -192,12 +192,41 @@ type WorkspacePayload = {
     title: string;
     priority: string;
     categoryName: string;
+    categoryId: string | null;
+    workspaceProjectId: string | null;
     assigneeName: string;
+    description: string | null;
+    taskStatus: string;
+    startDate: string | null;
+    dueDate: string | null;
     submittedAt: string;
     resolvedAt: string | null;
     status: string;
     submissionNote: string | null;
     hasUnreadConversation: boolean;
+    reviewerName: string;
+    submittedByName: string;
+  }>;
+  submittedReviews: Array<{
+    id: string;
+    taskId: string;
+    title: string;
+    priority: string;
+    categoryName: string;
+    categoryId: string | null;
+    workspaceProjectId: string | null;
+    assigneeName: string;
+    description: string | null;
+    taskStatus: string;
+    startDate: string | null;
+    dueDate: string | null;
+    submittedAt: string;
+    resolvedAt: string | null;
+    status: string;
+    submissionNote: string | null;
+    hasUnreadConversation: boolean;
+    reviewerName: string;
+    submittedByName: string;
   }>;
   assignableEmployees: AssignableEmployee[];
   workspaceProjects: Array<{ id: string; projectCode: string; name: string; workCategories: Array<{ id: string; name: string }> }>;
@@ -326,25 +355,79 @@ const priorityTone = (priority: string) => {
   }
 };
 
-const getFriendlyDueDate = (dueDateStr: string | null, timeZone: string) => {
+const getTaskRibbonStyles = (task: { priority: string; status: string }) => {
+  if (task.status === 'completed') {
+    return {
+      borderClass: 'border-l-emerald-600',
+      ribbonClass: 'bg-emerald-600 text-white'
+    };
+  }
+
+  if (task.status === 'awaiting_review' || task.status === 'review') {
+    return {
+      borderClass: 'border-l-blue-600',
+      ribbonClass: 'bg-blue-600 text-white'
+    };
+  }
+
+  if (task.priority === 'urgent') {
+    return {
+      borderClass: 'border-l-red-600',
+      ribbonClass: 'bg-red-600 text-white'
+    };
+  }
+
+  if (task.priority === 'high') {
+    return {
+      borderClass: 'border-l-red-600',
+      ribbonClass: 'bg-red-600 text-white'
+    };
+  }
+
+  if (task.priority === 'medium') {
+    return {
+      borderClass: 'border-l-orange-500',
+      ribbonClass: 'bg-orange-500 text-white'
+    };
+  }
+
+  return {
+    borderClass: 'border-l-slate-400',
+    ribbonClass: 'bg-slate-400 text-white'
+  };
+};
+
+const getLatestReviewOutcome = (task: TaskSummary) => {
+  if (task.status !== 'in_progress' || !task.reviews?.length) return null;
+  const latestReview = task.reviews.slice().sort((left, right) => right.cycleNumber - left.cycleNumber)[0];
+  return latestReview.status === 'approved' || latestReview.status === 'changes_requested'
+    ? latestReview.status
+    : null;
+};
+
+const getFriendlyDueDate = (dueDateStr: string | null, timeZone: string, completedAt: string | null = null) => {
   if (!dueDateStr) return 'No due date';
   const todayKey = formatDateKeyInTimeZone(new Date(), timeZone);
   const dueKey = formatDateKeyInTimeZone(new Date(dueDateStr), timeZone);
+  const referenceKey = completedAt ? dateKeyInTimeZone(completedAt, timeZone) : todayKey;
   const dayNumber = (key: string) => {
     const [year, month, day] = key.split('-').map(Number);
     return Date.UTC(year, month - 1, day);
   };
-  const diffTime = dayNumber(dueKey) - dayNumber(todayKey);
+  const diffTime = dayNumber(dueKey) - dayNumber(referenceKey);
   const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
   
   if (diffDays < 0) {
-    return `Overdue by ${Math.abs(diffDays)} day${Math.abs(diffDays) > 1 ? 's' : ''}`;
+    const days = Math.abs(diffDays);
+    return completedAt
+      ? `Completed ${days} day${days > 1 ? 's' : ''} late`
+      : `Overdue by ${days} day${days > 1 ? 's' : ''}`;
   } else if (diffDays === 0) {
-    return 'Due today';
+    return completedAt ? 'Completed on due date' : 'Due today';
   } else if (diffDays === 1) {
-    return 'Due tomorrow';
+    return completedAt ? 'Completed early' : 'Due tomorrow';
   } else if (diffDays <= 7) {
-    return `Due in ${diffDays} days`;
+    return completedAt ? 'Completed early' : `Due in ${diffDays} days`;
   } else {
     return `Due ${formatDate(dueDateStr)}`;
   }
@@ -436,15 +519,33 @@ function Modal({
   );
 }
 
+const urgentRibbonAnimation = `
+  @keyframes urgent-ribbon-blink {
+    0%, 100% {
+      background-color: rgb(255 255 255);
+      color: rgb(220 38 38);
+    }
+    50% {
+      background-color: rgb(220 38 38);
+      color: rgb(255 255 255);
+    }
+  }
+`;
+
 export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspaceProps) {
   const [workspace, setWorkspace] = useState(initialData);
   const todayStr = useMemo(
     () => formatDateKeyInTimeZone(new Date(), workspace.timeZone),
     [workspace.timeZone]
   );
-  const todayFormatted = useMemo(() => formatDate(todayStr), [todayStr]);
+  const tomorrowStr = useMemo(() => {
+    const tomorrow = new Date(`${todayStr}T00:00:00Z`);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    return tomorrow.toISOString().slice(0, 10);
+  }, [todayStr]);
   const { settings: dateDisplaySettings, dateHint } = useTenantDateTimeFormat();
-  const [activeView, setActiveView] = useState<'my' | 'bucket' | 'review' | 'category'>('my');
+  const [activeView, setActiveView] = useState<'my' | 'bucket' | 'time' | 'review' | 'category'>('my');
+  const [reviewScope, setReviewScope] = useState<'received' | 'sent'>('received');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
   const [taskDetailLoading, setTaskDetailLoading] = useState(false);
@@ -457,9 +558,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [workDate, setWorkDate] = useState('');
   const [workDateInput, setWorkDateInput] = useState('');
   const [dueFrom, setDueFrom] = useState('');
-  const [dueTo, setDueTo] = useState(todayStr);
+  const [dueTo, setDueTo] = useState('');
   const [dueFromInput, setDueFromInput] = useState('');
-  const [dueToInput, setDueToInput] = useState(todayFormatted);
+  const [dueToInput, setDueToInput] = useState('');
   const [startFrom, setStartFrom] = useState('');
   const [startTo, setStartTo] = useState('');
   const [startFromInput, setStartFromInput] = useState('');
@@ -484,7 +585,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [activeKebabTaskId, setActiveKebabTaskId] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
-  const [priorityFilterPill, setPriorityFilterPill] = useState<'all' | 'urgent' | 'high' | 'urgent_high' | 'due' | 'today' | 'overdue' | 'today_overdue'>('all');
+  const [priorityFilterPill, setPriorityFilterPill] = useState<'all' | 'today' | 'overdue' | 'priority' | 'active' | 'today_overdue'>('all');
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -683,6 +784,31 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     };
   }, [loadWorkspace]);
 
+  const isBucketView = activeView === 'bucket';
+  const isTimeView = activeView === 'time';
+  const isCategoryView = activeView === 'category';
+  const isReviewView = activeView === 'review';
+  const timeLoggedTasks = useMemo(
+    () => [...workspace.myTasks, ...workspace.bucketTasks]
+      .filter((task, index, tasks) => task.totalTimeLoggedMinutes > 0 && tasks.findIndex((item) => item.id === task.id) === index),
+    [workspace.bucketTasks, workspace.myTasks]
+  );
+  const activeTasks = isTimeView ? timeLoggedTasks : isBucketView ? workspace.bucketTasks : workspace.myTasks;
+  // Dates decide ordering and focused queues, but never hide overdue or undated work.
+  const myTasks = activeTasks;
+  const previousActiveViewRef = useRef(activeView);
+
+  useEffect(() => {
+    if (previousActiveViewRef.current !== activeView && (taskDetailOpen || taskDetail || selectedTaskId)) {
+      setSelectedTaskId(null);
+      setTaskDetail(null);
+      setTaskDetailOpen(false);
+      setTaskDetailLoading(false);
+      setReviewerEmployeeId('');
+    }
+    previousActiveViewRef.current = activeView;
+  }, [activeView, taskDetailOpen, taskDetail, selectedTaskId]);
+
   useEffect(() => {
     if (taskDetail && taskDetail.reviewerOptions.length > 0 && !reviewerEmployeeId) {
       setReviewerEmployeeId(taskDetail.reviewerOptions[0].id);
@@ -690,26 +816,28 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   }, [taskDetail, reviewerEmployeeId]);
 
   useEffect(() => {
-    if (selectedTaskId && taskDetailOpen) {
-      void loadTaskDetail(selectedTaskId, false);
+    if (!selectedTaskId || !taskDetailOpen) {
+      return;
     }
-  }, [workspace, selectedTaskId, taskDetailOpen]);
 
-  const isBucketView = activeView === 'bucket';
-  const isCategoryView = activeView === 'category';
-  const isReviewView = activeView === 'review';
-  const activeTasks = isBucketView ? workspace.bucketTasks : workspace.myTasks;
-  const myTasks = isBucketView
-    ? activeTasks
-    : activeTasks.filter((task) => {
-        const startDateKey = task.startDate ? dateKeyInTimeZone(task.startDate, workspace.timeZone) : null;
-        const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
-        return [startDateKey, dueDateKey].some((dateKey) => Boolean(dateKey && dateKey >= todayStr));
-      });
+    const currentTaskExistsInActiveView = myTasks.some((task) => task.id === selectedTaskId);
+    if (!currentTaskExistsInActiveView) {
+      setSelectedTaskId(null);
+      setTaskDetail(null);
+      setTaskDetailOpen(false);
+      return;
+    }
+
+    void loadTaskDetail(selectedTaskId, false);
+  }, [workspace, selectedTaskId, taskDetailOpen, myTasks]);
 
   const filteredTasks = useMemo(() => {
     const query = search.trim().toLowerCase();
     const result = myTasks.filter((task) => {
+      const isTerminal = task.status === 'completed' || task.status === 'cancelled';
+      if (!isBucketView && !isTimeView && statusFilter.length === 0 && isTerminal) {
+        return false;
+      }
       if (query) {
         const haystack = [
           task.title,
@@ -776,31 +904,41 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       }
 
       // Quick Filter Pills logic
-      if (!isBucketView && priorityFilterPill === 'urgent') {
-        if (task.priority !== 'urgent') return false;
-      } else if (priorityFilterPill === 'high') {
-        if (task.priority !== 'high') return false;
-      } else if (priorityFilterPill === 'urgent_high') {
+      if (!isBucketView && priorityFilterPill === 'priority') {
         if (task.priority !== 'urgent' && task.priority !== 'high') return false;
-      } else if (priorityFilterPill === 'due') {
-        if (!task.dueDate) return false;
+        const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
+        if (!dueDateKey || dueDateKey < todayStr || dueDateKey > tomorrowStr) return false;
       } else if (priorityFilterPill === 'today') {
         if (!task.dueDate || dateKeyInTimeZone(task.dueDate, workspace.timeZone) !== todayStr) return false;
       } else if (priorityFilterPill === 'overdue') {
         if (!task.dueDate || dateKeyInTimeZone(task.dueDate, workspace.timeZone) >= todayStr) return false;
         if (task.status === 'completed' || task.status === 'cancelled') return false;
+      } else if (priorityFilterPill === 'active') {
+        if (task.status !== 'pending' && task.status !== 'in_progress') return false;
       } else if (priorityFilterPill === 'today_overdue') {
         const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
-        const startDateKey = task.startDate ? dateKeyInTimeZone(task.startDate, workspace.timeZone) : null;
-        if ((!dueDateKey || dueDateKey > todayStr) && startDateKey !== todayStr) return false;
+        if (!dueDateKey || dueDateKey > todayStr) return false;
         if (task.status === 'completed' || task.status === 'cancelled') return false;
       }
 
       return true;
     });
 
-    // Keep work ordered by urgency first, then by the current workflow state.
+    // Keep My To-Do in planning order: overdue, today, tomorrow, upcoming, then undated.
     return result.sort((a, b) => {
+      const dueBucket = (task: TaskBase) => {
+        if (!task.dueDate) return 4;
+        const dueDateKey = dateKeyInTimeZone(task.dueDate, workspace.timeZone);
+        if (dueDateKey < todayStr) return 0;
+        if (dueDateKey === todayStr) return 1;
+        if (dueDateKey === tomorrowStr) return 2;
+        return 3;
+      };
+      const dueBucketDifference = dueBucket(a) - dueBucket(b);
+      if (dueBucketDifference !== 0) {
+        return dueBucketDifference;
+      }
+
       const priorityDifference = (taskPriorityOrder[a.priority] ?? 99) - (taskPriorityOrder[b.priority] ?? 99);
       if (priorityDifference !== 0) {
         return priorityDifference;
@@ -819,7 +957,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-  }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, priorityFilterPill, todayStr, startFrom, startTo, workspace.timeZone, isBucketView]);
+  }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, priorityFilterPill, todayStr, tomorrowStr, startFrom, startTo, workspace.timeZone, isBucketView, isTimeView]);
 
   useEffect(() => {
     setVisibleTaskCount(10);
@@ -841,11 +979,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   // Auto-select on load is disabled to show a friendly placeholder instruction screen.
 
   const workedMinutesForSelectedDate = (task: TaskBase) =>
-    task.workLogEntries.reduce(
-      (total, entry) =>
-        workDate && dateKeyInTimeZone(entry.logDate, workspace.timeZone) === workDate ? total + entry.minutesSpent : total,
-      0
-    );
+    workDate
+      ? task.workLogEntries.reduce(
+          (total, entry) => dateKeyInTimeZone(entry.logDate, workspace.timeZone) === workDate
+            ? total + entry.minutesSpent
+            : total,
+          0
+        )
+      : task.totalTimeLoggedMinutes;
 
   const workedOnDateLabel = (task: TaskBase) => {
     const matchingEntries = workDate
@@ -873,6 +1014,42 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     });
   }, [projectFilter, search, workspace.categories]);
 
+  const reviewSearch = search.trim().toLowerCase();
+  const matchesReviewFilters = (review: WorkspacePayload['reviewInbox'][number]) => {
+    if (projectFilter.length > 0 && (!review.workspaceProjectId || !projectFilter.includes(review.workspaceProjectId))) return false;
+    if (categoryFilter.length > 0 && (!review.categoryId || !categoryFilter.includes(review.categoryId))) return false;
+    if (statusFilter.length > 0 && !statusFilter.includes(review.taskStatus)) return false;
+    const dueDateKey = review.dueDate ? dateKeyInTimeZone(review.dueDate, workspace.timeZone) : null;
+    const startDateKey = review.startDate ? dateKeyInTimeZone(review.startDate, workspace.timeZone) : null;
+    if (dueFrom && (!dueDateKey || dueDateKey < dueFrom)) return false;
+    if (dueTo && (!dueDateKey || dueDateKey > dueTo)) return false;
+    if (startFrom && (!startDateKey || startDateKey < startFrom)) return false;
+    if (startTo && (!startDateKey || startDateKey > startTo)) return false;
+    if (priorityFilterPill === 'priority' && (review.priority !== 'urgent' && review.priority !== 'high')) return false;
+    if (priorityFilterPill === 'today' && dueDateKey !== todayStr) return false;
+    if (priorityFilterPill === 'overdue' && (!dueDateKey || dueDateKey >= todayStr)) return false;
+    if (priorityFilterPill === 'active' && review.taskStatus !== 'pending' && review.taskStatus !== 'in_progress') return false;
+    return true;
+  };
+  const receivedReviews = useMemo(
+    () => workspace.reviewInbox.filter((review) =>
+      [review.title, review.categoryName, review.assigneeName, review.submittedByName, review.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(reviewSearch) && matchesReviewFilters(review)
+    ),
+    [reviewSearch, workspace.reviewInbox, matchesReviewFilters]
+  );
+  const sentReviews = useMemo(
+    () => workspace.submittedReviews.filter((review) =>
+      [review.title, review.categoryName, review.assigneeName, review.reviewerName, review.status]
+        .join(' ')
+        .toLowerCase()
+        .includes(reviewSearch) && matchesReviewFilters(review)
+    ),
+    [reviewSearch, workspace.submittedReviews, matchesReviewFilters]
+  );
+
   const selectedProjectCategories = useMemo(() => {
     if (!taskForm.workspaceProjectId) return [];
     const project = workspace.workspaceProjects.find((item) => item.id === taskForm.workspaceProjectId);
@@ -885,57 +1062,33 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const taskStats = useMemo(() => {
     // 1. Due today / Overdue
-    const dueTodayOrOverdue = myTasks.filter((task) => {
+    const dueTodayOrOverdue = activeTasks.filter((task) => {
       if (task.status === 'completed' || task.status === 'cancelled') return false;
       const dueKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
-      const startsToday = task.startDate && dateKeyInTimeZone(task.startDate, workspace.timeZone) === todayStr;
-      return Boolean(startsToday) || Boolean(dueKey && dueKey <= todayStr);
+      return Boolean(dueKey && dueKey <= todayStr);
     }).length;
 
     // 2. 🔥 Urgent & High
     const urgentAndHigh = activeTasks.filter((task) => {
       if (task.status === 'completed' || task.status === 'cancelled') return false;
-      return task.priority === 'urgent' || task.priority === 'high';
+      const dueKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
+      return (task.priority === 'urgent' || task.priority === 'high')
+        && Boolean(dueKey && dueKey >= todayStr && dueKey <= tomorrowStr);
     }).length;
 
-    // 3. Needs your action
-    const needsAction = activeTasks.filter((task) => {
-      if (task.status === 'completed' || task.status === 'cancelled') return false;
-      const hasRejections = task.reviews?.some((r) => r.status === 'changes_requested');
-      const hasReviewerComments = task.reviews?.some((r) =>
-        r.comments.some((c) => c.authorMembershipId !== task.assignee.membershipId)
-      );
-      return hasRejections || hasReviewerComments;
-    }).length;
-
-    // Helper to check if a date is within the current week (starting Monday)
-    const isThisWeek = (dateStr: string | null) => {
-      if (!dateStr) return false;
-      const date = new Date(dateStr);
-      const today = new Date();
-      const todayDay = today.getDay();
-      const diffToMonday = todayDay === 0 ? -6 : 1 - todayDay;
-      const startOfWeek = new Date(today);
-      startOfWeek.setDate(today.getDate() + diffToMonday);
-      startOfWeek.setHours(0, 0, 0, 0);
-      const endOfWeek = new Date(startOfWeek);
-      endOfWeek.setDate(startOfWeek.getDate() + 7);
-      return date >= startOfWeek && date < endOfWeek;
-    };
-
-    // 4. Completed this week
-    const completedThisWeek = activeTasks.filter((task) =>
-      task.status === 'completed' && isThisWeek(task.completedAt)
+    const activeWork = activeTasks.filter((task) =>
+      task.status === 'pending' || task.status === 'in_progress'
     ).length;
+    const completedTasks = activeTasks.filter((task) => task.status === 'completed').length;
 
     return {
       dueTodayOrOverdue,
       urgentAndHigh,
-      needsAction,
-      completedThisWeek,
+      activeWork,
+      completedTasks,
       totalCategories: filteredCategories.length
     };
-  }, [activeTasks, filteredCategories.length, todayStr, workspace.timeZone]);
+  }, [activeTasks, filteredCategories.length, todayStr, tomorrowStr, workspace.timeZone]);
 
   const resetCategoryForm = () => {
     setEditingCategory(null);
@@ -1041,10 +1194,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     try {
       if (taskForm.taskType !== 'bucket') {
         if (!taskForm.dueDate) {
-          throw new Error('End date is required.');
+          throw new Error('Due date is required.');
         }
         if (taskForm.startDate && taskForm.startDate > taskForm.dueDate) {
-          throw new Error('Start date cannot be after end date.');
+          throw new Error('Start date cannot be after due date.');
         }
       }
 
@@ -1418,15 +1571,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     }
   };
 
-  const decideReview = async (reviewId: string, action: 'approve' | 'request-changes') => {
+  const decideReview = async (reviewId: string, action: 'approve' | 'request-changes', decisionNote: string) => {
     if (!taskDetail) return;
     setPending(true);
     try {
       await requestJson(`/api/ess/work-management/tasks/${taskDetail.id}/${reviewId}/${action}`, {
         method: 'POST',
-        body: JSON.stringify({})
+        body: JSON.stringify({ decisionNote: decisionNote.trim() || null })
       });
       await Promise.all([loadTaskDetail(taskDetail.id, false), loadWorkspace()]);
+      setReviewComment('');
     } catch (error) {
       setPageError(error instanceof Error ? error.message : 'Unable to update review');
     } finally {
@@ -1443,7 +1597,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       : taskDetail?.timeLogs.find((entry) => entry.notes)?.notes ?? null;
 
   return (
-    <div className="space-y-6">
+    <>
+      <style jsx global>{urgentRibbonAnimation}</style>
+      <div className="space-y-6">
       {pageError ? <div className="status-pill-warning">{pageError}</div> : null}
 
       {priorityQueue.length > 0 ? (
@@ -1485,12 +1641,19 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               onClick={() => {
                 setActiveView('my');
                 setSearch('');
+                setProjectFilter([]);
                 setCategoryFilter([]);
                 setStatusFilter([]);
                 setDueFrom('');
-                setDueTo(todayStr);
+                setDueTo('');
                 setDueFromInput('');
-                setDueToInput(todayFormatted);
+                setDueToInput('');
+                setStartFrom('');
+                setStartTo('');
+                setStartFromInput('');
+                setStartToInput('');
+                setWorkDate('');
+                setWorkDateInput('');
                 setPriorityFilterPill('all');
               }}
             >
@@ -1524,6 +1687,35 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               }}
             >
               Bucket {workspace.bucketTasks.length ? `(${String(workspace.bucketTasks.length)})` : ''}
+            </button>
+            <button
+              type="button"
+              className={
+                activeView === 'time'
+                  ? 'btn-primary !rounded-full !px-5 !py-2'
+                  : 'btn-secondary !rounded-full !px-5 !py-2'
+              }
+              onClick={() => {
+                setActiveView('time');
+                setSearch('');
+                setCategoryFilter([]);
+                setProjectFilter([]);
+                setStatusFilter([]);
+                setDueFrom('');
+                setDueTo('');
+                setDueFromInput('');
+                setDueToInput('');
+                setStartFrom('');
+                setStartTo('');
+                setStartFromInput('');
+                setStartToInput('');
+                setWorkDate('');
+                setWorkDateInput('');
+                setPriorityFilterPill('all');
+                setShowFilters(false);
+              }}
+            >
+              Time Logged {timeLoggedTasks.length ? `(${String(timeLoggedTasks.length)})` : ''}
             </button>
             <button
               type="button"
@@ -1569,7 +1761,23 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         </div>
 
         <div className="surface-card p-5 md:p-6">
-          {isBucketView ? (
+          {isTimeView ? (
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Work summary</p>
+                <h2 className="mt-1 text-xl font-semibold text-slate-900">Time logged</h2>
+                <p className="mt-1 max-w-2xl text-sm text-slate-600">
+                  Tasks with recorded time across your accessible projects.
+                </p>
+              </div>
+              <div className="rounded-2xl border border-blue-200 bg-blue-50 px-5 py-3 text-right">
+                <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">Total time</p>
+                <p className="mt-1 text-2xl font-bold text-blue-950">
+                  {formatMinutes(filteredTasks.reduce((total, task) => total + workedMinutesForSelectedDate(task), 0))}
+                </p>
+              </div>
+            </div>
+          ) : isBucketView ? (
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="section-label">Planned work</p>
@@ -1583,8 +1791,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
           ) : isReviewView ? (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-[var(--radius-lg)] border border-amber-200 bg-amber-50 px-6 py-5">
-                <p className="text-sm font-semibold text-slate-700">Pending Reviews</p>
+                <p className="text-sm font-semibold text-slate-700">Received for review</p>
                 <p className="mt-4 text-3xl font-bold text-slate-950">{workspace.pendingReviews.length}</p>
+              </div>
+              <div className="rounded-[var(--radius-lg)] border border-blue-200 bg-blue-50 px-6 py-5">
+                <p className="text-sm font-semibold text-slate-700">Sent for review</p>
+                <p className="mt-4 text-3xl font-bold text-slate-950">{workspace.submittedReviews.length}</p>
               </div>
             </div>
           ) : isCategoryView ? (
@@ -1622,6 +1834,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setStatusFilter(['pending', 'in_progress', 'awaiting_review', 'on_hold']);
                   setProjectFilter([]);
                   setCategoryFilter([]);
+                  setStartFrom('');
+                  setStartTo('');
+                  setStartFromInput('');
+                  setStartToInput('');
+                  setWorkDate('');
+                  setWorkDateInput('');
                   setPriorityFilterPill('today_overdue');
                   setSearch('');
                 }}
@@ -1645,38 +1863,28 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setDueTo('');
                   setDueFromInput('');
                   setDueToInput('');
-                  setPriorityFilterPill('urgent_high');
+                  setStatusFilter([]);
+                  setProjectFilter([]);
+                  setCategoryFilter([]);
+                  setStartFrom('');
+                  setStartTo('');
+                  setStartFromInput('');
+                  setStartToInput('');
+                  setWorkDate('');
+                  setWorkDateInput('');
+                  setPriorityFilterPill('priority');
                   setSearch('');
                 }}
-                className={`${summaryCardBaseClass} border-t-4 border-t-red-500 ${priorityFilterPill === 'urgent_high' ? `${summaryCardActiveClass} ring-red-200` : 'border-red-200/80 bg-red-50/20 backdrop-blur-sm'}`}
+                className={`${summaryCardBaseClass} border-t-4 border-t-red-500 ${priorityFilterPill === 'priority' ? `${summaryCardActiveClass} ring-red-200` : 'border-red-200/80 bg-red-50/20 backdrop-blur-sm'}`}
               >
-                <span className={`${summaryCardOverlayClass} bg-red-600 ${priorityFilterPill === 'urgent_high' ? 'scale-y-100' : ''}`} />
-                <div className="absolute top-0 right-0 h-16 w-16 pointer-events-none">
-                  <div className="absolute bg-[#DC2626] rotate-45 text-[8px] text-white font-bold py-0.5 text-center w-[90px] -right-[24px] top-[14px]">BLOCKER</div>
-                </div>
+                <span className={`${summaryCardOverlayClass} bg-red-600 ${priorityFilterPill === 'priority' ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
-                  <p className={`text-xs font-semibold uppercase tracking-wider flex items-center gap-1 ${priorityFilterPill === 'urgent_high' ? 'text-white/85' : 'text-red-700'}`}>
-                    <span>🔥 URGENT / HIGH</span>
+                  <p className={`text-xs font-semibold uppercase tracking-wider flex items-center gap-1 ${priorityFilterPill === 'priority' ? 'text-white/85' : 'text-red-700'}`}>
+                    <span>🔥 PRIORITY NEXT 2 DAYS</span>
                   </p>
-                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'urgent_high' ? 'text-white' : 'text-red-950'}`}>{taskStats.urgentAndHigh}</p>
+                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'priority' ? 'text-white' : 'text-red-950'}`}>{taskStats.urgentAndHigh}</p>
                 </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'urgent_high' ? 'text-white/90' : 'text-red-650'}`}>⚠️ High Severity Blockers</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveView('review');
-                  setSearch('');
-                }}
-                className={`${summaryCardBaseClass} border-t-4 border-t-amber-500 ${isReviewView ? `${summaryCardActiveClass} ring-amber-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
-              >
-                <span className={`${summaryCardOverlayClass} bg-amber-500 ${isReviewView ? 'scale-y-100' : ''}`} />
-                <div className="relative z-10">
-                  <p className={`text-xs font-semibold uppercase tracking-wider ${isReviewView ? 'text-white/80' : 'text-slate-500'}`}>Needs Action</p>
-                  <p className={`mt-3 text-3xl font-extrabold ${isReviewView ? 'text-white' : 'text-slate-900'}`}>{taskStats.needsAction}</p>
-                </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 ${isReviewView ? 'text-white/90' : 'text-amber-600'}`}>💬 Review inbox ({workspace.pendingReviews.length})</span>
+                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'priority' ? 'text-white/90' : 'text-red-650'}`}>High / urgent due today or tomorrow</span>
               </button>
 
               <button
@@ -1686,6 +1894,43 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setDueTo('');
                   setDueFromInput('');
                   setDueToInput('');
+                  setStatusFilter([]);
+                  setProjectFilter([]);
+                  setCategoryFilter([]);
+                  setStartFrom('');
+                  setStartTo('');
+                  setStartFromInput('');
+                  setStartToInput('');
+                  setWorkDate('');
+                  setWorkDateInput('');
+                  setPriorityFilterPill('active');
+                  setSearch('');
+                }}
+                className={`${summaryCardBaseClass} border-t-4 border-t-amber-500 ${priorityFilterPill === 'active' ? `${summaryCardActiveClass} ring-amber-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
+              >
+                <span className={`${summaryCardOverlayClass} bg-amber-500 ${priorityFilterPill === 'active' ? 'scale-y-100' : ''}`} />
+                <div className="relative z-10">
+                  <p className={`text-xs font-semibold uppercase tracking-wider ${priorityFilterPill === 'active' ? 'text-white/80' : 'text-slate-500'}`}>Active Work</p>
+                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'active' ? 'text-white' : 'text-slate-900'}`}>{taskStats.activeWork}</p>
+                </div>
+                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'active' ? 'text-white/90' : 'text-amber-600'}`}>Pending and in progress</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDueFrom('');
+                  setDueTo('');
+                  setDueFromInput('');
+                  setDueToInput('');
+                  setProjectFilter([]);
+                  setCategoryFilter([]);
+                  setStartFrom('');
+                  setStartTo('');
+                  setStartFromInput('');
+                  setStartToInput('');
+                  setWorkDate('');
+                  setWorkDateInput('');
                   setPriorityFilterPill('all');
                   setSearch('');
                   setStatusFilter(['completed']);
@@ -1694,10 +1939,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               >
                 <span className={`${summaryCardOverlayClass} bg-emerald-600 ${statusFilter.includes('completed') ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
-                  <p className={`text-xs font-semibold uppercase tracking-wider ${statusFilter.includes('completed') ? 'text-white/80' : 'text-slate-500'}`}>Completed Week</p>
-                  <p className={`mt-3 text-3xl font-extrabold ${statusFilter.includes('completed') ? 'text-white' : 'text-slate-900'}`}>{taskStats.completedThisWeek}</p>
+                  <p className={`text-xs font-semibold uppercase tracking-wider ${statusFilter.includes('completed') ? 'text-white/80' : 'text-slate-500'}`}>Completed</p>
+                  <p className={`mt-3 text-3xl font-extrabold ${statusFilter.includes('completed') ? 'text-white' : 'text-slate-900'}`}>{taskStats.completedTasks}</p>
                 </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 ${statusFilter.includes('completed') ? 'text-white/90' : 'text-emerald-600'}`}>✅ Goal target: 10</span>
+                <span className={`relative z-10 text-[10px] font-bold mt-2 ${statusFilter.includes('completed') ? 'text-white/90' : 'text-emerald-600'}`}>Completed task history</span>
               </button>
             </div>
           )}
@@ -1709,14 +1954,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 className="input-field min-h-12 w-full"
                 value={search}
                 onChange={(event) => { setSearch(event.target.value); }}
-                placeholder={isCategoryView ? 'Search categories...' : isReviewView ? 'Search reviews...' : isBucketView ? 'Search bucket items...' : 'Search tasks...'}
+                placeholder={isCategoryView ? 'Search categories...' : isReviewView ? 'Search reviews...' : isBucketView ? 'Search bucket items...' : isTimeView ? 'Search time-logged tasks...' : 'Search tasks...'}
               />
             </div>
-            {!isCategoryView && !isReviewView && !isBucketView && (
+            {!isCategoryView && !isBucketView && (
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-slate-500">Quick Filters:</span>
                 <div className="flex items-center gap-1.5 p-1 bg-slate-100/80 rounded-xl border border-slate-200/50">
-                  {(['all', 'today', 'overdue', 'urgent', 'high'] as const).map((pill) => (
+                  {(['all', 'today', 'overdue', 'priority', 'active'] as const).map((pill) => (
                     <button
                       key={pill}
                       type="button"
@@ -1732,32 +1977,34 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           setWorkDate('');
                           setWorkDateInput('');
                           setPriorityFilterPill('all');
-                        } else if (pill === 'urgent') {
+                        } else if (pill === 'priority') {
                           setDueFrom('');
                           setDueTo('');
                           setDueFromInput('');
                           setDueToInput('');
-                          setPriorityFilterPill('urgent');
-                        } else if (pill === 'high') {
-                          setDueFrom('');
-                          setDueTo('');
-                          setDueFromInput('');
-                          setDueToInput('');
-                          setPriorityFilterPill('high');
+                          setStatusFilter([]);
+                          setPriorityFilterPill('priority');
                         } else if (pill === 'today') {
                           setDueFrom('');
                           setDueTo('');
                           setDueFromInput('');
                           setDueToInput('');
-                          setStatusFilter(['pending', 'in_progress', 'awaiting_review', 'on_hold']);
+                          setStatusFilter([]);
                           setPriorityFilterPill('today');
                         } else if (pill === 'overdue') {
                           setDueFrom('');
                           setDueTo('');
                           setDueFromInput('');
                           setDueToInput('');
-                          setStatusFilter(['pending', 'in_progress', 'awaiting_review', 'on_hold']);
+                          setStatusFilter([]);
                           setPriorityFilterPill('overdue');
+                        } else if (pill === 'active') {
+                          setDueFrom('');
+                          setDueTo('');
+                          setDueFromInput('');
+                          setDueToInput('');
+                          setStatusFilter([]);
+                          setPriorityFilterPill('active');
                         }
                       }}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
@@ -1766,7 +2013,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           : 'text-slate-500 hover:text-slate-800'
                       }`}
                     >
-                      {pill === 'all' ? 'All' : pill === 'today' ? 'Today' : pill === 'overdue' ? 'Overdue' : pill === 'urgent' ? '🔥 Urgent' : 'High'}
+                      {pill === 'all' ? 'To-Do' : pill === 'today' ? 'Today' : pill === 'overdue' ? 'Overdue' : pill === 'priority' ? 'Priority' : 'Active'}
                     </button>
                   ))}
                 </div>
@@ -1774,7 +2021,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             )}
 
             <div className="flex items-center gap-2">
-              {!isCategoryView && !isReviewView && !isBucketView && (
+              {!isCategoryView && !isBucketView && (
                 <button
                   type="button"
                   onClick={() => setShowFilters(!showFilters)}
@@ -1797,7 +2044,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             </div>
           </div>
 
-          {showFilters && !isCategoryView && !isReviewView && !isBucketView && (
+          {showFilters && !isCategoryView && !isBucketView && (
             <div className="mt-4 p-4 border border-[color:var(--border)] bg-slate-50 rounded-2xl space-y-4">
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
@@ -1819,30 +2066,28 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   />
                 </label>
                 <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  <span className="flex items-center gap-2">Start date (from) <DateFilterHelp kind="startFrom" /></span>
-                  <TenantDateFilterInput label="Start date (from)" displayValue={startFromInput} isoValue={startFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setStartFromInput(displayValue); setStartFrom(isoValue); }} />
+                  Start date
+                  <TenantDateFilterInput label="Start date" displayValue={startFromInput} isoValue={startFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setStartFromInput(displayValue); setStartToInput(displayValue); setStartFrom(isoValue); setStartTo(isoValue); }} />
                 </label>
                 <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  <span className="flex items-center gap-2">Start date (to) <DateFilterHelp kind="startTo" /></span>
-                  <TenantDateFilterInput label="Start date (to)" displayValue={startToInput} isoValue={startTo} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setStartToInput(displayValue); setStartTo(isoValue); }} />
+                  End date
+                  <TenantDateFilterInput label="End date" displayValue={dueFromInput} isoValue={dueFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setDueFromInput(displayValue); setDueToInput(displayValue); setDueFrom(isoValue); setDueTo(isoValue); }} />
                 </label>
-                <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  <span className="flex items-center gap-2">End date (from) <DateFilterHelp kind="endFrom" /></span>
-                  <TenantDateFilterInput label="End date (from)" displayValue={dueFromInput} isoValue={dueFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setDueFromInput(displayValue); setDueFrom(isoValue); }} />
-                </label>
-                <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  <span className="flex items-center gap-2">End date (to) <DateFilterHelp kind="endTo" /></span>
-                  <TenantDateFilterInput label="End date (to)" displayValue={dueToInput} isoValue={dueTo} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setDueToInput(displayValue); setDueTo(isoValue); }} />
-                </label>
+                {!isReviewView ? (
+                  <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                    Work done date
+                    <TenantDateFilterInput label="Work done date" displayValue={workDateInput} isoValue={workDate} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setWorkDateInput(displayValue); setWorkDate(isoValue); }} />
+                  </label>
+                ) : null}
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                 <button
                   type="button"
                   onClick={() => {
                     setDueFrom('');
-                    setDueTo(todayStr);
+                    setDueTo('');
                     setDueFromInput('');
-                    setDueToInput(todayFormatted);
+                    setDueToInput('');
                     setStartFrom('');
                     setStartTo('');
                     setStartFromInput('');
@@ -1855,7 +2100,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   }}
                   className="btn-secondary !py-2 !px-4 text-xs font-semibold"
                 >
-                  Reset to Today & Overdue
+                  Reset to My To-Do
                 </button>
                 <button
                   type="button"
@@ -1884,10 +2129,39 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
           <div className="mt-4">
             {isReviewView ? (
-              workspace.reviewInbox.filter((review) => [review.title, review.categoryName, review.assigneeName, review.status].join(' ').toLowerCase().includes(search.trim().toLowerCase())).length === 0 ? (
+              receivedReviews.length === 0 && sentReviews.length === 0 ? (
                 <p className="py-16 text-center text-sm text-slate-500">No reviews found.</p>
               ) : (
-                <div className="table-shell"><table className="w-full min-w-[950px] text-left text-sm"><thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><tr><th className="px-5 py-3">Task</th><th className="px-5 py-3">Assignee</th><th className="px-5 py-3">Submitted</th><th className="px-5 py-3">Review status</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody>{workspace.reviewInbox.filter((review) => [review.title, review.categoryName, review.assigneeName, review.status].join(' ').toLowerCase().includes(search.trim().toLowerCase())).map((review) => <tr key={review.id} className="border-t border-[color:var(--border)]"><td className="px-5 py-4"><p className="font-semibold text-slate-900">{review.title}</p><p className="mt-1 text-xs text-slate-500">{review.categoryName}</p></td><td className="px-5 py-4">{review.assigneeName}</td><td className="px-5 py-4">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</td><td className="px-5 py-4"><span className={review.status === 'approved' ? 'status-pill-success' : review.status === 'changes_requested' ? 'status-pill-warning' : 'status-pill-brand'}>{labelize(review.status)}</span></td><td className="px-5 py-4"><span className={priorityTone(review.priority)}>{labelize(review.priority)}</span></td><td className="px-5 py-4 text-right"><button type="button" className="btn-primary" onClick={() => { void loadTaskDetail(review.taskId); }}>{review.status === 'open' ? 'Review' : 'View'}</button></td></tr>)}</tbody></table></div>
+                <div className="space-y-8">
+                  <div className="flex gap-2 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Review direction">
+                    <button type="button" role="tab" aria-selected={reviewScope === 'received'} className={reviewScope === 'received' ? 'btn-primary !rounded-lg !px-4 !py-2' : 'btn-secondary !rounded-lg !px-4 !py-2'} onClick={() => setReviewScope('received')}>Review received ({receivedReviews.length})</button>
+                    <button type="button" role="tab" aria-selected={reviewScope === 'sent'} className={reviewScope === 'sent' ? 'btn-primary !rounded-lg !px-4 !py-2' : 'btn-secondary !rounded-lg !px-4 !py-2'} onClick={() => setReviewScope('sent')}>Sent for review ({sentReviews.length})</button>
+                  </div>
+                  <section className={reviewScope === 'received' ? '' : 'hidden'}>
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold text-slate-900">Received for review</h3>
+                        <p className="text-xs text-slate-500">Tasks waiting for your review or previously reviewed by you.</p>
+                      </div>
+                      <span className="status-pill-brand">{receivedReviews.length}</span>
+                    </div>
+                    {receivedReviews.length === 0 ? <p className="rounded-xl border border-dashed border-slate-200 p-5 text-sm text-slate-500">No received reviews match this search.</p> : (
+                      <div className="table-shell"><table className="w-full min-w-[950px] text-left text-sm"><thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><tr><th className="px-5 py-3">Task</th><th className="px-5 py-3">Submitted by</th><th className="px-5 py-3">Sent for review</th><th className="px-5 py-3">Review status</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody>{receivedReviews.map((review) => <tr key={review.id} className="border-t border-[color:var(--border)]"><td className="px-5 py-4"><p className="font-semibold text-slate-900">{review.title}</p><p className="mt-1 text-xs text-slate-500">{review.categoryName}</p></td><td className="px-5 py-4">{review.submittedByName}</td><td className="px-5 py-4">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</td><td className="px-5 py-4"><span className={review.status === 'approved' ? 'status-pill-success' : review.status === 'changes_requested' ? 'status-pill-warning' : 'status-pill-brand'}>{labelize(review.status)}</span></td><td className="px-5 py-4"><span className={priorityTone(review.priority)}>{labelize(review.priority)}</span></td><td className="px-5 py-4 text-right"><button type="button" className="btn-primary" onClick={() => { void loadTaskDetail(review.taskId); }}>{review.status === 'open' ? 'Review' : 'View'}</button></td></tr>)}</tbody></table></div>
+                    )}
+                  </section>
+                  <section className={reviewScope === 'sent' ? '' : 'hidden'}>
+                    <div className="mb-3 flex items-center justify-between gap-3">
+                      <div>
+                        <h3 className="font-semibold text-slate-900">Sent for review</h3>
+                        <p className="text-xs text-slate-500">Tasks you submitted, with the selected reviewer and submission time.</p>
+                      </div>
+                      <span className="status-pill-neutral">{sentReviews.length}</span>
+                    </div>
+                    {sentReviews.length === 0 ? <p className="rounded-xl border border-dashed border-slate-200 p-5 text-sm text-slate-500">No sent reviews match this search.</p> : (
+                      <div className="table-shell"><table className="w-full min-w-[950px] text-left text-sm"><thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><tr><th className="px-5 py-3">Task</th><th className="px-5 py-3">Reviewer</th><th className="px-5 py-3">Sent for review</th><th className="px-5 py-3">Review status</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody>{sentReviews.map((review) => <tr key={review.id} className="border-t border-[color:var(--border)]"><td className="px-5 py-4"><p className="font-semibold text-slate-900">{review.title}</p><p className="mt-1 text-xs text-slate-500">{review.categoryName}</p></td><td className="px-5 py-4">{review.reviewerName}</td><td className="px-5 py-4">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</td><td className="px-5 py-4"><span className={review.status === 'approved' ? 'status-pill-success' : review.status === 'changes_requested' ? 'status-pill-warning' : 'status-pill-brand'}>{labelize(review.status)}</span></td><td className="px-5 py-4"><span className={priorityTone(review.priority)}>{labelize(review.priority)}</span></td><td className="px-5 py-4 text-right"><button type="button" className="btn-primary" onClick={() => { void loadTaskDetail(review.taskId); }}>View</button></td></tr>)}</tbody></table></div>
+                    )}
+                  </section>
+                </div>
               )
             ) : isCategoryView ? (
               filteredCategories.length === 0 ? (
@@ -1992,7 +2266,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 <div className="w-full lg:w-[38%] flex flex-col gap-3">
                   <div className="flex flex-col gap-1 px-1 border-b border-slate-100 pb-2">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-slate-800 uppercase tracking-wider">TASK LIST ({filteredTasks.length})</span>
+                      <span className="text-sm font-bold text-slate-800 uppercase tracking-wider">{isTimeView ? 'TIME-LOGGED TASKS' : 'TASK LIST'} ({filteredTasks.length})</span>
                       {(startFrom || startTo || dueFrom || dueTo || projectFilter.length > 0 || categoryFilter.length > 0 || statusFilter.length > 0 || search || priorityFilterPill !== 'all') && (
                         <button
                           type="button"
@@ -2018,14 +2292,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       )}
                     </div>
                     <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
-                      {priorityFilterPill === 'today' ? '📅 FILTER: TASKS DUE TODAY' :
-                       priorityFilterPill === 'overdue' ? '⏰ FILTER: ALL OVERDUE TASKS' :
-                       priorityFilterPill === 'due' ? '📅 FILTER: TASKS WITH DUE DATES ONLY' :
-                       priorityFilterPill === 'urgent_high' ? '🔥 FILTER: URGENT / HIGH PRIORITY' :
-                       priorityFilterPill === 'urgent' ? '🔥 FILTER: URGENT PRIORITY ONLY' :
-                       priorityFilterPill === 'high' ? '⚡ FILTER: HIGH PRIORITY ONLY' :
-                       dueTo === todayStr && !dueFrom ? '⏰ FILTER: DUE TODAY OR OVERDUE' :
-                       '✨ VIEW: MY TASKS'}
+                      {priorityFilterPill === 'today' ? '📅 DUE TODAY' :
+                       priorityFilterPill === 'overdue' ? '⏰ ALL OVERDUE TASKS' :
+                       priorityFilterPill === 'today_overdue' ? '⏰ DUE TODAY / OVERDUE' :
+                       priorityFilterPill === 'priority' ? '🔥 HIGH / URGENT DUE TODAY OR TOMORROW' :
+                       priorityFilterPill === 'active' ? '▶ PENDING AND IN PROGRESS' :
+                       '✨ MY TO-DO: OVERDUE → TODAY → TOMORROW → UPCOMING'}
                     </span>
                   </div>
                   
@@ -2037,8 +2309,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
                     {visibleTasks.map((task) => {
                       const isSelected = selectedTaskId === task.id;
-                      const friendlyDue = getFriendlyDueDate(task.dueDate, workspace.timeZone);
-                      const isOverdue = task.dueDate && new Date(task.dueDate) < new Date() && task.status !== 'completed';
+                       const friendlyDue = getFriendlyDueDate(task.dueDate, workspace.timeZone, task.completedAt);
+                       const isOverdue = task.dueDate && new Date(task.dueDate) < new Date() && task.status !== 'completed';
+                       const ribbonStyles = getTaskRibbonStyles(task);
+                       const latestReviewOutcome = getLatestReviewOutcome(task);
+                       const taskProject = task.workspaceProjectId
+                         ? workspace.workspaceProjects.find((project) => project.id === task.workspaceProjectId)
+                         : null;
+                       const displayedTimeMinutes = workedMinutesForSelectedDate(task);
                       
                       return (
                         <button
@@ -2049,18 +2327,21 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                             isSelected
                               ? 'border-[color:var(--border)] border-b-4 border-b-[color:var(--brand)] bg-white'
                               : 'border-[color:var(--border)] bg-white hover:bg-slate-50'
-                          } ${task.priority === 'urgent' ? 'border-l-4 border-l-[#DC2626]' : ''}`}
+                          } border-l-4 ${ribbonStyles.borderClass}`}
                         >
                           {/* Diagonal Ribbon for Priority */}
-                          <div className="absolute top-0 right-0 h-14 w-14 overflow-hidden pointer-events-none">
-                            <div className={`absolute transform rotate-45 text-[7px] font-bold text-white uppercase text-center py-0.5 w-[80px] -right-[24px] top-[10px] shadow-sm ${
-                              task.priority === 'urgent' ? 'bg-[#DC2626]' :
-                              task.priority === 'high' ? 'bg-[#EA580C]' :
-                              task.priority === 'medium' ? 'bg-slate-400' :
-                              'bg-emerald-500'
-                            }`}>
+                          <div className="absolute top-0 right-0 h-24 w-20 overflow-hidden pointer-events-none">
+                            <div
+                              className={`absolute transform rotate-45 text-[7px] font-bold uppercase text-center py-0.5 w-[80px] -right-[24px] top-[10px] shadow-sm ${ribbonStyles.ribbonClass}`}
+                              style={task.priority === 'urgent' ? { animation: 'urgent-ribbon-blink 1s ease-in-out infinite', color: undefined } : undefined}
+                            >
                               {task.priority}
                             </div>
+                            {latestReviewOutcome ? (
+                              <div className={`absolute transform rotate-45 text-[7px] font-bold text-white uppercase text-center py-0.5 w-[100px] -right-[20px] top-[25px] shadow-sm ${latestReviewOutcome === 'approved' ? 'bg-emerald-600' : 'bg-orange-500'}`}>
+                                {latestReviewOutcome === 'approved' ? 'Approved' : 'Reviewed'}
+                              </div>
+                            ) : null}
                           </div>
 
                           <div className="flex justify-between items-start gap-2 pr-10">
@@ -2083,10 +2364,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                               <span className={`inline-flex items-center rounded-lg border px-1.5 py-0.5 text-[9px] font-semibold tracking-wide ${isBucketView ? 'border-amber-200 bg-amber-50 text-amber-700' : statusTone(task.status).replace('hover:', 'no-hover:')}`}>
                                 {isBucketView ? 'Bucket · Finalised' : labelize(task.status)}
                               </span>
-                              {task.status === 'completed' && (
+                              {(task.status === 'completed' || displayedTimeMinutes > 0) && (
                                 <>
                                   <span className="text-[9px] font-bold text-slate-600 bg-slate-100 rounded px-1 py-0.5">
-                                    ⏱️ {formatMinutes(task.totalTimeLoggedMinutes)}
+                                    ⏱️ {formatMinutes(displayedTimeMinutes)}
                                   </span>
                                   {task.totalTimeLoggedMinutes === 0 && (
                                     <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded px-1 py-0.5">
@@ -2095,6 +2376,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                   )}
                                 </>
                               )}
+                              <span className="text-[color:var(--text-muted)]">{taskProject ? `${taskProject.projectCode} · ${taskProject.name}` : 'No project'}</span>
                               <span className="text-[color:var(--text-muted)]">{task.category?.name ?? 'No activity'}</span>
                             </div>
                             <span className={`text-[color:var(--text-muted)] ${isOverdue ? 'text-red-500 font-semibold' : ''}`}>
@@ -2148,8 +2430,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         {/* Header */}
                         <div className="flex flex-wrap justify-between items-start gap-4">
                           <div className="space-y-1 min-w-0">
-                            <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--text-muted)] font-medium">
-                              <span>{taskDetail.category?.name ?? 'No activity'}</span>
+                             <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--text-muted)] font-medium">
+                               {taskDetail.workspaceProjectId ? (
+                                 <span>{workspace.workspaceProjects.find((project) => project.id === taskDetail.workspaceProjectId)?.projectCode ?? 'Project'} · {workspace.workspaceProjects.find((project) => project.id === taskDetail.workspaceProjectId)?.name ?? 'Unknown project'}</span>
+                               ) : null}
+                               {taskDetail.workspaceProjectId ? <span>•</span> : null}
+                               <span>{taskDetail.category?.name ?? 'No activity'}</span>
                               <span>•</span>
                               <span>Assignee: {taskDetail.assignee.displayName}</span>
                             </div>
@@ -2158,6 +2444,19 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                             </h2>
                           </div>
                           <div className="flex items-center gap-2 flex-shrink-0">
+                            {taskDetail.permissions.canLogTime && (
+                              <button
+                                type="button"
+                                disabled={pending}
+                                onClick={() => openTimeLogModal(taskDetail)}
+                                className="btn-primary !py-1.5 !px-3 text-xs font-semibold flex items-center gap-1 shadow-sm"
+                              >
+                                <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6l4 2m5-2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                Add Time Log
+                              </button>
+                            )}
                             {taskDetail.permissions.canEdit && (
                               <button
                                 type="button"
@@ -2301,7 +2600,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         {/* Status & Metadata Strip */}
                         <div className="border-t border-b border-slate-200 py-3 flex flex-wrap items-center gap-6 text-sm text-slate-700">
                           <div>
-                            <span className="font-bold text-slate-400 uppercase text-[10px] tracking-wider">End Date:</span>{' '}
+                            <span className="font-bold text-slate-400 uppercase text-[10px] tracking-wider">Due Date:</span>{' '}
                             <span className="font-semibold text-slate-800">
                               {taskDetail.dueDate ? formatDate(taskDetail.dueDate) : 'No due date'}
                             </span>
@@ -2425,7 +2724,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                           className="input-field min-h-16 py-2 text-xs"
                                           value={reviewComment}
                                           onChange={(e) => setReviewComment(e.target.value)}
-                                          placeholder="Add a review comment..."
+                                          placeholder="Add a decision note (required when requesting changes)..."
                                         />
                                         <div className="flex gap-2 justify-end">
                                           <button
@@ -2441,15 +2740,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                               <button
                                                 type="button"
                                                 disabled={pending}
-                                                onClick={() => void decideReview(rev.id, 'request-changes')}
+                                                onClick={() => void decideReview(rev.id, 'request-changes', reviewComment)}
                                                 className="btn-secondary !py-1.5 !px-3 !text-xs text-amber-700 border-amber-200 hover:bg-amber-50"
                                               >
                                                 Request Changes
                                               </button>
                                               <button
                                                 type="button"
-                                                disabled={pending}
-                                                onClick={() => void decideReview(rev.id, 'approve')}
+                                                disabled={pending || !reviewComment.trim()}
+                                                onClick={() => void decideReview(rev.id, 'approve', reviewComment)}
                                                 className="btn-primary !py-1.5 !px-4 !text-xs"
                                               >
                                                 Approve
@@ -2472,7 +2771,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           <div className="space-y-3">
                             <div className="flex items-center justify-between">
                               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Time Logs</h3>
-                              {taskDetail.status === 'completed' && (
+                              {taskDetail.permissions.canLogTime && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2492,6 +2791,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                   <div key={entry.id} className="p-3 rounded-xl border border-slate-150 bg-slate-50/50 flex justify-between items-center gap-2">
                                     <div className="min-w-0">
                                       <span className="text-xs font-semibold text-slate-800">{formatMinutes(entry.minutesSpent)}</span>
+                                      <p className="text-[10px] text-slate-500 mt-0.5">
+                                        Logged on {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
+                                      </p>
                                       <p className="text-[10px] text-slate-500 mt-0.5 whitespace-pre-wrap break-words">
                                         {entry.notes || 'No description'}
                                       </p>
@@ -2519,18 +2821,53 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                               {taskDetail.activity.length === 0 ? (
                                 <p className="text-xs text-slate-400 italic">No activity registered.</p>
                               ) : (
-                                taskDetail.activity.map((act) => (
-                                  <div key={act.id} className="text-xs flex flex-col gap-0.5 border-l-2 border-slate-100 pl-2.5">
-                                    <span className="font-semibold text-slate-700 capitalize">{labelize(act.eventType.replace('work_', ''))}</span>
-                                    <span className="text-[10px] text-slate-400">{formatDateTimeValue(act.createdAt, dateDisplaySettings)} by {act.actor.displayName}</span>
-                                    {typeof act.metadata.completionNote === 'string' && act.metadata.completionNote ? (
-                                      <span className="mt-1 whitespace-pre-wrap break-words text-[10px] text-slate-600">
-                                        <span className="font-semibold text-slate-700">Completion note:</span>{' '}
-                                        {act.metadata.completionNote}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                ))
+                                taskDetail.activity.map((act) => {
+                                  const label = labelize(act.eventType.replace('work_', ''));
+                                  const createdAtLabel = formatDateTimeValue(act.createdAt, dateDisplaySettings);
+                                  const actorName = act.actor.displayName;
+                                  const taskDescription = taskDetail.title || 'this task';
+
+                                  const detailText =
+                                    act.eventType === 'work_task_review_approved'
+                                      ? `${actorName} Approved Review on ${createdAtLabel} on ${taskDescription}`
+                                      : act.eventType === 'work_task_review_submitted'
+                                        ? `${actorName} Submitted Review on ${createdAtLabel} on ${taskDescription}`
+                                        : act.eventType === 'work_task_status_updated'
+                                          ? `${actorName} Updated Status on ${createdAtLabel} on ${taskDescription}`
+                                          : act.eventType === 'work_task_created'
+                                            ? `${actorName} Created Task on ${createdAtLabel} on ${taskDescription}`
+                                            : `${actorName} ${label} on ${createdAtLabel} on ${taskDescription}`;
+
+                                  const displayParts = detailText.split(/(Approved Review|Submitted Review|Updated Status|Created Task|\b\w+\b)/);
+                                  const formattedDisplay = displayParts.map((part, index) => {
+                                    if (part === actorName) {
+                                      return <span key={`${act.id}-${index}`} className="italic text-slate-700">{part}</span>;
+                                    }
+
+                                    if (
+                                      part === 'Approved Review' ||
+                                      part === 'Submitted Review' ||
+                                      part === 'Updated Status' ||
+                                      part === 'Created Task'
+                                    ) {
+                                      return <span key={`${act.id}-${index}`} className="font-semibold text-slate-900">{part}</span>;
+                                    }
+
+                                    return <span key={`${act.id}-${index}`}>{part}</span>;
+                                  });
+
+                                  return (
+                                    <div key={act.id} className="rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-sm">
+                                      <p className="text-[11px] leading-6 text-slate-700">{formattedDisplay}</p>
+                                      {typeof act.metadata.completionNote === 'string' && act.metadata.completionNote ? (
+                                        <div className="mt-2 rounded-lg border border-slate-100 bg-slate-50 p-2 text-[10px] text-slate-600">
+                                          <span className="font-semibold text-slate-700">Completion note:</span>{' '}
+                                          {act.metadata.completionNote}
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  );
+                                })
                               )}
                             </div>
                           </div>
@@ -2853,7 +3190,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   />
                 </label>
                 <label className="order-4 space-y-2 text-sm font-medium">
-                  <FormLabel required>End date</FormLabel>
+                  <FormLabel required>Due date</FormLabel>
                   <FormattedDateInput
                     className="input-field"value={taskForm.dueDate}
                     onChange={(event) => {
@@ -2987,7 +3324,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       {timeLogModalOpen ? (
         <Modal
           title="Log time"
-          description="Time can be logged only by the assignee after the task is completed."
+          description="Log time spent on this task at any stage of its lifecycle."
           variant="popup"
           showHeaderClose={false}
           onClose={() => {
@@ -3085,11 +3422,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         >
           <div className="space-y-4">
             <label className="space-y-2 text-sm font-medium">
-              <FormLabel required>Log date</FormLabel>
+              <FormLabel required>Work done on date</FormLabel>
               <FormattedDateInput
                 className="input-field"value={completionLogDate}
                 onChange={(event) => setCompletionLogDate(event.target.value)}
               />
+              <p className="text-xs text-slate-500">Choose the date when this work was performed.</p>
             </label>
 
             <label className="space-y-2 text-sm font-medium">
@@ -3227,9 +3565,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 </p>
               </div>
               <div className="rounded-2xl bg-slate-50 p-4">
-                <p className="section-label">End Date</p>
+                <p className="section-label">Due Date</p>
                 <p className="mt-2 text-base font-semibold text-slate-900">
-                  {taskDetail.dueDate ? formatDate(taskDetail.dueDate) : 'No end date'}
+                  {taskDetail.dueDate ? formatDate(taskDetail.dueDate) : 'No due date'}
                 </p>
               </div>
               <div className="rounded-2xl bg-slate-50 p-4">
@@ -3296,7 +3634,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       <textarea className="input-field min-h-20" value={reviewComment} onChange={(event) => { setReviewComment(event.target.value); }} placeholder="Write a review comment" />
                       <div className="flex flex-wrap gap-2">
                         <button type="button" className="btn-secondary" disabled={pending || !reviewComment.trim()} onClick={() => { void postReviewComment(review.id); }}>Post comment</button>
-                        {isReviewer ? <><button type="button" className="btn-primary" disabled={pending} onClick={() => { void decideReview(review.id, 'approve'); }}>Approve</button><button type="button" className="btn-secondary" disabled={pending} onClick={() => { void decideReview(review.id, 'request-changes'); }}>Request changes</button></> : null}
+                        {isReviewer ? <><button type="button" className="btn-primary" disabled={pending} onClick={() => void decideReview(review.id, 'approve', reviewComment)}>Approve</button><button type="button" className="btn-secondary" disabled={pending || !reviewComment.trim()} onClick={() => void decideReview(review.id, 'request-changes', reviewComment)}>Request changes</button></> : null}
                       </div>
                     </div>
                   ) : null}
@@ -3316,7 +3654,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         <div>
                           <p className="font-semibold text-slate-900">{formatMinutes(entry.minutesSpent)}</p>
                           <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                            {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
+                            Logged on {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
                           </p>
                         </div>
                         {entry.permissions?.canEdit || entry.permissions?.canDelete ? (
@@ -3401,5 +3739,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         </Modal>
       ) : null}
     </div>
+  </>
   );
 }

@@ -176,6 +176,9 @@ type ProjectTasksProps = {
   canManage: boolean;
   workspaceApiBase: string;
   taskApiBase: string;
+  employeeId?: string;
+  startDate?: string;
+  endDate?: string;
 };
 
 export function WorkspaceProjectTasks({
@@ -185,7 +188,10 @@ export function WorkspaceProjectTasks({
   employees,
   canManage,
   workspaceApiBase,
-  taskApiBase
+  taskApiBase,
+  employeeId,
+  startDate,
+  endDate
 }: ProjectTasksProps) {
   const [data, setData] = useState(initialData);
   const [view, setView] = useState<TaskView>('assigned');
@@ -302,6 +308,9 @@ export function WorkspaceProjectTasks({
         page: String(normalizedPage),
         pageSize: String(normalizedPageSize)
       });
+      if (employeeId) query.set('employeeId', employeeId);
+      if (startDate) query.set('startDate', startDate);
+      if (endDate) query.set('endDate', endDate);
 
       const response = await requestJson<WorkspaceProjectPageResponse>(
         `${workspaceApiBase}/projects/${projectId}/tasks?${query.toString()}`

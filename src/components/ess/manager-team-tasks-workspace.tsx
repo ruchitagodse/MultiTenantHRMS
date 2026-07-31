@@ -1028,7 +1028,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                                 Status
                               </button>
                             ) : null}
-                            {task.permissions.canLogTime && task.status === 'completed' ? (
+                            {task.permissions.canLogTime ? (
                               <button
                                 type="button"
                                 className="btn-secondary"
@@ -1463,7 +1463,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                         <div>
                           <p className="font-semibold text-slate-900">{formatMinutes(entry.minutesSpent)}</p>
                           <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                            {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
+                            Logged on {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
                           </p>
                         </div>
                         {entry.permissions?.canEdit || entry.permissions?.canDelete ? (
