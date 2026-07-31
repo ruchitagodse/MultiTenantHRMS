@@ -24,7 +24,7 @@ type Placement = {
     displayName: string;
     email: string;
     employeeCode: string | null;
-  };
+  } | null;
   candidateRequisition: {
     id: string;
     candidate: {
@@ -235,10 +235,16 @@ export function HirePlacementsManager() {
                     <Link href={`/app/hire/clients?search=${encodeURIComponent(placement.client.name)}`} className="hover:underline">
                       {placement.client.name}
                     </Link>{' '}
-                    ({placement.client.code}) / employee{' '}
-                    <Link href={`/app/employees/${placement.employee.id}`} className="hover:underline font-semibold text-slate-700">
-                      {placement.employee.employeeCode ?? placement.employee.displayName}
-                    </Link>
+                    ({placement.client.code})
+                    {placement.employee ? (
+                      <>
+                        {' '}
+                        / employee{' '}
+                        <Link href={`/app/employees/${placement.employee.id}`} className="hover:underline font-semibold text-slate-700">
+                          {placement.employee.employeeCode ?? placement.employee.displayName}
+                        </Link>
+                      </>
+                    ) : null}
                   </p>
                   {placement.candidateRequisition.candidate.isFlagged ? (
                     <div className="mt-2">

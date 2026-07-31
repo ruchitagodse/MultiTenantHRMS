@@ -84,12 +84,23 @@ type Invoice = {
     id: string;
     description: string;
     amountInr: string;
-    feeEvent: {
+    feeEvent?: {
       id: string;
       feeType: {
         type: string;
       };
-    };
+      placement?: {
+        candidateRequisition: {
+          candidate: {
+            fullName: string;
+          };
+          requisition: {
+            requisitionCode: string;
+            positionTitle: string;
+          };
+        };
+      } | null;
+    } | null;
   }>;
   payments: Array<{
     id: string;
@@ -1310,6 +1321,21 @@ export function HireFinanceManager() {
                 </div>
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{invoice.client.name}</p>
+                  {(() => {
+                    const candidateNames = [...new Set(
+                      invoice.lines
+                        .map((line) => line.feeEvent?.placement?.candidateRequisition?.candidate?.fullName)
+                        .filter(Boolean)
+                    )];
+                    if (candidateNames.length > 0) {
+                      return (
+                        <p className="mt-1 text-xs font-semibold text-sky-700 bg-sky-50 px-2 py-0.5 rounded inline-block">
+                          For: {candidateNames.join(', ')}
+                        </p>
+                      );
+                    }
+                    return null;
+                  })()}
                   <p className="mt-1 text-xs text-[color:var(--text-muted)]">{invoice.lines.length} line(s)</p>
                 </div>
                 <div className="text-sm font-semibold text-slate-900">{formatMoney(invoice.totalInr)}</div>
@@ -1844,6 +1870,22 @@ export function HireFinanceManager() {
                             {statusLabel(drawerInvoice.status)}
                           </span>
                         </div>
+                        {(() => {
+                          const candidateNames = [...new Set(
+                            drawerInvoice.lines
+                              .map((line) => line.feeEvent?.placement?.candidateRequisition?.candidate?.fullName)
+                              .filter(Boolean)
+                          )];
+                          if (candidateNames.length > 0) {
+                            return (
+                              <div className="md:col-span-2 border-t border-slate-200 pt-3 mt-1">
+                                <p className="text-xs font-semibold text-slate-500">Candidates / Placements</p>
+                                <p className="font-semibold text-slate-900 mt-1">{candidateNames.join(', ')}</p>
+                              </div>
+                            );
+                          }
+                          return null;
+                        })()}
                       </div>
                     </div>
 

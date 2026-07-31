@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => {
       create: vi.fn(),
       updateMany: vi.fn()
     },
+    employeePersonalDetails: {
+      create: vi.fn()
+    },
     hireJoining: {
       create: vi.fn(),
       update: vi.fn()

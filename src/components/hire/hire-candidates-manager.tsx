@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState, useTransition, type ReactNode } from 'rea
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+import { FormattedDateTimeInput } from '@/components/shared/formatted-date-time-input';
 
 type City = { id: string; city: string; state: string };
 type NoticePeriod = { id: string; label: string; approxDays: number | null };
@@ -1683,7 +1685,7 @@ export function HireCandidatesManager() {
     setLinkForm({
       ...emptyLinkForm,
       requisitionId: referenceData.requisitions[0]?.id ?? '',
-      sourceChannelId: referenceData.sourceChannels[0]?.id ?? ''
+      sourceChannelId: candidate.defaultSourceChannel?.id ?? referenceData.sourceChannels[0]?.id ?? ''
     });
     setStatusMessage(null);
     setError(null);
@@ -2824,24 +2826,18 @@ export function HireCandidatesManager() {
               <option value="no">Not flagged</option>
             </select>
           </div>
-          <div className="control-input min-w-[9rem]">
-            <input
-              type="date"
-              value={candidateFilters.dateFrom}
-              onChange={(event) => { setCandidateFilters({ ...candidateFilters, dateFrom: event.target.value }); }}
-              className="w-full bg-transparent outline-none"
-              aria-label="Date from"
-            />
-          </div>
-          <div className="control-input min-w-[9rem]">
-            <input
-              type="date"
-              value={candidateFilters.dateTo}
-              onChange={(event) => { setCandidateFilters({ ...candidateFilters, dateTo: event.target.value }); }}
-              className="w-full bg-transparent outline-none"
-              aria-label="Date to"
-            />
-          </div>
+          <FormattedDateInput
+            value={candidateFilters.dateFrom}
+            onChange={(event) => { setCandidateFilters({ ...candidateFilters, dateFrom: event.target.value }); }}
+            className="control-input min-w-[9rem]"
+            aria-label="Date from"
+          />
+          <FormattedDateInput
+            value={candidateFilters.dateTo}
+            onChange={(event) => { setCandidateFilters({ ...candidateFilters, dateTo: event.target.value }); }}
+            className="control-input min-w-[9rem]"
+            aria-label="Date to"
+          />
           <button
             type="button"
             onClick={() => {
@@ -3191,8 +3187,7 @@ export function HireCandidatesManager() {
                   </label>
                   <label>
                     <FormLabel>Date</FormLabel>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={candidateForm.candidateDate}
                       onChange={(event) => { setCandidateForm({ ...candidateForm, candidateDate: event.target.value }); }}
                       className={fieldClass}
@@ -3491,6 +3486,15 @@ export function HireCandidatesManager() {
                         <span className="rounded-full bg-white px-2 py-1 font-semibold text-slate-700">
                           Recruiter: {actorLabel(selectedCandidate?.owner)}
                         </span>
+                        {selectedCandidate?.requisitionLinks && selectedCandidate.requisitionLinks.length > 0 ? (
+                          <span className="rounded-full bg-emerald-50 px-2 py-1 font-semibold text-emerald-800 border border-emerald-200">
+                            Linked: {selectedCandidate.requisitionLinks.length} {selectedCandidate.requisitionLinks.length === 1 ? 'requisition' : 'requisitions'}
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-slate-100 px-2 py-1 font-semibold text-slate-600">
+                            Not linked
+                          </span>
+                        )}
                         {selectedCandidate?.isFlagged ? (
                           <span className="rounded-full bg-amber-50 px-2 py-1 font-semibold text-amber-800">
                             Flagged
@@ -3520,7 +3524,7 @@ export function HireCandidatesManager() {
                 <div className="flex gap-2 overflow-x-auto border-b border-slate-200">
                   {[
                     ['profile', 'Profile'],
-                    ['requisitions', 'Requisitions'],
+                    ['requisitions', `Requisitions (${selectedCandidate?.requisitionLinks?.length ?? 0})`],
                     ['screening', 'Screening'],
                     ['submissions', 'Submissions'],
                     ['interviews', 'Interviews'],
@@ -4395,8 +4399,7 @@ export function HireCandidatesManager() {
                   </label>
                   <label>
                     <FormLabel>Confirmed availability</FormLabel>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={screeningForm.confirmedAvailabilityDate}
                       onChange={(event) =>
                         { setScreeningForm({ ...screeningForm, confirmedAvailabilityDate: event.target.value }); }
@@ -4497,13 +4500,12 @@ export function HireCandidatesManager() {
                 <FormSection title="Submission">
                   <label>
                     <FormLabel>Submitted date *</FormLabel>
-                    <input
-                      type="date"
-                      value={submissionForm.submittedAt}
-                      onChange={(event) => { setSubmissionForm({ ...submissionForm, submittedAt: event.target.value }); }}
-                      className={getControlClass(Boolean(formErrors.submittedAt))}
-                    />
-                    <FieldError message={formErrors.submittedAt} />
+                  <FormattedDateInput
+                    value={submissionForm.submittedAt}
+                    onChange={(event) => { setSubmissionForm({ ...submissionForm, submittedAt: event.target.value }); }}
+                    className={getControlClass(Boolean(formErrors.submittedAt))}
+                  />
+                  <FieldError message={formErrors.submittedAt} />
                   </label>
                   <label>
                     <FormLabel>Status</FormLabel>
@@ -4570,8 +4572,7 @@ export function HireCandidatesManager() {
                       </label>
                       <label>
                         <FormLabel>Portal submitted date *</FormLabel>
-                        <input
-                          type="date"
+                        <FormattedDateInput
                           value={submissionForm.externalPortalSubmittedAt}
                           onChange={(event) =>
                             { setSubmissionForm({ ...submissionForm, externalPortalSubmittedAt: event.target.value }); }
@@ -4587,8 +4588,7 @@ export function HireCandidatesManager() {
                 <FormSection title="Follow-up SLA">
                   <label>
                     <FormLabel>4th day follow-up</FormLabel>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={submissionForm.fourthDayFollowUpAt}
                       onChange={(event) =>
                         { setSubmissionForm({ ...submissionForm, fourthDayFollowUpAt: event.target.value }); }
@@ -4598,8 +4598,7 @@ export function HireCandidatesManager() {
                   </label>
                   <label>
                     <FormLabel>8th day follow-up</FormLabel>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={submissionForm.eighthDayFollowUpAt}
                       onChange={(event) =>
                         { setSubmissionForm({ ...submissionForm, eighthDayFollowUpAt: event.target.value }); }
@@ -4609,8 +4608,7 @@ export function HireCandidatesManager() {
                   </label>
                   <label className="md:col-span-2">
                     <FormLabel>Next follow-up</FormLabel>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={submissionForm.nextFollowUpAt}
                       onChange={(event) =>
                         { setSubmissionForm({ ...submissionForm, nextFollowUpAt: event.target.value }); }
@@ -4623,8 +4621,7 @@ export function HireCandidatesManager() {
                 <FormSection title="Feedback">
                   <label>
                     <FormLabel>Client feedback date</FormLabel>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={submissionForm.clientFeedbackAt}
                       onChange={(event) =>
                         { setSubmissionForm({ ...submissionForm, clientFeedbackAt: event.target.value }); }
@@ -4634,8 +4631,7 @@ export function HireCandidatesManager() {
                   </label>
                   <label>
                     <FormLabel>Candidate feedback date</FormLabel>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={submissionForm.candidateFeedbackAt}
                       onChange={(event) =>
                         { setSubmissionForm({ ...submissionForm, candidateFeedbackAt: event.target.value }); }
@@ -4987,26 +4983,18 @@ export function HireCandidatesManager() {
                       </label>
                       <label>
                         <FormLabel>Joining date</FormLabel>
-                        <input
-                          type="date"
+                        <FormattedDateInput
                           value={offerForm.joiningDate}
                           onChange={(event) => { updateOfferFormValue('joiningDate', event.target.value); }}
-                          onInput={(event) =>
-                            { updateOfferFormValue('joiningDate', event.currentTarget.value); }
-                          }
                           className={getControlClass(Boolean(formErrors.joiningDate))}
                         />
                         <FieldError message={formErrors.joiningDate} />
                       </label>
                       <label>
                         <FormLabel>Offer expiry date</FormLabel>
-                        <input
-                          type="date"
+                        <FormattedDateInput
                           value={offerForm.expiryAt}
                           onChange={(event) => { updateOfferFormValue('expiryAt', event.target.value); }}
-                          onInput={(event) =>
-                            { updateOfferFormValue('expiryAt', event.currentTarget.value); }
-                          }
                           className={getControlClass(Boolean(formErrors.expiryAt))}
                         />
                         <FieldError message={formErrors.expiryAt} />
@@ -5126,31 +5114,20 @@ export function HireCandidatesManager() {
                   </label>
                   <label>
                     <FormLabel>Follow-up date</FormLabel>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={interviewOutcomeForm.followUpDate}
                       onChange={(event) =>
                         { updateInterviewOutcomeFormValue('followUpDate', event.target.value); }
-                      }
-                      onInput={(event) =>
-                        { updateInterviewOutcomeFormValue('followUpDate', event.currentTarget.value); }
                       }
                       className={fieldClass}
                     />
                   </label>
                   <label>
                     <FormLabel>Client feedback date</FormLabel>
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={interviewOutcomeForm.clientFeedbackDate}
                       onChange={(event) =>
                         { updateInterviewOutcomeFormValue('clientFeedbackDate', event.target.value); }
-                      }
-                      onInput={(event) =>
-                        { updateInterviewOutcomeFormValue(
-                          'clientFeedbackDate',
-                          event.currentTarget.value
-                        ); }
                       }
                       className={fieldClass}
                     />
@@ -5175,19 +5152,12 @@ export function HireCandidatesManager() {
                       </label>
                       <label>
                         <FormLabel>Portal update date</FormLabel>
-                      <input
-                        type="date"
+                      <FormattedDateInput
                         value={interviewOutcomeForm.externalPortalSubmittedDate}
                         onChange={(event) =>
                           { updateInterviewOutcomeFormValue(
                             'externalPortalSubmittedDate',
                             event.target.value
-                          ); }
-                        }
-                        onInput={(event) =>
-                          { updateInterviewOutcomeFormValue(
-                            'externalPortalSubmittedDate',
-                            event.currentTarget.value
                           ); }
                         }
                         className={fieldClass}
@@ -5240,17 +5210,10 @@ export function HireCandidatesManager() {
                 <FormSection title="New schedule">
                   <label>
                     <FormLabel>Scheduled at *</FormLabel>
-                    <input
-                      type="datetime-local"
+                    <FormattedDateTimeInput
                       value={interviewRescheduleForm.scheduledAt}
                       onChange={(event) =>
                         { updateInterviewRescheduleFormValue('scheduledAt', event.target.value); }
-                      }
-                      onInput={(event) =>
-                        { updateInterviewRescheduleFormValue(
-                          'scheduledAt',
-                          event.currentTarget.value
-                        ); }
                       }
                       className={getControlClass(Boolean(formErrors.scheduledAt))}
                     />
@@ -5440,14 +5403,10 @@ export function HireCandidatesManager() {
                 <FormSection title="Schedule and mode">
                   <label>
                     <FormLabel>Scheduled at *</FormLabel>
-                    <input
-                      type="datetime-local"
+                    <FormattedDateTimeInput
                       value={interviewForm.scheduledAt}
                       onChange={(event) =>
                         { updateInterviewFormValue('scheduledAt', event.target.value); }
-                      }
-                      onInput={(event) =>
-                        { updateInterviewFormValue('scheduledAt', event.currentTarget.value); }
                       }
                       className={getControlClass(Boolean(formErrors.scheduledAt))}
                     />

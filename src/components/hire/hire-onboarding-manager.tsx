@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { FormLabel, InfoCard, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 
 type Actor = { id: string; user: { displayName: string | null; email: string } } | null;
 
@@ -1885,8 +1886,7 @@ export function HireOnboardingManager() {
                       <div className="mt-5 grid gap-4 md:grid-cols-2">
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel required>Confirmed joining date</FormLabel>
-                          <input
-                            type="date"
+                          <FormattedDateInput
                             value={prejoiningForm.confirmedJoiningDate}
                             onChange={(event) =>
                               { setPrejoiningForm({ ...prejoiningForm, confirmedJoiningDate: event.target.value }); }
@@ -1957,8 +1957,7 @@ export function HireOnboardingManager() {
                       <div className="mt-5 grid gap-4 md:grid-cols-2">
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel required>New joining date</FormLabel>
-                          <input
-                            type="date"
+                          <FormattedDateInput
                             value={deferralForm.newJoiningDate}
                             onChange={(event) => { setDeferralForm({ ...deferralForm, newJoiningDate: event.target.value }); }}
                             className={getControlClass(Boolean(formErrors.newJoiningDate))}
@@ -2337,13 +2336,9 @@ export function HireOnboardingManager() {
                       <div className="mt-5 grid gap-4 md:grid-cols-2">
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel required>Joining date</FormLabel>
-                          <input
-                            type="date"
+                          <FormattedDateInput
                             value={joiningForm.joiningDate}
                             onChange={(event) => { updateJoiningFormValue('joiningDate', event.target.value); }}
-                            onInput={(event) =>
-                              { updateJoiningFormValue('joiningDate', event.currentTarget.value); }
-                            }
                             className={getControlClass(Boolean(formErrors.joiningDate))}
                           />
                           <FieldError message={formErrors.joiningDate} />
@@ -2465,8 +2460,7 @@ export function HireOnboardingManager() {
                         <div className="mt-5 grid gap-4 md:grid-cols-2">
                           <label className="text-sm text-[color:var(--text-muted)]">
                             <FormLabel>No show date</FormLabel>
-                            <input
-                              type="date"
+                            <FormattedDateInput
                               value={noShowForm.eventDate}
                               onChange={(event) => { setNoShowForm({ ...noShowForm, eventDate: event.target.value }); }}
                               className={getControlClass(Boolean(formErrors.eventDate))}
@@ -2535,8 +2529,7 @@ export function HireOnboardingManager() {
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
                               <FormLabel required>Scheduled at</FormLabel>
-                              <input
-                                type="date"
+                              <FormattedDateInput
                                 value={inductionForm.scheduledAt}
                                 onChange={(event) => { setInductionForm({ ...inductionForm, scheduledAt: event.target.value }); }}
                                 className={getControlClass(Boolean(formErrors.scheduledAt))}
@@ -2699,8 +2692,7 @@ export function HireOnboardingManager() {
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
                               <FormLabel>Issued at</FormLabel>
-                              <input
-                                type="date"
+                              <FormattedDateInput
                                 value={assetForm.issuedAt}
                                 onChange={(event) => { setAssetForm({ ...assetForm, issuedAt: event.target.value }); }}
                                 className={fieldClass}
@@ -2708,8 +2700,7 @@ export function HireOnboardingManager() {
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
                               <FormLabel>Acknowledged at</FormLabel>
-                              <input
-                                type="date"
+                              <FormattedDateInput
                                 value={assetForm.acknowledgedAt}
                                 onChange={(event) => { setAssetForm({ ...assetForm, acknowledgedAt: event.target.value }); }}
                                 className={fieldClass}

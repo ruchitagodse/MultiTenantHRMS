@@ -441,7 +441,13 @@ function GroupTable({
   );
 }
 
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { formatDisplayDate } from '@/shared/config/date-display';
+
 export function HireReportsManager({ isEss = false }: { isEss?: boolean }) {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+  const formatDate = (value: string | null) => (value ? formatDisplayDate(value, '-', tenantDateTimeSettings) : '-');
+
   const [data, setData] = useState<ReportsResponse | null>(null);
   const [filters, setFilters] = useState<ReportFilters>(emptyFilters);
   const [loading, setLoading] = useState(true);

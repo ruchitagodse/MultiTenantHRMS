@@ -643,6 +643,9 @@ export function HireClientsManager() {
           method: 'DELETE'
         });
         setStatusMessage('Client archived.');
+        setDrawerOpen(false);
+        setSelectedClient(null);
+        resetForms();
         loadClients(false);
       } catch (archiveError) {
         setError(archiveError instanceof Error ? archiveError.message : 'Unable to archive client');
@@ -1334,12 +1337,37 @@ function ClientDetailDrawer({
                       placeholder="Address"
                     />
                     <div className="flex gap-2">
-                      <button type="button" onClick={() => { onUpdateLocation(location.id); }} disabled={loading} className="btn-secondary !px-3 !py-2">
+                      <button
+                        type="button"
+                        onClick={() => { onUpdateLocation(location.id); }}
+                        disabled={!Boolean(locationEdits[location.id]) || loading}
+                        className="btn-primary !px-3 !py-2"
+                      >
                         Save
                       </button>
-                      <button type="button" onClick={() => { onUpdateLocation(location.id, 'inactive'); }} disabled={loading} className="btn-secondary !px-3 !py-2 text-red-700">
-                        Remove
-                      </button>
+                      {locationEdits[location.id] ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = { ...locationEdits };
+                            delete next[location.id];
+                            setLocationEdits(next);
+                          }}
+                          disabled={loading}
+                          className="btn-secondary !px-3 !py-2"
+                        >
+                          Cancel
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => { onUpdateLocation(location.id, 'inactive'); }}
+                          disabled={loading}
+                          className="btn-secondary !px-3 !py-2 text-red-700"
+                        >
+                          Remove
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1356,10 +1384,27 @@ function ClientDetailDrawer({
               <input value={locationForm.address} onChange={(event) => { setLocationForm({ ...locationForm, address: event.target.value }); }} className="control-input" placeholder="Address" />
             </label>
           </div>
-          <button type="button" onClick={onAddLocation} disabled={!canAddLocation} className="btn-secondary inline-flex items-center gap-2">
-            {loading ? <InlineSpinner /> : null}
-            Add location
-          </button>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={onAddLocation}
+              disabled={!canAddLocation}
+              className="btn-primary inline-flex items-center gap-2"
+            >
+              {loading ? <InlineSpinner /> : null}
+              Add location
+            </button>
+            {locationForm.label.trim() || locationForm.address.trim() ? (
+              <button
+                type="button"
+                onClick={() => setLocationForm(emptyLocationForm)}
+                disabled={loading}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
         </div>
         ) : null}
 
@@ -1440,12 +1485,37 @@ function ClientDetailDrawer({
                       />
                       Primary SPOC
                     </label>
-                    <button type="button" onClick={() => { onUpdateContact(contact.id); }} disabled={loading} className="btn-secondary !px-3 !py-2">
+                    <button
+                      type="button"
+                      onClick={() => { onUpdateContact(contact.id); }}
+                      disabled={!Boolean(contactEdits[contact.id]) || loading}
+                      className="btn-primary !px-3 !py-2"
+                    >
                       Save
                     </button>
-                    <button type="button" onClick={() => { onUpdateContact(contact.id, 'inactive'); }} disabled={loading} className="btn-secondary !px-3 !py-2 text-red-700">
-                      Remove
-                    </button>
+                    {contactEdits[contact.id] ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next = { ...contactEdits };
+                          delete next[contact.id];
+                          setContactEdits(next);
+                        }}
+                        disabled={loading}
+                        className="btn-secondary !px-3 !py-2"
+                      >
+                        Cancel
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => { onUpdateContact(contact.id, 'inactive'); }}
+                        disabled={loading}
+                        className="btn-secondary !px-3 !py-2 text-red-700"
+                      >
+                        Remove
+                      </button>
+                    )}
                   </div>
                 </div>
               );
@@ -1473,10 +1543,27 @@ function ClientDetailDrawer({
             <input type="checkbox" checked={contactForm.isPrimary} onChange={(event) => { setContactForm({ ...contactForm, isPrimary: event.target.checked }); }} className="h-4 w-4 rounded border-[color:var(--border)]" />
             Primary SPOC
           </label>
-          <button type="button" onClick={onAddContact} disabled={!canAddContact} className="btn-secondary inline-flex items-center gap-2">
-            {loading ? <InlineSpinner /> : null}
-            Add contact
-          </button>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={onAddContact}
+              disabled={!canAddContact}
+              className="btn-primary inline-flex items-center gap-2"
+            >
+              {loading ? <InlineSpinner /> : null}
+              Add contact
+            </button>
+            {contactForm.name.trim() || contactForm.roleTitle.trim() || contactForm.email.trim() || contactForm.phone.trim() || contactForm.isPrimary ? (
+              <button
+                type="button"
+                onClick={() => setContactForm(emptyContactForm)}
+                disabled={loading}
+                className="btn-secondary"
+              >
+                Cancel
+              </button>
+            ) : null}
+          </div>
         </div>
         ) : null}
 
@@ -1708,7 +1795,35 @@ function ClientDetailDrawer({
                   </button>
                   <button
                     type="button"
-                    onClick={() => { setIsEditingBilling(false); }}
+                    onClick={() => {
+                      if (client.billingConfig) {
+                        const billing = client.billingConfig;
+                        setBillingForm(normalizeBillingFormForModel({
+                          defaultCommercialModel: billing.defaultCommercialModel,
+                          defaultRateBasis: billing.defaultRateBasis ?? '',
+                          defaultRateValue: billing.defaultRateValue === null ? '' : String(billing.defaultRateValue),
+                          paymentTermsDays: String(billing.paymentTermsDays),
+                          conversionDefaultEligible: billing.conversionDefaultEligible,
+                          conversionDefaultWindowBasis: billing.conversionDefaultWindowBasis ?? '',
+                          conversionDefaultWindowDays:
+                            billing.conversionDefaultWindowDays === null
+                              ? ''
+                              : String(billing.conversionDefaultWindowDays),
+                          conversionDefaultFeeBasis: billing.conversionDefaultFeeBasis ?? '',
+                          conversionDefaultFeeValue:
+                            billing.conversionDefaultFeeValue === null
+                              ? ''
+                              : String(billing.conversionDefaultFeeValue),
+                          replacementGuaranteeDays: String(billing.replacementGuaranteeDays),
+                          overheadPercent:
+                            billing.overheadPercent === null ? '' : String(billing.overheadPercent),
+                          gstin: billing.gstin ?? ''
+                        }));
+                      } else {
+                        setBillingForm(emptyBillingForm);
+                      }
+                      setIsEditingBilling(false);
+                    }}
                     disabled={loading}
                     className="btn-secondary"
                   >
@@ -1859,10 +1974,37 @@ function ClientDetailDrawer({
                 : 'No rounds configured'} / {config.status}
             </p>
           ))}
-          <button type="button" onClick={onSaveRoundConfig} disabled={loading} className="btn-secondary inline-flex items-center gap-2">
-            {loading ? <InlineSpinner /> : null}
-            Save round config
-          </button>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              onClick={onSaveRoundConfig}
+              disabled={loading}
+              className="btn-primary inline-flex items-center gap-2"
+            >
+              {loading ? <InlineSpinner /> : null}
+              Save round config
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const firstRoundConfig = client.roundConfigs?.[0];
+                if (firstRoundConfig) {
+                  setRoundConfigForm({
+                    roleFamilyId: firstRoundConfig.roleFamilyId ?? '',
+                    status: firstRoundConfig.status
+                  });
+                  setRoundRows(parseRoundRows(firstRoundConfig.orderedRounds));
+                } else {
+                  setRoundConfigForm(emptyRoundConfigForm);
+                  setRoundRows([emptyRoundRow()]);
+                }
+              }}
+              disabled={loading}
+              className="btn-secondary"
+            >
+              Cancel
+            </button>
+          </div>
         </div>
         ) : null}
       </div>

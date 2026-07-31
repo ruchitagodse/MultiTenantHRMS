@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState, useTransition, useMemo } from 'react';
 import Link from 'next/link';
 import {
   InfoCard,
@@ -477,6 +477,9 @@ function HireDashboardSkeleton() {
   );
 }
 
+import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
+
 export function HireDashboardManager({
   capabilities,
   isEss = true
@@ -484,6 +487,18 @@ export function HireDashboardManager({
   capabilities: HireDashboardCapabilities;
   isEss?: boolean;
 }) {
+  const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
+
+  const formatTime = (isoString: string) => {
+    if (!isoString) return '-';
+    return formatDisplayDateTime(isoString, '-', tenantDateTimeSettings);
+  };
+
+  const formatDate = (value: string | Date | null | undefined) => {
+    if (!value) return '--';
+    return formatDisplayDate(value, '-', tenantDateTimeSettings);
+  };
+
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
@@ -491,14 +506,9 @@ export function HireDashboardManager({
   const [selectedRecruiter, setSelectedRecruiter] = useState('All');
   const [selectedJob, setSelectedJob] = useState('All');
   const [selectedStage, setSelectedStage] = useState('All');
-  const [currentDate] = useState(() =>
-    new Date().toLocaleDateString('en-US', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric'
-    })
-  );
+  const currentDate = useMemo(() => {
+    return formatDisplayDate(new Date(), '--', tenantDateTimeSettings);
+  }, [tenantDateTimeSettings]);
 
   const [dashboardTab, setDashboardTab] = useState<'operations' | 'revenue'>('operations');
   const [revenueData, setRevenueData] = useState<RevenueDashboardData | null>(null);
@@ -1261,7 +1271,7 @@ export function HireDashboardManager({
                           </div>
                           <p className="text-slate-500">Client: {item.clientName}</p>
                           <p className="text-slate-500">Margin: {formatInr(item.monthlyMargin.toString())}/mo</p>
-                          <p className="text-slate-500">Renewal: {item.renewalDate ? new Date(item.renewalDate).toLocaleDateString() : 'Continuous'}</p>
+                          <p className="text-slate-500">Renewal: {item.renewalDate ? formatDate(item.renewalDate) : 'Continuous'}</p>
                         </div>
                       ))}
                     </div>

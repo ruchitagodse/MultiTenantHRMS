@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { formatDisplayDate } from '@/shared/config/date-display';
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 
 type Option = { id: string; name: string };
 type LocationOption = { id: string; label: string };
@@ -692,6 +693,40 @@ export function HireRequisitionsManager() {
   const [showConvertedRequirements, setShowConvertedRequirements] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [skillIds, setSkillIds] = useState<string[]>([]);
+  const [skillSearchQuery, setSkillSearchQuery] = useState('');
+
+  const toggleRequisitionSkill = (skillId: string) => {
+    setSkillIds((current) =>
+      current.includes(skillId)
+        ? current.filter((id) => id !== skillId)
+        : [...current, skillId]
+    );
+  };
+
+  const handleCreateSkillFromForm = async () => {
+    const name = skillSearchQuery.trim();
+    if (!name) return;
+    setLoading(true);
+    setError(null);
+    setStatusMessage(null);
+    try {
+      const response = await requestJson<{ value: { id: string; name: string } }>(
+        '/api/v1/hire/masters/skills',
+        {
+          method: 'POST',
+          body: JSON.stringify({ name, family: 'Engineering', status: 'active' })
+        }
+      );
+      setStatusMessage(`Skill "${name}" added to master list.`);
+      setSkillIds((current) => [...current, response.value.id]);
+      setSkillSearchQuery('');
+      loadData(false);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : 'Unable to create skill');
+    } finally {
+      setLoading(false);
+    }
+  };
   const [spocContactIds, setSpocContactIds] = useState<string[]>([]);
   const [roundRows, setRoundRows] = useState<RoundRow[]>([emptyRound()]);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -810,6 +845,7 @@ export function HireRequisitionsManager() {
     setRoundRows([emptyRound()]);
     setEditingRequisitionId(null);
     setDrawerOpen(false);
+    setSkillSearchQuery('');
   };
 
   const openCreate = () => {
@@ -824,6 +860,7 @@ export function HireRequisitionsManager() {
     setStatusMessage(null);
     setError(null);
     setDrawerOpen(true);
+    setSkillSearchQuery('');
   };
 
   const openEdit = (requisition: Requisition) => {
@@ -875,6 +912,7 @@ export function HireRequisitionsManager() {
     setError(null);
     setViewRequisitionId(null);
     setDrawerOpen(true);
+    setSkillSearchQuery('');
   };
 
   const setHiringStream = (hiringStream: string) => {
@@ -1079,7 +1117,7 @@ export function HireRequisitionsManager() {
     });
   };
 
-  const visibleSkills = useMemo(() => referenceData.skills.slice(0, 20), [referenceData.skills]);
+  // visibleSkills removed for search/add skill UI
 
   return (
     <div className="space-y-6">
@@ -1317,8 +1355,8 @@ export function HireRequisitionsManager() {
                 <option key={client.id} value={client.id}>{client.name}</option>
               ))}
             </select>
-            <input type="date" value={filters.dateFrom} onChange={(event) => { setFilters({ ...filters, dateFrom: event.target.value }); }} className="control-input min-w-[9rem]" aria-label="Date from" />
-            <input type="date" value={filters.dateTo} onChange={(event) => { setFilters({ ...filters, dateTo: event.target.value }); }} className="control-input min-w-[9rem]" aria-label="Date to" />
+            <FormattedDateInput value={filters.dateFrom} onChange={(event) => { setFilters({ ...filters, dateFrom: event.target.value }); }} className="control-input min-w-[9rem]" aria-label="Date from" />
+            <FormattedDateInput value={filters.dateTo} onChange={(event) => { setFilters({ ...filters, dateTo: event.target.value }); }} className="control-input min-w-[9rem]" aria-label="Date to" />
             <button type="button" onClick={() => { setFilters(emptyFilters); }} className="btn-secondary">
               Reset
             </button>
@@ -1815,7 +1853,8 @@ export function HireRequisitionsManager() {
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Target joining date
-                  <input value={form.targetJoiningDate} onChange={(event) => { setForm({ ...form, targetJoiningDate: event.target.value }); }} className="control-input" type="date" />
+                  <FormattedDateInput value={form.targetJoiningDate} onChange={(event) => { setForm({ ...form, targetJoiningDate: event.target.value }); }} className="control-input" />
+                  {requisitionFormErrors.targetJoiningDate ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.targetJoiningDate}</span> : null}
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   {budgetLabel(form)}
@@ -2010,19 +2049,86 @@ export function HireRequisitionsManager() {
                   </div>
                 </>
               ) : null}
-              <div className="grid gap-2">
-                <p className="text-sm font-semibold text-slate-700">Skills</p>
-                <div className="grid gap-2 md:grid-cols-2">
-                  {visibleSkills.map((skill) => (
-                    <label key={skill.id} className="inline-flex items-center gap-2 text-sm text-slate-700">
-                      <input
-                        type="checkbox"
-                        checked={skillIds.includes(skill.id)}
-                        onChange={(event) => { setSkillIds((current) => event.target.checked ? [...current, skill.id] : current.filter((id) => id !== skill.id)); }}
-                      />
-                      {skill.name}
-                    </label>
-                  ))}
+              <div className="grid gap-4">
+                <div className="flex gap-2 items-end">
+                  <div className="flex-1">
+                    <FormLabel>Search / Add Skill</FormLabel>
+                    <input
+                      type="text"
+                      value={skillSearchQuery}
+                      onChange={(e) => { setSkillSearchQuery(e.target.value); }}
+                      className="control-input mt-1"
+                      placeholder="Type to search or add a skill..."
+                    />
+                  </div>
+                  {skillSearchQuery.trim() && !referenceData.skills.some(
+                    (s) => s.name.toLowerCase() === skillSearchQuery.trim().toLowerCase()
+                  ) ? (
+                    <button
+                      type="button"
+                      onClick={handleCreateSkillFromForm}
+                      disabled={loading}
+                      className="btn-primary !py-2.5"
+                    >
+                      Add to Master
+                    </button>
+                  ) : null}
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)] mb-2">Selected Skills</p>
+                  <div className="flex flex-wrap gap-2">
+                    {skillIds.map((id) => {
+                      const skill = referenceData.skills.find((s) => s.id === id);
+                      if (!skill) return null;
+                      return (
+                        <span
+                          key={id}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-red-500 bg-red-50 px-3 py-1 text-sm font-semibold text-red-700 shadow-sm"
+                        >
+                          {skill.name}
+                          <button
+                            type="button"
+                            onClick={() => { toggleRequisitionSkill(id); }}
+                            className="text-red-500 hover:text-red-700 text-xs font-bold font-mono focus:outline-none"
+                            aria-label={`Remove skill ${skill.name}`}
+                          >
+                            &times;
+                          </button>
+                        </span>
+                      );
+                    })}
+                    {skillIds.length === 0 ? (
+                      <span className="text-sm text-[color:var(--text-muted)] italic">No skills selected.</span>
+                    ) : null}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)] mb-2">
+                    {skillSearchQuery.trim() ? 'Search Results' : 'Suggested Skills'}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {(skillSearchQuery.trim()
+                      ? referenceData.skills.filter((skill) =>
+                          skill.name.toLowerCase().includes(skillSearchQuery.toLowerCase())
+                        )
+                      : referenceData.skills.slice(0, 15)
+                    ).map((skill) => {
+                      const selected = skillIds.includes(skill.id);
+                      if (selected) return null;
+                      return (
+                        <button
+                          key={skill.id}
+                          type="button"
+                          onClick={() => { toggleRequisitionSkill(skill.id); }}
+                          className="rounded-full border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-700 shadow-sm hover:border-slate-400"
+                        >
+                          + {skill.name}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
               <div className="space-y-3">

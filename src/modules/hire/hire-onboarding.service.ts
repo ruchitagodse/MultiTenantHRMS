@@ -1830,7 +1830,9 @@ export const recordHireJoining = async (
   const result = await prisma.$transaction(async (tx) => {
     let employeeId = onboardingCase.employeeId;
 
-    if (!employeeId) {
+    if (onboardingCase.employeeCategory === 'commission_placement') {
+      employeeId = null;
+    } else if (!employeeId) {
       const email =
         payload.clientIssuedEmail ??
         onboardingCase.candidateRequisition.candidate.email ??
@@ -1861,7 +1863,6 @@ export const recordHireJoining = async (
             tenantId,
             displayName: onboardingCase.candidateRequisition.candidate.fullName,
             email: email.trim().toLowerCase(),
-            phone: onboardingCase.candidateRequisition.candidate.phone ?? null,
             designation: onboardingCase.candidateRequisition.requisition.positionTitle,
             joiningCompanyName: onboardingCase.candidateRequisition.requisition.client.name,
             joinDate: joiningDate,
@@ -1873,6 +1874,16 @@ export const recordHireJoining = async (
         });
 
         employeeId = createdEmployee.id;
+
+        if (onboardingCase.candidateRequisition.candidate.phone) {
+          await tx.employeePersonalDetails.create({
+            data: {
+              tenantId,
+              employeeId,
+              phone: onboardingCase.candidateRequisition.candidate.phone
+            }
+          });
+        }
       }
     }
 

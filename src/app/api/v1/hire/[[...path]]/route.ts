@@ -112,6 +112,7 @@ import {
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { NotFoundError, ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
+import { prisma } from '@/shared/db/prisma';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -400,6 +401,20 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       });
 
       return NextResponse.redirect(fileUrl);
+    }
+
+    if (path[0] === 'conversions' && path[1] && path[2] === 'letter-file' && path.length === 3) {
+      const conversion = await prisma.hireConversionEvent.findFirst({
+        where: {
+          tenantId,
+          id: path[1]
+        }
+      });
+      if (!conversion || !conversion.conversionLetterRef) {
+        throw new NotFoundError('Conversion letter reference', path[1]);
+      }
+
+      return NextResponse.redirect(`${request.nextUrl.origin}/public/conversions/${path[1]}`);
     }
 
     if (path[0] === 'clients' && path.length === 1) {
@@ -929,6 +944,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(await generateHireConversionLetter(tenantId, path[1], session));
     }
 
+
     if (path[0] === 'invoices' && path.length === 1) {
       const body = await request.json().catch(() => ({}));
 
@@ -977,8 +993,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     if (path[0] === 'invoices' && path[1] && path[2] === 'dispatch' && path.length === 3) {
       const body = await request.json().catch(() => ({}));
+      const origin = request.nextUrl.origin;
 
-      return NextResponse.json(await dispatchHireInvoice(tenantId, path[1], body, session));
+      return NextResponse.json(await dispatchHireInvoice(tenantId, path[1], { ...body, origin }, session));
     }
 
     if (path[0] === 'masters' && path[1] && path.length === 2) {

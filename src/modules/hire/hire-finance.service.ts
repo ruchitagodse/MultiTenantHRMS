@@ -42,7 +42,8 @@ const invoiceActionSchema = z.object({
     .max(500)
     .optional()
     .nullable()
-    .transform((value) => (value?.trim() ? value.trim() : null))
+    .transform((value) => (value?.trim() ? value.trim() : null)),
+  origin: z.string().optional().nullable()
 });
 
 const recordPaymentSchema = z.object({
@@ -2330,7 +2331,7 @@ export const dispatchHireInvoice = async (
   if (recipientEmail) {
     try {
       const subject = `Invoice ${updated.invoiceNumber} from SaasHRMS`;
-      const appUrl = getEnv().APP_URL || 'http://localhost:3000';
+      const appUrl = payload.origin || getEnv().APP_URL || 'http://localhost:3000';
       const bodyHtml = `
         <p>Dear ${primaryContact.name || 'Client'},</p>
         <p>We are pleased to share invoice <strong>${updated.invoiceNumber}</strong> for your review.</p>

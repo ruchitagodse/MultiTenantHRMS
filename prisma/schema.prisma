@@ -2330,7 +2330,7 @@ model HirePlacement {
   tenantId                      String                @map("tenant_id")
   candidateRequisitionId        String                @unique @map("candidate_requisition_id")
   offerId                       String                @unique @map("offer_id")
-  employeeId                    String                @map("employee_id")
+  employeeId                    String?               @map("employee_id")
   clientId                      String                @map("client_id")
   placementType                 HireCommercialModel   @map("placement_type")
   payrollRelationship           HirePayrollRelationship @map("payroll_relationship")
@@ -2346,7 +2346,7 @@ model HirePlacement {
   candidateRequisition HireCandidateRequisition @relation(fields: [candidateRequisitionId], references: [id], onDelete: Cascade)
   offer                HireOffer                @relation(fields: [offerId], references: [id], onDelete: Cascade)
   onboardingCase       HireOnboardingCase?
-  employee             Employee                 @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  employee             Employee?                @relation(fields: [employeeId], references: [id], onDelete: SetNull)
   client               HireClient               @relation(fields: [clientId], references: [id], onDelete: Restrict)
   contract             HireContract?
   offboarding          HireOffboarding?

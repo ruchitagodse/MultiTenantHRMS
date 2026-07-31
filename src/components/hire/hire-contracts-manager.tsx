@@ -1082,6 +1082,11 @@ export function HireContractsManager() {
                           <p className="mt-1 text-sm text-[color:var(--text-muted)]">
                             Create the conversion letter reference after the transition is complete.
                           </p>
+                          {!activeConversion.transitionDate ? (
+                            <p className="mt-2 text-xs font-semibold text-red-650">
+                              Please mark the payroll transition date before generating the letter reference.
+                            </p>
+                          ) : null}
                         </div>
                         <button
                           type="button"
@@ -1099,12 +1104,24 @@ export function HireContractsManager() {
                         </button>
                       </div>
                       {activeConversion.transitionDate ? (
-                        <p className="mt-3 text-sm text-slate-700">
-                          Transitioned on {formatShortDate(activeConversion.transitionDate)}
-                          {activeConversion.conversionLetterRef
-                            ? ` · Letter ref ${activeConversion.conversionLetterRef}`
-                            : ''}
-                        </p>
+                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
+                          <p className="text-sm text-slate-700 font-medium">
+                            Transitioned on {formatShortDate(activeConversion.transitionDate)}
+                          </p>
+                          {activeConversion.conversionLetterRef ? (
+                            <a
+                              href={`/public/conversions/${activeConversion.id}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-700 hover:text-sky-850 hover:underline"
+                            >
+                              <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                              </svg>
+                              Download Confirmation Letter
+                            </a>
+                          ) : null}
+                        </div>
                       ) : null}
                     </div>
                   </div>

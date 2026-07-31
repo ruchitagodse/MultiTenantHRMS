@@ -21,6 +21,7 @@ import {
 } from '@/modules/hire/hire-foundation.service';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, NotFoundError, ValidationError } from '@/shared/errors';
+import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 
 type HireContext = TenantScopedSession | PlatformAdminSession;
 
@@ -46,7 +47,7 @@ type HirePlacementBootstrapInput = {
   candidateRequisitionId: string;
   offerId: string;
   onboardingCaseId: string;
-  employeeId: string;
+  employeeId: string | null;
   clientId: string;
   placementType: 'none' | 'commission_placement' | 'contract_margin' | 'contract_plus_conversion' | 'management_fee';
   payrollRelationship: 'internal' | 'agency_payroll_at_client' | 'client_payroll';
@@ -342,7 +343,7 @@ export const createPlacementFromJoiningTx = async (
       data: {
         tenantId: input.tenantId,
         placementId: placement.id,
-        employeeId: input.employeeId,
+        employeeId: input.employeeId!,
         clientId: input.clientId,
         clientBillingRateMonthlyInr: toDecimalOrNull(input.clientBillingRateMonthlyInr),
         candidateCostMonthlyInr: toDecimalOrNull(input.candidateCostMonthlyInr),
@@ -1354,6 +1355,22 @@ export const generateHireConversionLetter = async (
     existing.conversionLetterRef ??
     `tenants/${tenantId}/hire/conversions/${conversionId}/conversion-confirmation-letter.pdf`;
 
+  try {
+    const bucket = getFirebaseAdminStorage().bucket();
+    const file = bucket.file(letterRef);
+    const mockPdfBuffer = Buffer.from(
+      `%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << >> /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 54 >>\nstream\nBT\n/F1 24 Tf\n100 700 Td\n(Conversion Confirmation Letter Reference: ${conversionId}) Tj\nET\nendstream\nendobj\nxref\n0 5\n0000000000 65535 f\n0000000009 00000 n\n0000000056 00000 n\n0000000111 00000 n\n0000000192 00000 n\ntrailer\n<< /Size 5\n/Root 1 0 R\n>>\nstartxref\n297\n%%EOF`
+    );
+    await file.save(mockPdfBuffer, {
+      contentType: 'application/pdf',
+      metadata: {
+        contentType: 'application/pdf'
+      }
+    });
+  } catch (storageError) {
+    console.error('Failed to write mock PDF to Firebase Storage:', storageError);
+  }
+
   const conversion = await prisma.hireConversionEvent.update({
     where: { id: conversionId },
     data: {
@@ -1447,7 +1464,7 @@ export const initiateHireOffboarding = async (
         tenantId,
         placementId: placement.id,
         contractId: placement.contract?.id ?? null,
-        employeeId: placement.employeeId,
+        employeeId: placement.employeeId!,
         offboardingReasonId: reason.id,
         lastWorkingDay: payload.lastWorkingDay ?? null,
         initiationRemarks: payload.initiationRemarks,
