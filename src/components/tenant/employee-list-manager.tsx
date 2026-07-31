@@ -42,6 +42,8 @@ type EmployeeSummary = {
   id: string;
   membershipId: string | null;
   departmentId: string | null;
+  firstName: string | null;
+  lastName: string | null;
   employeeCode: string | null;
   displayName: string;
   email: string;
@@ -71,13 +73,31 @@ type EmployeeSummary = {
     id: string;
     role: 'tenant_admin' | 'employee' | 'platform_admin';
     roleLabel: string | null;
-    status: 'active' | 'invited' | 'disabled';
+    status: 'active' | 'invited' | 'disabled' | 'archived';
     user: {
       id: string;
       email: string;
       displayName: string;
     };
   } | null;
+  isArchived?: boolean;
+  archivedAt?: string | null;
+};
+
+type RejoinFormState = {
+  employeeId: string;
+  employeeName: string;
+  firstName: string;
+  lastName: string;
+  email: string;
+  employeeCode: string;
+  joinDate: string;
+  departmentId: string;
+  designation: string;
+  office: string;
+  managerEmployeeId: string;
+  lineManagerName: string;
+  rejoinReason: string;
 };
 
 type EmployeeFiltersResponse = {
@@ -167,6 +187,22 @@ const DEFAULT_FORM_STATE: EmployeeFormState = {
   allowGoogleLogin: false,
   allowMicrosoftLogin: false,
   loginPassword: ''
+};
+
+const DEFAULT_REJOIN_FORM_STATE: RejoinFormState = {
+  employeeId: '',
+  employeeName: '',
+  firstName: '',
+  lastName: '',
+  email: '',
+  employeeCode: '',
+  joinDate: '',
+  departmentId: '',
+  designation: '',
+  office: '',
+  managerEmployeeId: '',
+  lineManagerName: '',
+  rejoinReason: ''
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -289,6 +325,14 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
   const [headerLoading, setHeaderLoading] = useState<'import' | 'export' | 'add' | null>(null);
   const [filterLoading, setFilterLoading] = useState<'apply' | 'reset' | null>(null);
   const [drawerButtonLoading, setDrawerButtonLoading] = useState<'close' | 'cancel' | 'create' | null>(null);
+  const [rejoinFormState, setRejoinFormState] = useState<RejoinFormState>(
+    DEFAULT_REJOIN_FORM_STATE
+  );
+  const [rejoinDrawerOpen, setRejoinDrawerOpen] = useState(false);
+  const [rejoinButtonLoading, setRejoinButtonLoading] = useState<
+    'close' | 'cancel' | 'confirm' | null
+  >(null);
+  const [rejoinLoadingEmployeeId, setRejoinLoadingEmployeeId] = useState<string | null>(null);
   const [tableLoading, setTableLoading] = useState(false);
   const [includeArchivedOffices, setIncludeArchivedOffices] = useState(false);
   const [includeOtherStatuses, setIncludeOtherStatuses] = useState(false);
@@ -480,10 +524,27 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
     }));
   };
 
+  const updateRejoinForm = <K extends keyof RejoinFormState>(
+    key: K,
+    value: RejoinFormState[K]
+  ) => {
+    setRejoinFormState((current) => ({
+      ...current,
+      [key]: value
+    }));
+  };
+
   const resetForm = () => {
     setFormState(DEFAULT_FORM_STATE);
     setDrawerOpen(false);
     setDrawerButtonLoading(null);
+  };
+
+  const resetRejoinForm = () => {
+    setRejoinFormState(DEFAULT_REJOIN_FORM_STATE);
+    setRejoinDrawerOpen(false);
+    setRejoinButtonLoading(null);
+    setRejoinLoadingEmployeeId(null);
   };
 
   const applyFilters = () => {
@@ -589,6 +650,84 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
     setViewLoadingEmployeeId(employeeId);
     startTransition(() => {
       router.push(`/app/employees/${employeeId}`);
+    });
+  };
+
+  const canRejoinEmployee = (employee: EmployeeSummary) =>
+    !employee.isArchived &&
+    (employee.employeeStatus === 'resigned' ||
+      employee.employeeStatus === 'terminated' ||
+      employee.employeeStatus === 'inactive' ||
+      employee.employeeStatus === 'absconding');
+
+  const openRejoinDrawer = (employee: EmployeeSummary) => {
+    setRejoinLoadingEmployeeId(employee.id);
+    const selectedManager = managers.find(
+      (manager) =>
+        manager.displayName.toLowerCase() === (employee.lineManagerName ?? '').trim().toLowerCase()
+    );
+
+    setRejoinFormState({
+      employeeId: employee.id,
+      employeeName: employee.displayName,
+      firstName: employee.firstName ?? '',
+      lastName: employee.lastName ?? '',
+      email: employee.email,
+      employeeCode: employee.employeeCode ?? '',
+      joinDate: '',
+      departmentId: employee.departmentId ?? '',
+      designation: employee.designation ?? '',
+      office: employee.office ?? '',
+      managerEmployeeId: selectedManager?.id ?? '',
+      lineManagerName: selectedManager?.displayName ?? employee.lineManagerName ?? '',
+      rejoinReason: ''
+    });
+    setRejoinDrawerOpen(true);
+    setStatusMessage(null);
+    setError(null);
+    setRejoinLoadingEmployeeId(null);
+  };
+
+  const submitRejoin = () => {
+    setError(null);
+    setStatusMessage(null);
+    setRejoinButtonLoading('confirm');
+
+    startTransition(async () => {
+      try {
+        const response = await requestJson<{ employee: { id: string } }>(
+          `/api/tenant/employees/${rejoinFormState.employeeId}/rejoin`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              firstName: rejoinFormState.firstName,
+              lastName: rejoinFormState.lastName,
+              email: rejoinFormState.email,
+              employeeCode: rejoinFormState.employeeCode || null,
+              joinDate: rejoinFormState.joinDate || null,
+              departmentId: rejoinFormState.departmentId || null,
+              designation: rejoinFormState.designation || null,
+              office: rejoinFormState.office || null,
+              managerEmployeeId: rejoinFormState.managerEmployeeId || null,
+              lineManagerName: rejoinFormState.lineManagerName || null,
+              rejoinReason: rejoinFormState.rejoinReason || null
+            })
+          }
+        );
+
+        setStatusMessage('Employee rejoined successfully.');
+        resetRejoinForm();
+        loadEmployees();
+        openEmployeeDetail(response.employee.id);
+      } catch (submitError) {
+        setError(
+          submitError instanceof Error
+            ? formatEmployeeAccessError(submitError.message)
+            : 'Unable to rejoin employee'
+        );
+      } finally {
+        setRejoinButtonLoading(null);
+      }
     });
   };
 
@@ -845,7 +984,19 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                     </span>
                   </div>
                   <p className="text-sm font-medium text-slate-700">{employee.accountStateLabel}</p>
-                  <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {canRejoinEmployee(employee) ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openRejoinDrawer(employee);
+                        }}
+                        disabled={rejoinLoadingEmployeeId !== null || pending}
+                        className="btn-secondary !px-4 !py-2"
+                      >
+                        {rejoinLoadingEmployeeId === employee.id ? 'Opening...' : 'Rejoin'}
+                      </button>
+                    ) : null}
                     <button
                       type="button"
                       onClick={() => {
@@ -1166,6 +1317,218 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                   className="btn-secondary"
                 >
                   {drawerButtonLoading === 'cancel' ? 'Cancelling...' : 'Cancel'}
+                </button>
+              </div>
+
+              {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+              {error ? <p className="feedback-error">{error}</p> : null}
+            </div>
+          </aside>
+        </>
+      ) : null}
+
+      {rejoinDrawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close rejoin employee drawer"
+            className="app-drawer-backdrop"
+            onClick={resetRejoinForm}
+          />
+          <aside className="app-drawer-panel">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="section-label">Rejoin employee</p>
+                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                  Create a new employee cycle
+                </h2>
+                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                  {rejoinFormState.employeeName} will keep the old resigned cycle as history while
+                  this action creates a fresh active employee and membership record.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setRejoinButtonLoading('close');
+                  resetRejoinForm();
+                }}
+                className="btn-secondary !px-4 !py-2"
+              >
+                {rejoinButtonLoading === 'close' ? 'Closing...' : 'Close'}
+              </button>
+            </div>
+
+            <div className="mt-8 space-y-5">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <FormLabel required>First name</FormLabel>
+                  <input
+                    value={rejoinFormState.firstName}
+                    onChange={(event) => {
+                      updateRejoinForm('firstName', event.target.value);
+                    }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <FormLabel required>Last name</FormLabel>
+                  <input
+                    value={rejoinFormState.lastName}
+                    onChange={(event) => {
+                      updateRejoinForm('lastName', event.target.value);
+                    }}
+                    className="control-input"
+                  />
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <FormLabel required>Work email</FormLabel>
+                  <input
+                    value={rejoinFormState.email}
+                    onChange={(event) => {
+                      updateRejoinForm('email', event.target.value);
+                    }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <FormLabel required>Join date</FormLabel>
+                  <FormattedDateInput
+                    value={rejoinFormState.joinDate}
+                    onChange={(event) => {
+                      updateRejoinForm('joinDate', event.target.value);
+                    }}
+                    className="control-input"
+                  />
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Employee code
+                  <input
+                    value={rejoinFormState.employeeCode}
+                    onChange={(event) => {
+                      updateRejoinForm('employeeCode', event.target.value);
+                    }}
+                    className="control-input"
+                    placeholder="Keep existing or enter a new code"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Department
+                  <select
+                    value={rejoinFormState.departmentId}
+                    onChange={(event) => {
+                      updateRejoinForm('departmentId', event.target.value);
+                    }}
+                    className="control-input"
+                  >
+                    <option value="">No department linked</option>
+                    {departments.map((department) => (
+                      <option key={department.id} value={department.id}>
+                        {department.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Job title
+                  <select
+                    value={rejoinFormState.designation}
+                    onChange={(event) => {
+                      updateRejoinForm('designation', event.target.value);
+                    }}
+                    className="control-input"
+                  >
+                    <option value="">No job title linked</option>
+                    {jobTitles.map((jobTitle) => (
+                      <option key={jobTitle.id} value={jobTitle.title}>
+                        {jobTitle.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Office
+                  <select
+                    value={rejoinFormState.office}
+                    onChange={(event) => {
+                      updateRejoinForm('office', event.target.value);
+                    }}
+                    className="control-input"
+                  >
+                    <option value="">No office linked</option>
+                    {offices.map((office) => (
+                      <option key={office.id} value={office.name}>
+                        {office.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Line manager
+                  <select
+                    value={rejoinFormState.managerEmployeeId}
+                    onChange={(event) => {
+                      const selectedManager = managers.find(
+                        (manager) => manager.id === event.target.value
+                      );
+                      updateRejoinForm('managerEmployeeId', event.target.value);
+                      updateRejoinForm('lineManagerName', selectedManager?.displayName ?? '');
+                    }}
+                    className="control-input"
+                  >
+                    <option value="">No manager linked</option>
+                    {managers.map((manager) => (
+                      <option key={manager.id} value={manager.id}>
+                        {manager.displayName}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Rejoin reason
+                  <input
+                    value={rejoinFormState.rejoinReason}
+                    onChange={(event) => {
+                      updateRejoinForm('rejoinReason', event.target.value);
+                    }}
+                    className="control-input"
+                    placeholder="Optional note for audit history"
+                  />
+                </label>
+              </div>
+
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    submitRejoin();
+                  }}
+                  disabled={pending || rejoinButtonLoading === 'confirm'}
+                  className="btn-primary"
+                >
+                  {rejoinButtonLoading === 'confirm' ? 'Rejoining...' : 'Confirm rejoin'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRejoinButtonLoading('cancel');
+                    resetRejoinForm();
+                  }}
+                  className="btn-secondary"
+                >
+                  {rejoinButtonLoading === 'cancel' ? 'Cancelling...' : 'Cancel'}
                 </button>
               </div>
 

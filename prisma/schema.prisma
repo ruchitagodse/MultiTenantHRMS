@@ -23,6 +23,7 @@ enum MembershipStatus {
   active
   invited
   disabled
+  archived
 }
 
 enum PlatformAdminStatus {
@@ -709,6 +710,7 @@ model Tenant {
 
   memberships                            Membership[]
   employees                              Employee[]
+  employeeRejoinChains                   EmployeeRejoinChain[]
   settings                               TenantSettings?
   onboardingInvite                       TenantOnboardingInvite?
   departments                            Department[]
@@ -1264,6 +1266,7 @@ model Membership {
   userId    String           @map("user_id")
   role      MembershipRole
   status    MembershipStatus @default(invited)
+  archivedAt DateTime?       @map("archived_at")
   createdAt DateTime         @default(now()) @map("created_at")
   updatedAt DateTime         @updatedAt @map("updated_at")
 
@@ -1316,6 +1319,9 @@ model Membership {
   approvedAssetDisposals           AssetDisposal[]                  @relation("AssetDisposalApprovedByMembership")
   assetDisposalImages              AssetDisposalImage[]             @relation("AssetDisposalImageUploadedByMembership")
   inventoryTransactionsCreated     InventoryTransaction[]           @relation("InventoryTransactionActorMembership")
+  currentEmployeeRejoinChains      EmployeeRejoinChain[]            @relation("EmployeeRejoinCurrentMembership")
+  previousEmployeeRejoinChains     EmployeeRejoinChain[]            @relation("EmployeeRejoinPreviousMembership")
+  confirmedEmployeeRejoinChains    EmployeeRejoinChain[]            @relation("EmployeeRejoinConfirmedByMembership")
   createdScrumProjects             ScrumProject[]                   @relation("ScrumProjectCreatedByMembership")
   scrumProjectMembers              ScrumProjectMember[]
   createdScrumStories              ScrumStory[]                     @relation("ScrumStoryCreatedByMembership")
@@ -1331,7 +1337,8 @@ model Membership {
   createdLeaveRequests             LeaveRequest[]                   @relation("LeaveRequestCreatedByMembership")
   submittedPerformanceReviewStages EmployeePerformanceReviewStage[] @relation("PerformanceReviewStageSubmittedByMembership")
 
-  @@unique([tenantId, userId])
+  @@index([tenantId, userId])
+  @@index([tenantId, userId, archivedAt])
   @@index([tenantId])
   @@index([userId])
   @@map("memberships")
@@ -1385,6 +1392,7 @@ model Employee {
   lineManagerName                 String?               @map("line_manager_name")
   managerEmployeeId               String?               @map("manager_employee_id")
   timezone                        String?               @map("timezone")
+  archivedAt                      DateTime?             @map("archived_at")
   createdAt                       DateTime              @default(now()) @map("created_at")
   updatedAt                       DateTime              @updatedAt @map("updated_at")
 
@@ -1441,9 +1449,14 @@ model Employee {
   workspaceProjectMemberships          WorkspaceProjectMember[]
   scrumProjectMembers                  ScrumProjectMember[]
   scrumTimeLogs                        ScrumTimeLog[]
+  currentRejoinLinks                   EmployeeRejoinChain[]                @relation("EmployeeRejoinCurrent")
+  previousRejoinLinks                  EmployeeRejoinChain[]                @relation("EmployeeRejoinPrevious")
 
-  @@unique([tenantId, email])
-  @@unique([tenantId, employeeCode])
+  @@index([tenantId, email])
+  @@index([tenantId, employeeCode])
+  @@index([tenantId, archivedAt])
+  @@index([tenantId, email, archivedAt])
+  @@index([tenantId, employeeCode, archivedAt])
   @@index([tenantId])
   @@index([tenantId, employmentStatus, employeeStatus])
   @@index([departmentId])
@@ -1451,6 +1464,29 @@ model Employee {
   @@index([jobTitleId])
   @@index([managerEmployeeId])
   @@map("employees")
+}
+
+model EmployeeRejoinChain {
+  id                   String   @id @default(cuid())
+  tenantId             String   @map("tenant_id")
+  currentEmployeeId    String   @unique @map("current_employee_id")
+  previousEmployeeId   String   @unique @map("previous_employee_id")
+  currentMembershipId  String?  @map("current_membership_id")
+  previousMembershipId String?  @map("previous_membership_id")
+  confirmedByMembershipId String? @map("confirmed_by_membership_id")
+  rejoinReason         String?  @map("rejoin_reason")
+  createdAt            DateTime @default(now()) @map("created_at")
+  updatedAt            DateTime @updatedAt @map("updated_at")
+
+  tenant                Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  currentEmployee       Employee    @relation("EmployeeRejoinCurrent", fields: [currentEmployeeId], references: [id], onDelete: Cascade)
+  previousEmployee      Employee    @relation("EmployeeRejoinPrevious", fields: [previousEmployeeId], references: [id], onDelete: Cascade)
+  currentMembership     Membership? @relation("EmployeeRejoinCurrentMembership", fields: [currentMembershipId], references: [id], onDelete: SetNull)
+  previousMembership    Membership? @relation("EmployeeRejoinPreviousMembership", fields: [previousMembershipId], references: [id], onDelete: SetNull)
+  confirmedByMembership Membership? @relation("EmployeeRejoinConfirmedByMembership", fields: [confirmedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, createdAt])
+  @@map("employee_rejoin_chains")
 }
 
 model Notification {

@@ -170,6 +170,7 @@ const findEmployeeAccessByEmail = async (tenantId: string, email: string) =>
   prisma.employee.findFirst({
     where: {
       tenantId,
+      archivedAt: null,
       email: {
         equals: email,
         mode: 'insensitive'
@@ -184,6 +185,24 @@ const findEmployeeAccessByEmail = async (tenantId: string, email: string) =>
       allowGoogleLogin: true,
       allowMicrosoftLogin: true
     }
+  });
+
+const findCurrentMembershipForUserInTenant = async (tenantId: string, userId: string) =>
+  prisma.membership.findFirst({
+    where: {
+      tenantId,
+      userId,
+      archivedAt: null
+    },
+    include: {
+      tenant: {
+        include: {
+          settings: true,
+          onboardingInvite: true
+        }
+      }
+    },
+    orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }]
   });
 
 const activateApprovedEmployeeMembership = async ({
@@ -214,32 +233,45 @@ const activateApprovedEmployeeMembership = async ({
     }
   }
 
-  const membership = await prisma.membership.upsert({
-    where: {
-      tenantId_userId: {
-        tenantId,
-        userId
-      }
-    },
-    update: {
-      role: accessRole,
-      status: 'active'
-    },
-    create: {
-      tenantId,
-      userId,
-      role: accessRole,
-      status: 'active'
-    },
-    include: {
-      tenant: {
+  const existingTenantMembership = await findCurrentMembershipForUserInTenant(
+    tenantId,
+    userId
+  );
+  const membership = existingTenantMembership
+    ? await prisma.membership.update({
+        where: {
+          id: existingTenantMembership.id
+        },
+        data: {
+          role: accessRole,
+          status: 'active',
+          archivedAt: null
+        },
         include: {
-          settings: true,
-          onboardingInvite: true
+          tenant: {
+            include: {
+              settings: true,
+              onboardingInvite: true
+            }
+          }
         }
-      }
-    }
-  });
+      })
+    : await prisma.membership.create({
+        data: {
+          tenantId,
+          userId,
+          role: accessRole,
+          status: 'active'
+        },
+        include: {
+          tenant: {
+            include: {
+              settings: true,
+              onboardingInvite: true
+            }
+          }
+        }
+      });
 
   await prisma.employee.update({
     where: {
@@ -339,22 +371,7 @@ const createTenantSession = async (
     tenantId,
     normalizedIdentityEmail
   );
-  let membership = await prisma.membership.findUnique({
-    where: {
-      tenantId_userId: {
-        tenantId,
-        userId: user.id
-      }
-    },
-    include: {
-        tenant: {
-          include: {
-            settings: true,
-            onboardingInvite: true
-          }
-        }
-      }
-  });
+  let membership = await findCurrentMembershipForUserInTenant(tenantId, user.id);
 
   if (!membership) {
     const tenant = await prisma.tenant.findUnique({
@@ -378,18 +395,8 @@ const createTenantSession = async (
         invite &&
         invite.initialAdminEmail.toLowerCase() === normalizedIdentityEmail
       ) {
-        membership = await prisma.membership.upsert({
-          where: {
-            tenantId_userId: {
-              tenantId,
-              userId: user.id
-            }
-          },
-          update: {
-            role: 'tenant_admin',
-            status: 'active'
-          },
-          create: {
+        membership = await prisma.membership.create({
+          data: {
             tenantId,
             userId: user.id,
             role: 'tenant_admin',

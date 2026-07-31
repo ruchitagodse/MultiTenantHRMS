@@ -282,6 +282,19 @@ const findUserByEmail = async (email: string) =>
     }
   });
 
+const findCurrentMembershipByUserInTenant = async (
+  userId: string,
+  tenantId: string
+) =>
+  prisma.membership.findFirst({
+    where: {
+      tenantId,
+      userId,
+      archivedAt: null
+    },
+    orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }]
+  });
+
 const resolveEmployeeForAccessRole = async ({
   tenantId,
   role,
@@ -301,7 +314,8 @@ const resolveEmployeeForAccessRole = async ({
     ? await prisma.employee.findFirst({
         where: {
           id: employeeId,
-          tenantId
+          tenantId,
+          archivedAt: null
         },
         select: {
           id: true,
@@ -312,6 +326,7 @@ const resolveEmployeeForAccessRole = async ({
     : await prisma.employee.findFirst({
         where: {
           tenantId,
+          archivedAt: null,
           email: {
             equals: email,
             mode: 'insensitive'
@@ -366,15 +381,7 @@ const linkEmployeeMembership = async ({
 export const getMembershipForUserInTenant = async (
   userId: string,
   tenantId: string
-) =>
-  prisma.membership.findUnique({
-    where: {
-      tenantId_userId: {
-        tenantId,
-        userId
-      }
-    }
-  });
+) => findCurrentMembershipByUserInTenant(userId, tenantId);
 
 export const listMemberships = async (
   tenantId: string,
@@ -385,7 +392,8 @@ export const listMemberships = async (
 
   const memberships = await prisma.membership.findMany({
     where: {
-      tenantId
+      tenantId,
+      archivedAt: null
     },
     include: {
       user: true,
@@ -424,28 +432,33 @@ export const createMembership = async (
     throw new ConflictError('User already has active access in this tenant');
   }
 
-  const membership = await prisma.membership.upsert({
-    where: {
-      tenantId_userId: {
-        tenantId: parsedInput.tenantId,
-        userId: user.id
-      }
-    },
-    update: {
-      role: parsedInput.role,
-      status: 'active'
-    },
-    create: {
-      tenantId: parsedInput.tenantId,
-      userId: user.id,
-      role: parsedInput.role,
-      status: 'active'
-    },
-    include: {
-      user: true,
-      employee: true
-    }
-  });
+  const membership = existingMembership
+    ? await prisma.membership.update({
+        where: {
+          id: existingMembership.id
+        },
+        data: {
+          role: parsedInput.role,
+          status: 'active',
+          archivedAt: null
+        },
+        include: {
+          user: true,
+          employee: true
+        }
+      })
+    : await prisma.membership.create({
+        data: {
+          tenantId: parsedInput.tenantId,
+          userId: user.id,
+          role: parsedInput.role,
+          status: 'active'
+        },
+        include: {
+          user: true,
+          employee: true
+        }
+      });
 
   if (employee) {
     await linkEmployeeMembership({
@@ -482,7 +495,8 @@ export const updateMembershipRole = async (
   const membership = await prisma.membership.findFirst({
     where: {
       id: parsedInput.membershipId,
-      tenantId: parsedInput.tenantId
+      tenantId: parsedInput.tenantId,
+      archivedAt: null
     },
     include: {
       user: true,
@@ -552,7 +566,8 @@ export const disableMembership = async (
   const membership = await prisma.membership.findFirst({
     where: {
       id: membershipId,
-      tenantId
+      tenantId,
+      archivedAt: null
     },
     include: {
       user: true,
@@ -595,6 +610,53 @@ export const disableMembership = async (
   });
 
   return formatMembership(disabledMembership);
+};
+
+export const archiveMembership = async ({
+  membershipId,
+  tenantId
+}: {
+  membershipId: string;
+  tenantId: string;
+}) => {
+  const membership = await prisma.membership.findFirst({
+    where: {
+      id: membershipId,
+      tenantId,
+      archivedAt: null
+    }
+  });
+
+  if (!membership) {
+    throw new NotFoundError('Membership', membershipId);
+  }
+
+  if (membership.status === 'archived') {
+    throw new ConflictError('Membership is already archived');
+  }
+
+  const archivedMembership = await prisma.membership.update({
+    where: {
+      id: membership.id
+    },
+    data: {
+      status: 'archived',
+      archivedAt: new Date()
+    },
+    include: {
+      user: true,
+      employee: true
+    }
+  });
+
+  await writeMembershipAccessState({
+    membershipId: archivedMembership.id,
+    tenantId: archivedMembership.tenantId,
+    role: archivedMembership.role,
+    status: archivedMembership.status
+  });
+
+  return formatMembership(archivedMembership);
 };
 
 export const membershipUserUtils = {
@@ -644,28 +706,37 @@ export const provisionTenantAccess = async (
     });
   }
 
-  const membership = await prisma.membership.upsert({
-    where: {
-      tenantId_userId: {
-        tenantId: parsedInput.tenantId,
-        userId: user.id
-      }
-    },
-    update: {
-      role: parsedInput.role,
-      status: 'active'
-    },
-    create: {
-      tenantId: parsedInput.tenantId,
-      userId: user.id,
-      role: parsedInput.role,
-      status: 'active'
-    },
-    include: {
-      user: true,
-      employee: true
-    }
-  });
+  const existingMembership = await findCurrentMembershipByUserInTenant(
+    user.id,
+    parsedInput.tenantId
+  );
+  const membership = existingMembership
+    ? await prisma.membership.update({
+        where: {
+          id: existingMembership.id
+        },
+        data: {
+          role: parsedInput.role,
+          status: 'active',
+          archivedAt: null
+        },
+        include: {
+          user: true,
+          employee: true
+        }
+      })
+    : await prisma.membership.create({
+        data: {
+          tenantId: parsedInput.tenantId,
+          userId: user.id,
+          role: parsedInput.role,
+          status: 'active'
+        },
+        include: {
+          user: true,
+          employee: true
+        }
+      });
 
   if (employee) {
     await linkEmployeeMembership({
