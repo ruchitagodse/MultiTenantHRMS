@@ -64,4 +64,34 @@ describe('leaveUtils.isWeekendByResolvedWorkSchedule', () => {
 
     expect(leaveUtils.isOffDayByResolvedWorkSchedule(schedule, new Date('2026-06-07T00:00:00.000Z'))).toBe(false);
   });
+
+  it('counts only the paid portion for balance-tracked leave usage', () => {
+    expect(
+      leaveUtils.getLeaveTypeUsageAmount(
+        {
+          isPaid: true,
+          countsTowardBalance: true
+        },
+        {
+          totalDays: 6,
+          paidDays: 3
+        }
+      )
+    ).toBe(3);
+  });
+
+  it('keeps total days for leave types that do not consume paid balance', () => {
+    expect(
+      leaveUtils.getLeaveTypeUsageAmount(
+        {
+          isPaid: false,
+          countsTowardBalance: false
+        },
+        {
+          totalDays: 6,
+          paidDays: 0
+        }
+      )
+    ).toBe(6);
+  });
 });

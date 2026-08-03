@@ -954,6 +954,13 @@ const normalizeRequestedCorrectionSnapshot = (
 const getActiveSession = (day: AttendanceDayRecord | null) =>
   day?.sessions.find((session) => session.logoutAt === null) ?? null;
 
+const lockAttendanceDayRow = async (
+  tx: Prisma.TransactionClient,
+  attendanceDayId: string
+) => {
+  await tx.$queryRaw`SELECT id FROM attendance_days WHERE id = ${attendanceDayId} FOR UPDATE`;
+};
+
 const getActiveBreak = (session: AttendanceSessionRecord | null) =>
   session?.breaks.find((attendanceBreak) => attendanceBreak.breakEndAt === null) ?? null;
 
@@ -2916,19 +2923,6 @@ export const markAttendanceLogin = async (
   const workMode = resolveDailyAttendanceWorkMode(employee.workMode, requestedWorkMode);
   const context = await resolveAttendanceContext(employee, now);
   await closeStaleAttendanceSessions(employee, context.businessDateKey);
-  const existingDay = await getAttendanceDayRecord(
-    employee.tenantId,
-    employee.id,
-    context.businessDateKey
-  );
-
-  if (getActiveSession(existingDay)) {
-    throw new ConflictError('Attendance is already checked in for the current business date');
-  }
-
-  if (existingDay && existingDay.sessions.length > 0) {
-    throw new ConflictError('Attendance has already been completed for the current business date');
-  }
 
   const day = await prisma.$transaction(async (transaction) => {
     const attendanceDay = await transaction.attendanceDay.upsert({
@@ -2972,6 +2966,38 @@ export const markAttendanceLogin = async (
         holidayName: context.holiday?.name ?? null
       }
     });
+
+    await lockAttendanceDayRow(transaction, attendanceDay.id);
+
+    const lockedDay = await transaction.attendanceDay.findFirst({
+      where: {
+        id: attendanceDay.id
+      },
+      include: {
+        sessions: {
+          include: {
+            breaks: true,
+            breakSkipLogs: true
+          },
+          orderBy: {
+            loginAt: 'asc'
+          }
+        }
+      }
+    });
+
+    if (!lockedDay) {
+      throw new NotFoundError('Attendance day', attendanceDay.id);
+    }
+
+    if (getActiveSession(lockedDay as AttendanceDayRecord)) {
+      throw new ConflictError('Attendance is already checked in for the current business date');
+    }
+
+    if (lockedDay.sessions.length > 0) {
+      throw new ConflictError('Attendance has already been completed for the current business date');
+    }
+
     const createdSession = await transaction.attendanceSession.create({
       data: {
         attendanceDayId: attendanceDay.id,
@@ -6148,8 +6174,27 @@ export const createTenantAttendanceSession = async (
       });
     }
 
+    await lockAttendanceDayRow(tx, attendanceDay.id);
+
+    const lockedDay = await tx.attendanceDay.findFirst({
+      where: {
+        id: attendanceDay.id
+      },
+      include: {
+        sessions: {
+          include: {
+            breaks: true
+          }
+        }
+      }
+    });
+
+    if (!lockedDay) {
+      throw new NotFoundError('Attendance day', attendanceDay.id);
+    }
+
     const proposedEnd = logoutAt ?? new Date('9999-12-31T23:59:59.999Z');
-    const overlapsSiblingSession = attendanceDay.sessions.some((sibling) => {
+    const overlapsSiblingSession = lockedDay.sessions.some((sibling) => {
       const siblingEnd = sibling.logoutAt ?? new Date('9999-12-31T23:59:59.999Z');
       return loginAt < siblingEnd && sibling.loginAt < proposedEnd;
     });
