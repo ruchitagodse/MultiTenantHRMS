@@ -547,6 +547,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [activeView, setActiveView] = useState<'my' | 'bucket' | 'time' | 'review' | 'category'>('my');
   const [reviewScope, setReviewScope] = useState<'received' | 'sent'>('received');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [pendingReviewTaskId, setPendingReviewTaskId] = useState<string | null>(null);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
   const [taskDetailLoading, setTaskDetailLoading] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
@@ -810,6 +811,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   }, [activeView, taskDetailOpen, taskDetail, selectedTaskId]);
 
   useEffect(() => {
+    if (activeView !== 'review' || !pendingReviewTaskId) {
+      return;
+    }
+
+    const taskId = pendingReviewTaskId;
+    setPendingReviewTaskId(null);
+    void loadTaskDetail(taskId);
+  }, [activeView, pendingReviewTaskId]);
+
+  useEffect(() => {
     if (taskDetail && taskDetail.reviewerOptions.length > 0 && !reviewerEmployeeId) {
       setReviewerEmployeeId(taskDetail.reviewerOptions[0].id);
     }
@@ -820,7 +831,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       return;
     }
 
-    const currentTaskExistsInActiveView = myTasks.some((task) => task.id === selectedTaskId);
+    const currentTaskExistsInActiveView = isReviewView
+      ? [...workspace.reviewInbox, ...workspace.submittedReviews].some((review) => review.taskId === selectedTaskId)
+      : myTasks.some((task) => task.id === selectedTaskId);
     if (!currentTaskExistsInActiveView) {
       setSelectedTaskId(null);
       setTaskDetail(null);
@@ -829,7 +842,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     }
 
     void loadTaskDetail(selectedTaskId, false);
-  }, [workspace, selectedTaskId, taskDetailOpen, myTasks]);
+  }, [workspace, selectedTaskId, taskDetailOpen, myTasks, isReviewView]);
 
   const filteredTasks = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -1612,7 +1625,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
           </div>
           <div className="mt-4 grid gap-3">
             {priorityQueue.map((review) => (
-              <button key={review.id} type="button" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left" onClick={() => { void loadTaskDetail(review.taskId); }}>
+              <button key={review.id} type="button" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left" onClick={() => { setReviewScope('received'); setPendingReviewTaskId(review.taskId); setActiveView('review'); }}>
                 <span>
                   <span className="block font-semibold text-slate-900">Review: {review.title}</span>
                   <span className="mt-1 block text-xs text-slate-600">{review.categoryName} · {review.assigneeName} · submitted {formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</span>

@@ -29,3 +29,4 @@ public/workbox-*.js
 tsconfig.tsbuildinfo
 *.env
 
+*.staging
