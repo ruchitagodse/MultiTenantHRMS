@@ -147,8 +147,8 @@ export function WorkspaceProjectDetail({
                   <th className="px-5 py-3 font-semibold">Category</th>
                   <th className="px-5 py-3 text-center font-semibold">Members</th>
                   <th className="px-5 py-3 font-semibold">Tasks</th>
-                  <th className="px-5 py-3 font-semibold">Completed</th>
-                  <th className="px-5 py-3 font-semibold">Completed time</th>
+                  <th className="px-5 py-3 font-semibold">Completed tasks</th>
+                  <th className="px-5 py-3 font-semibold">Logged time</th>
                   <th className="px-5 py-3 text-center font-semibold">Open issues</th>
                   <th className="px-5 py-3 font-semibold">Latest update</th>
                   <th className="px-5 py-3 text-right font-semibold">Action</th>

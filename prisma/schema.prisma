@@ -3671,6 +3671,7 @@ model WorkTask {
   assigneeMembershipId   String?               @map("assignee_membership_id")
   assignedByMembershipId String                @map("assigned_by_membership_id")
   dueDate                DateTime?             @map("due_date")
+  estimatedMinutes       Int?                  @map("estimated_minutes")
   priority               WorkTaskPriority      @default(medium)
   status                 WorkTaskStatus        @default(pending)
   taskType               WorkTaskType          @default(normal) @map("task_type")

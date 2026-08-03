@@ -40,6 +40,7 @@ const taskSchema = z.object({
   workspaceProjectId: z.string().min(1).optional().nullable(),
   startDate: z.string().trim().optional().nullable(),
   dueDate: z.string().trim().optional().nullable(),
+  estimatedMinutes: z.coerce.number().int().min(1).max(100000).optional().nullable(),
   priority: z.nativeEnum(WorkTaskPriority).default('medium'),
   taskType: z.nativeEnum(WorkTaskType).default(WorkTaskType.normal)
 });
@@ -50,12 +51,15 @@ const updateTaskSchema = z.object({
   description: z.string().trim().max(5000).optional().nullable(),
   startDate: z.string().trim().optional().nullable(),
   dueDate: z.string().trim().optional().nullable(),
+  estimatedMinutes: z.coerce.number().int().min(1).max(100000).optional().nullable(),
   priority: z.nativeEnum(WorkTaskPriority).optional()
   ,workspaceProjectId: z.string().min(1).optional().nullable()
 });
 
 const taskStatusSchema = z.object({
-  status: z.nativeEnum(WorkTaskStatus)
+  status: z.nativeEnum(WorkTaskStatus),
+  reason: z.string().trim().max(1000).optional().nullable(),
+  dueDate: z.string().trim().optional().nullable()
 });
 
 const completeTaskSchema = z.object({
@@ -464,6 +468,7 @@ const summarizeTask = (
     bucketStatus: WorkTaskBucketStatus | null;
     originatedFromBucket: boolean;
     dueDate: Date | null;
+    estimatedMinutes: number | null;
     startDate: Date | null;
     completedAt: Date | null;
     createdAt: Date;
@@ -536,6 +541,7 @@ const summarizeTask = (
   status: task.status,
   priority: task.priority,
   dueDate: task.dueDate?.toISOString() ?? null,
+  estimatedMinutes: task.estimatedMinutes,
   startDate: task.startDate?.toISOString() ?? null,
   completedAt: task.completedAt?.toISOString() ?? null,
   createdAt: task.createdAt.toISOString(),
@@ -2107,6 +2113,7 @@ export const createWorkTask = async (
         assignedByMembershipId: ctx.membershipId,
         startDate,
         dueDate,
+        estimatedMinutes: parsedInput.estimatedMinutes ?? null,
         priority: parsedInput.priority,
         taskType: parsedInput.taskType,
         bucketStatus: isBucket ? WorkTaskBucketStatus.finalised : null,
@@ -2239,6 +2246,10 @@ export const updateWorkTask = async (
             : parsedInput.description?.trim() || null,
         startDate: nextStartDate,
         dueDate: nextDueDate,
+        estimatedMinutes:
+          parsedInput.estimatedMinutes === undefined
+            ? task.estimatedMinutes
+            : parsedInput.estimatedMinutes ?? null,
         priority: parsedInput.priority ?? task.priority,
         bucketStatus: task.taskType === WorkTaskType.bucket
           ? WorkTaskBucketStatus.finalised
@@ -2256,8 +2267,20 @@ export const updateWorkTask = async (
       actorEmployeeId: actorEmployee?.id ?? null,
       entityType: 'task',
       entityId: nextTask.id,
-      eventType: 'work_task_updated'
-      ,workspaceProjectId: workspaceLinks.workspaceProjectId
+      eventType: 'work_task_updated',
+      workspaceProjectId: workspaceLinks.workspaceProjectId,
+      metadata: {
+        estimatedMinutesChanged:
+          task.estimatedMinutes !==
+          (parsedInput.estimatedMinutes === undefined
+            ? task.estimatedMinutes
+            : parsedInput.estimatedMinutes ?? null),
+        previousEstimatedMinutes: task.estimatedMinutes,
+        newEstimatedMinutes:
+          parsedInput.estimatedMinutes === undefined
+            ? task.estimatedMinutes
+            : parsedInput.estimatedMinutes ?? null
+      }
     }, tx);
 
     return nextTask;
@@ -2334,6 +2357,17 @@ export const updateWorkTaskStatus = async (
   if (task.status === 'awaiting_review') {
     throw new ConflictError('A task awaiting review can only be approved or returned for changes by its reviewer');
   }
+  if (task.status === WorkTaskStatus.completed && parsedInput.status === WorkTaskStatus.in_progress && !parsedInput.reason?.trim()) {
+    throw new ValidationError('A reason is required when reopening a completed task');
+  }
+  const isReopeningCompletedTask = task.status === WorkTaskStatus.completed && parsedInput.status === WorkTaskStatus.in_progress;
+  if (isReopeningCompletedTask && !parsedInput.dueDate?.trim()) {
+    throw new ValidationError('A new end date is required when reopening a completed task');
+  }
+  const nextDueDate = isReopeningCompletedTask
+    ? parseOptionalDate(parsedInput.dueDate, 'Due date')
+    : task.dueDate;
+  validateTaskDateRange(task.startDate, nextDueDate);
   const nextCompletedAt = parsedInput.status === 'completed' ? new Date() : null;
   const updatedTask = await prisma.$transaction(async (tx) => {
     const nextTask = await tx.workTask.update({
@@ -2343,6 +2377,7 @@ export const updateWorkTaskStatus = async (
       data: {
         status: parsedInput.status,
         completedAt: nextCompletedAt,
+        dueDate: nextDueDate,
         ...(isBucketStart
           ? {
               assigneeEmployeeId: task.assigneeEmployeeId ?? actorEmployee!.id,
@@ -2368,6 +2403,9 @@ export const updateWorkTaskStatus = async (
       metadata: {
         fromStatus: task.status,
         toStatus: parsedInput.status,
+        reason: parsedInput.reason?.trim() || null,
+        previousDueDate: task.dueDate?.toISOString() ?? null,
+        newDueDate: nextDueDate?.toISOString() ?? null,
         bucketPromoted: isBucketStart
       }
     }, tx);

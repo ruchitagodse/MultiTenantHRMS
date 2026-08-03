@@ -38,6 +38,8 @@ const formatMinutes = (minutes: number) => {
   return remainder === 0 ? `${String(hours)}h` : `${String(hours)}h ${String(remainder)}m`;
 };
 
+const formatActualEndDate = (value: string | null) => value ? formatDate(value) : 'No work logged';
+
 const labelize = (value: string) =>
   value
     .split('_')
@@ -412,7 +414,9 @@ export function WorkspaceMemberDetail({
                 <th className="px-4 py-3 font-semibold">Task</th>
                 <th className="px-4 py-3 font-semibold">Category</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
-                <th className="px-4 py-3 font-semibold">Due date</th>
+                <th className="px-4 py-3 font-semibold">End date</th>
+                <th className="px-4 py-3 font-semibold">Actual end date</th>
+                <th className="px-4 py-3 font-semibold">Estimated time</th>
                 <th className="px-4 py-3 font-semibold">Logged hours</th>
                 <th className="px-4 py-3 font-semibold">Action</th>
               </tr>
@@ -420,7 +424,7 @@ export function WorkspaceMemberDetail({
             {listLoading ? (
               <tbody>
                 <tr>
-                  <td colSpan={6} className="px-4 py-10">
+                  <td colSpan={8} className="px-4 py-10">
                     <div className="flex items-center justify-center gap-3 rounded-2xl border border-dashed border-blue-200 bg-blue-50/60 px-4 py-8 text-sm font-medium text-blue-700">
                       <Spinner className="text-blue-600" />
                       <span>Loading the next page of tasks...</span>
@@ -432,7 +436,7 @@ export function WorkspaceMemberDetail({
             <tbody>
               {tasks.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-6 text-[color:var(--text-muted)]">
+                  <td colSpan={8} className="px-4 py-6 text-[color:var(--text-muted)]">
                     No tasks found for this member.
                   </td>
                 </tr>
@@ -458,6 +462,10 @@ export function WorkspaceMemberDetail({
                       {task.status.replaceAll('_', ' ')}
                     </td>
                     <td className="px-4 py-4 text-slate-600">{formatDate(task.dueDate)}</td>
+                    <td className="px-4 py-4 text-slate-600">{formatActualEndDate(task.actualEndDate)}</td>
+                    <td className="px-4 py-4 text-slate-600">
+                      {task.estimatedMinutes === null ? 'Not estimated' : formatMinutes(task.estimatedMinutes)}
+                    </td>
                     <td className="px-4 py-4 font-semibold text-slate-700">
                       {formatMinutes(task.totalTimeLoggedMinutes)}
                     </td>

@@ -186,7 +186,8 @@ const memberTaskInclude = {
   },
   timeLogs: {
     select: {
-      minutesSpent: true
+      minutesSpent: true,
+      logDate: true
     }
   }
 } satisfies Prisma.WorkTaskInclude;
@@ -347,7 +348,11 @@ const summarizeMemberTask = (task: MemberTaskRecord): WorkspaceProjectMemberTask
   status: task.status,
   priority: task.priority,
   dueDate: task.dueDate?.toISOString() ?? null,
+  actualEndDate: task.timeLogs.length
+    ? task.timeLogs.reduce((latest, entry) => entry.logDate > latest ? entry.logDate : latest, task.timeLogs[0].logDate).toISOString()
+    : null,
   startDate: task.startDate?.toISOString() ?? null,
+  estimatedMinutes: task.estimatedMinutes,
   completedAt: task.completedAt?.toISOString() ?? null,
   updatedAt: task.updatedAt.toISOString(),
   category: {
@@ -530,6 +535,7 @@ const projectTasks = (row: Awaited<ReturnType<typeof getWorkspaceProject>>): Wor
         taskType: task.taskType,
         startDate: task.startDate?.toISOString() ?? null,
         dueDate: task.dueDate?.toISOString() ?? null,
+        estimatedMinutes: task.estimatedMinutes,
         completedAt: task.completedAt?.toISOString() ?? null,
         updatedAt: task.updatedAt.toISOString(),
         category: { id: workCategory.id, name: workCategory.name },
@@ -631,9 +637,11 @@ const summarizeProjectTask = (
     taskType: WorkspaceProjectTask['taskType'];
     startDate: Date | null;
     dueDate: Date | null;
+    estimatedMinutes: number | null;
     completedAt: Date | null;
     updatedAt: Date;
     assigneeEmployee: { id: string; displayName: string; email: string } | null;
+    timeLogs?: Array<{ minutesSpent: number }>;
   },
   category: { id: string; name: string }
 ): WorkspaceProjectTask => ({
@@ -645,6 +653,7 @@ const summarizeProjectTask = (
   taskType: task.taskType,
   startDate: task.startDate ? task.startDate.toISOString() : null,
   dueDate: task.dueDate ? task.dueDate.toISOString() : null,
+  estimatedMinutes: task.estimatedMinutes,
   completedAt: task.completedAt ? task.completedAt.toISOString() : null,
   updatedAt: task.updatedAt.toISOString(),
   category,
@@ -655,7 +664,7 @@ const summarizeProjectTask = (
         email: task.assigneeEmployee.email
       }
     : { employeeId: '', displayName: 'Unassigned', email: '' },
-  totalTimeLoggedMinutes: 0
+  totalTimeLoggedMinutes: task.timeLogs?.reduce((total, entry) => total + entry.minutesSpent, 0) ?? 0
 });
 
 const getWorkspaceProjectTaskSummary = async (

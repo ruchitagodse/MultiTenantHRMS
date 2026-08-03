@@ -24,6 +24,7 @@ type TaskDetail = {
   taskType: WorkspaceProjectTask['taskType'];
   dueDate: string | null;
   startDate: string | null;
+  estimatedMinutes: number | null;
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -104,6 +105,8 @@ const formatMinutes = (minutes: number) => {
   if (hours === 0) return `${String(remainder)}m`;
   return remainder === 0 ? `${String(hours)}h` : `${String(hours)}h ${String(remainder)}m`;
 };
+
+const formatEstimate = (minutes: number | null) => minutes === null ? 'Not estimated' : formatMinutes(minutes);
 
 const Spinner = ({ className = '' }: { className?: string }) => (
   <svg viewBox="0 0 20 20" className={['h-4 w-4 animate-spin', className].join(' ')} aria-hidden="true">
@@ -553,13 +556,15 @@ export function WorkspaceProjectTasks({
       ) : null}
 
       <div className="table-shell relative">
-        <table className="w-full min-w-[1050px] text-left text-sm">
+        <table className="w-full min-w-[1250px] text-left text-sm">
           <thead className="sticky top-0 z-10 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
             <tr>
               <th className="px-5 py-3 font-semibold">Task</th>
               <th className="px-5 py-3 font-semibold">Category</th>
               <th className="px-5 py-3 font-semibold">Assignee</th>
               <th className="px-5 py-3 font-semibold">Due</th>
+              <th className="px-5 py-3 font-semibold">Estimated</th>
+              <th className="px-5 py-3 font-semibold">Logged</th>
               <th className="px-5 py-3 font-semibold">Priority</th>
               <th className="px-5 py-3 font-semibold">Status</th>
               <th className="px-5 py-3 text-right font-semibold">Action</th>
@@ -568,7 +573,7 @@ export function WorkspaceProjectTasks({
           <tbody>
             {listLoading ? (
               <tr>
-                <td colSpan={7} className="px-5 py-16">
+                <td colSpan={9} className="px-5 py-16">
                   <div className="flex min-h-44 flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-blue-200 bg-blue-50/70 px-6 py-10 text-center text-blue-700">
                     <Spinner className="h-6 w-6 text-blue-600" />
                     <div>
@@ -582,7 +587,7 @@ export function WorkspaceProjectTasks({
               </tr>
             ) : taskRows.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-5 py-10 text-center text-sm text-slate-500">
+                <td colSpan={9} className="px-5 py-10 text-center text-sm text-slate-500">
                   No {view === 'all' ? '' : `${view} `}tasks found for this project.
                 </td>
               </tr>
@@ -609,6 +614,8 @@ export function WorkspaceProjectTasks({
                     <p className="mt-1 text-xs text-slate-500">{task.assignee.email}</p>
                   </td>
                   <td className="whitespace-nowrap px-5 py-4 text-slate-600">{date(task.dueDate)}</td>
+                  <td className="whitespace-nowrap px-5 py-4 text-slate-600">{formatEstimate(task.estimatedMinutes)}</td>
+                  <td className="whitespace-nowrap px-5 py-4 font-semibold text-slate-700">{formatMinutes(task.totalTimeLoggedMinutes)}</td>
                   <td className="px-5 py-4">
                     <span className="status-pill-neutral">{words(task.priority)}</span>
                   </td>

@@ -136,7 +136,9 @@ export type WorkspaceProjectMemberTaskSummary = {
   status: WorkspaceProjectTask['status'];
   priority: WorkspaceProjectTask['priority'];
   dueDate: string | null;
+  actualEndDate: string | null;
   startDate: string | null;
+  estimatedMinutes: number | null;
   completedAt: string | null;
   updatedAt: string;
   category: { id: string; name: string };
@@ -222,6 +224,7 @@ export type WorkspaceProjectTask = {
   taskType: 'normal' | 'bucket';
   startDate: string | null;
   dueDate: string | null;
+  estimatedMinutes: number | null;
   completedAt: string | null;
   updatedAt: string;
   category: { id: string; name: string };

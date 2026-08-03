@@ -72,6 +72,7 @@ type TaskBase = {
   priority: string;
   startDate: string | null;
   dueDate: string | null;
+  estimatedMinutes: number | null;
   completedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -320,6 +321,18 @@ const formatMinutes = (minutes: number) => {
   return `${String(hours)}h ${String(remainder)}m`;
 };
 
+const formatEstimatedMinutes = (minutes: number | null) =>
+  minutes === null ? 'Not estimated' : formatMinutes(minutes);
+
+const estimateVarianceLabel = (task: TaskBase) => {
+  if (task.estimatedMinutes === null) return null;
+  const variance = task.totalTimeLoggedMinutes - task.estimatedMinutes;
+  if (variance === 0) return 'On estimate';
+  return variance > 0
+    ? `${formatMinutes(variance)} over`
+    : `${formatMinutes(Math.abs(variance))} under`;
+};
+
 const taskPriorityOrder: Record<string, number> = {
   urgent: 0,
   high: 1,
@@ -543,6 +556,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
     return tomorrow.toISOString().slice(0, 10);
   }, [todayStr]);
+  const yesterdayStr = useMemo(() => {
+    const yesterday = new Date(`${todayStr}T00:00:00Z`);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+    return yesterday.toISOString().slice(0, 10);
+  }, [todayStr]);
   const { settings: dateDisplaySettings, dateHint } = useTenantDateTimeFormat();
   const [activeView, setActiveView] = useState<'my' | 'bucket' | 'time' | 'review' | 'category'>('my');
   const [reviewScope, setReviewScope] = useState<'received' | 'sent'>('received');
@@ -558,6 +576,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [workDate, setWorkDate] = useState('');
   const [workDateInput, setWorkDateInput] = useState('');
+  const [timeLogRangeEnabled, setTimeLogRangeEnabled] = useState(false);
+  const [timeLogFrom, setTimeLogFrom] = useState('');
+  const [timeLogTo, setTimeLogTo] = useState('');
+  const [timeLogFromInput, setTimeLogFromInput] = useState('');
+  const [timeLogToInput, setTimeLogToInput] = useState('');
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
   const [dueFromInput, setDueFromInput] = useState('');
@@ -617,9 +640,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     assigneeEmployeeId: '',
     startDate: '',
     dueDate: '',
+    estimatedMinutes: '',
     priority: 'medium'
   });
   const [statusDraft, setStatusDraft] = useState('pending');
+  const [statusReason, setStatusReason] = useState('');
+  const [reopenDueDate, setReopenDueDate] = useState('');
   const [timeLogForm, setTimeLogForm] = useState({
     logDate: todayStr,
     minutesSpent: '60',
@@ -787,6 +813,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const isBucketView = activeView === 'bucket';
   const isTimeView = activeView === 'time';
+  const isMyView = activeView === 'my';
   const isCategoryView = activeView === 'category';
   const isReviewView = activeView === 'review';
   const timeLoggedTasks = useMemo(
@@ -848,7 +875,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     const query = search.trim().toLowerCase();
     const result = myTasks.filter((task) => {
       const isTerminal = task.status === 'completed' || task.status === 'cancelled';
-      if (!isBucketView && !isTimeView && statusFilter.length === 0 && isTerminal) {
+      if (isMyView && statusFilter.length === 0 && isTerminal) {
         return false;
       }
       if (query) {
@@ -871,17 +898,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         return false;
       }
 
-      if (!isBucketView && projectFilter.length > 0 && (!task.workspaceProjectId || !projectFilter.includes(task.workspaceProjectId))) {
+      if (projectFilter.length > 0 && (!task.workspaceProjectId || !projectFilter.includes(task.workspaceProjectId))) {
         return false;
       }
 
-      if (!isBucketView && statusFilter.length > 0) {
+      if (!isTimeView && !isBucketView && statusFilter.length > 0) {
         if (!statusFilter.includes(task.status)) {
           return false;
         }
       }
 
-      if (!isBucketView && workDate) {
+      if (workDate && (!isTimeView || !timeLogRangeEnabled)) {
         const workedOnSelectedDate = task.workLogEntries.some(
           (entry) => dateKeyInTimeZone(entry.logDate, workspace.timeZone) === workDate
         );
@@ -890,45 +917,56 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         }
       }
 
-      if (!isBucketView && (dueFrom || dueTo)) {
-        const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
-        if (!dueDateKey) {
-          return false;
-        }
-        if (dueFrom && dueDateKey < dueFrom) {
-          return false;
-        }
-        if (dueTo && dueDateKey > dueTo) {
+      if (isTimeView && timeLogRangeEnabled) {
+        const rangeStart = timeLogFrom;
+        const rangeEnd = timeLogTo;
+        const hasLogInSelectedRange = task.workLogEntries.some((entry) => {
+          const logDate = dateKeyInTimeZone(entry.logDate, workspace.timeZone);
+          return (!rangeStart || logDate >= rangeStart) && (!rangeEnd || logDate <= rangeEnd);
+        });
+        if (!hasLogInSelectedRange) {
           return false;
         }
       }
 
-      if (!isBucketView && (startFrom || startTo)) {
-        const startDateKey = task.startDate ? dateKeyInTimeZone(task.startDate, workspace.timeZone) : null;
-        if (!startDateKey) {
+      if (isMyView && !isBucketView && (startFrom || dueTo)) {
+        const rangeStart = startFrom || dueTo;
+        const rangeEnd = dueTo || startFrom;
+        const taskStart = task.startDate
+          ? dateKeyInTimeZone(task.startDate, workspace.timeZone)
+          : task.dueDate
+            ? dateKeyInTimeZone(task.dueDate, workspace.timeZone)
+            : null;
+        const taskEnd = task.dueDate
+          ? dateKeyInTimeZone(task.dueDate, workspace.timeZone)
+          : task.startDate
+            ? dateKeyInTimeZone(task.startDate, workspace.timeZone)
+            : null;
+
+        if (!taskStart && !taskEnd) {
           return false;
         }
-        if (startFrom && startDateKey < startFrom) {
+        if (rangeStart && taskEnd && taskEnd < rangeStart) {
           return false;
         }
-        if (startTo && startDateKey > startTo) {
+        if (rangeEnd && taskStart && taskStart > rangeEnd) {
           return false;
         }
       }
 
       // Quick Filter Pills logic
-      if (!isBucketView && priorityFilterPill === 'priority') {
+      if (isMyView && priorityFilterPill === 'priority') {
         if (task.priority !== 'urgent' && task.priority !== 'high') return false;
         const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
         if (!dueDateKey || dueDateKey < todayStr || dueDateKey > tomorrowStr) return false;
-      } else if (priorityFilterPill === 'today') {
+      } else if (isMyView && priorityFilterPill === 'today') {
         if (!task.dueDate || dateKeyInTimeZone(task.dueDate, workspace.timeZone) !== todayStr) return false;
-      } else if (priorityFilterPill === 'overdue') {
+      } else if (isMyView && priorityFilterPill === 'overdue') {
         if (!task.dueDate || dateKeyInTimeZone(task.dueDate, workspace.timeZone) >= todayStr) return false;
         if (task.status === 'completed' || task.status === 'cancelled') return false;
-      } else if (priorityFilterPill === 'active') {
+      } else if (isMyView && priorityFilterPill === 'active') {
         if (task.status !== 'pending' && task.status !== 'in_progress') return false;
-      } else if (priorityFilterPill === 'today_overdue') {
+      } else if (isMyView && priorityFilterPill === 'today_overdue') {
         const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
         if (!dueDateKey || dueDateKey > todayStr) return false;
         if (task.status === 'completed' || task.status === 'cancelled') return false;
@@ -970,7 +1008,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-  }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, priorityFilterPill, todayStr, tomorrowStr, startFrom, startTo, workspace.timeZone, isBucketView, isTimeView]);
+  }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, timeLogRangeEnabled, timeLogFrom, timeLogTo, priorityFilterPill, todayStr, yesterdayStr, tomorrowStr, startFrom, startTo, workspace.timeZone, isBucketView, isTimeView, isMyView]);
 
   useEffect(() => {
     setVisibleTaskCount(10);
@@ -991,15 +1029,22 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   // Auto-select on load is disabled to show a friendly placeholder instruction screen.
 
-  const workedMinutesForSelectedDate = (task: TaskBase) =>
-    workDate
+  const workedMinutesForSelectedDate = (task: TaskBase) => {
+    const rangeStart = isTimeView && timeLogRangeEnabled ? timeLogFrom : workDate;
+    const rangeEnd = isTimeView && timeLogRangeEnabled ? timeLogTo : workDate;
+
+    return rangeStart || rangeEnd
       ? task.workLogEntries.reduce(
-          (total, entry) => dateKeyInTimeZone(entry.logDate, workspace.timeZone) === workDate
+          (total, entry) => {
+            const logDate = dateKeyInTimeZone(entry.logDate, workspace.timeZone);
+            return (!rangeStart || logDate >= rangeStart) && (!rangeEnd || logDate <= rangeEnd)
             ? total + entry.minutesSpent
-            : total,
+            : total;
+          },
           0
         )
       : task.totalTimeLoggedMinutes;
+  };
 
   const workedOnDateLabel = (task: TaskBase) => {
     const matchingEntries = workDate
@@ -1009,6 +1054,18 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       .slice()
       .sort((left, right) => right.logDate.localeCompare(left.logDate))[0];
     return latestEntry ? formatDate(latestEntry.logDate) : 'No work date';
+  };
+
+  const latestWorkLogDate = (task: TaskBase) => {
+    const latestEntry = task.workLogEntries
+      .slice()
+      .sort((left, right) => new Date(right.logDate).getTime() - new Date(left.logDate).getTime())[0];
+    return latestEntry?.logDate ?? null;
+  };
+
+  const completedDateLabel = (task: TaskBase) => {
+    const latestLogDate = latestWorkLogDate(task);
+    return latestLogDate ? formatDate(latestLogDate) : '—';
   };
 
   const filteredCategories = useMemo(() => {
@@ -1126,6 +1183,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       assigneeEmployeeId: defaultAssigneeId,
       startDate: '',
       dueDate: '',
+      estimatedMinutes: '',
       priority: 'medium'
     });
   };
@@ -1158,6 +1216,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         assigneeEmployeeId: task.assignee.employeeId,
         startDate: task.startDate ? dateKeyInTimeZone(task.startDate, workspace.timeZone) : '',
         dueDate: task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : '',
+        estimatedMinutes: task.estimatedMinutes === null ? '' : String(task.estimatedMinutes),
         priority: task.priority
       });
     } else {
@@ -1205,6 +1264,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     setPending(true);
     clearSurfaceFeedback('task');
     try {
+      const taskPayload = {
+        ...taskForm,
+        estimatedMinutes: taskForm.estimatedMinutes.trim() ? Number(taskForm.estimatedMinutes) : null
+      };
       if (taskForm.taskType !== 'bucket') {
         if (!taskForm.dueDate) {
           throw new Error('Due date is required.');
@@ -1239,7 +1302,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       if (editingTask) {
         await requestJson(`/api/ess/work-management/tasks/${editingTask.id}`, {
           method: 'PATCH',
-          body: JSON.stringify(taskForm)
+          body: JSON.stringify(taskPayload)
         });
         await loadWorkspace();
         if (selectedTaskId === editingTask.id) {
@@ -1252,7 +1315,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       } else {
         await requestJson('/api/ess/work-management/tasks', {
           method: 'POST',
-          body: JSON.stringify(taskForm)
+          body: JSON.stringify(taskPayload)
         });
         await loadWorkspace();
         setSurfaceSuccess('task', 'Task created.', () => {
@@ -1307,7 +1370,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const openStatusModal = (task: TaskBase) => {
     setEditingTask(task);
-    setStatusDraft(task.status);
+    setStatusDraft(task.status === 'completed' ? 'in_progress' : task.status);
+    setStatusReason('');
+    const parsedDueDate = task.dueDate ? new Date(task.dueDate) : null;
+    setReopenDueDate(parsedDueDate && !Number.isNaN(parsedDueDate.getTime())
+      ? formatDateKeyInTimeZone(parsedDueDate, workspace.timeZone)
+      : '');
     clearSurfaceFeedback('status');
     setStatusModalOpen(true);
   };
@@ -1317,13 +1385,25 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       return;
     }
 
+    const isReopeningCompletedTask = editingTask.status === 'completed' && statusDraft === 'in_progress';
+    if (isReopeningCompletedTask && !statusReason.trim()) {
+      setSurfaceError('status', 'Please provide a reason for reopening this task.');
+      return;
+    }
+    if (isReopeningCompletedTask && !reopenDueDate) {
+      setSurfaceError('status', 'Please provide the new end date for the reopened task.');
+      return;
+    }
+
     setPending(true);
     clearSurfaceFeedback('status');
     try {
       await requestJson(`/api/ess/work-management/tasks/${editingTask.id}/status`, {
         method: 'POST',
         body: JSON.stringify({
-          status: statusDraft
+          status: statusDraft,
+          reason: statusReason.trim() || null,
+          ...(isReopeningCompletedTask ? { dueDate: reopenDueDate } : {})
         })
       });
       await loadWorkspace();
@@ -1333,6 +1413,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       setSurfaceSuccess('status', 'Task status updated.', () => {
         setStatusModalOpen(false);
         setEditingTask(null);
+        setStatusReason('');
+        setReopenDueDate('');
       });
     } catch (submitError) {
       setSurfaceError(
@@ -1601,14 +1683,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     }
   };
 
-  const completionActivity = taskDetail?.activity.find(
-    (entry) => entry.eventType === 'work_task_status_updated' && entry.metadata.toStatus === 'completed'
-  );
-  const completionNote =
-    typeof completionActivity?.metadata.completionNote === 'string'
-      ? completionActivity.metadata.completionNote
-      : taskDetail?.timeLogs.find((entry) => entry.notes)?.notes ?? null;
-
   return (
     <>
       <style jsx global>{urgentRibbonAnimation}</style>
@@ -1725,6 +1799,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 setWorkDate('');
                 setWorkDateInput('');
                 setPriorityFilterPill('all');
+                setTimeLogRangeEnabled(false);
+                setTimeLogFrom('');
+                setTimeLogTo('');
+                setTimeLogFromInput('');
+                setTimeLogToInput('');
                 setShowFilters(false);
               }}
             >
@@ -1746,6 +1825,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 setDueTo('');
                 setDueFromInput('');
                 setDueToInput('');
+                setPriorityFilterPill('all');
               }}
             >
               Reviews & Approvals {workspace.pendingReviews.length ? `(${String(workspace.pendingReviews.length)})` : ''}
@@ -1970,7 +2050,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 placeholder={isCategoryView ? 'Search categories...' : isReviewView ? 'Search reviews...' : isBucketView ? 'Search bucket items...' : isTimeView ? 'Search time-logged tasks...' : 'Search tasks...'}
               />
             </div>
-            {!isCategoryView && !isBucketView && (
+            {isMyView && (
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-slate-500">Quick Filters:</span>
                 <div className="flex items-center gap-1.5 p-1 bg-slate-100/80 rounded-xl border border-slate-200/50">
@@ -2032,7 +2112,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 </div>
               </div>
             )}
-
             <div className="flex items-center gap-2">
               {!isCategoryView && !isBucketView && (
                 <button
@@ -2043,7 +2122,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                     <path strokeLinecap="round" strokeLinejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
                   </svg>
-                  {showFilters ? 'Hide Filters' : 'Filter Tasks'}
+                  {showFilters ? 'Hide Filters' : isTimeView ? 'Filter Time Logs' : isReviewView ? 'Filter Reviews' : 'Filter Tasks'}
                 </button>
               )}
               <button
@@ -2068,29 +2147,77 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   Category
                   <CheckboxDropdown label="Category" placeholder="Select categories" selectedValues={categoryFilter} onChange={setCategoryFilter} options={workspace.categories.filter((category) => projectFilter.length === 0 || (category.workspaceProjectId ? projectFilter.includes(category.workspaceProjectId) : false)).map((category) => ({ value: category.id, label: category.name }))} />
                 </label>
-                <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  Status
-                  <CheckboxDropdown
-                    label="Status"
-                    placeholder="Select statuses"
-                    selectedValues={statusFilter}
-                    onChange={setStatusFilter}
-                    options={['pending', 'in_progress', 'awaiting_review', 'completed', 'on_hold', 'cancelled'].map((status) => ({ value: status, label: labelize(status) }))}
-                  />
-                </label>
-                <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  Start date
-                  <TenantDateFilterInput label="Start date" displayValue={startFromInput} isoValue={startFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setStartFromInput(displayValue); setStartToInput(displayValue); setStartFrom(isoValue); setStartTo(isoValue); }} />
-                </label>
-                <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  End date
-                  <TenantDateFilterInput label="End date" displayValue={dueFromInput} isoValue={dueFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setDueFromInput(displayValue); setDueToInput(displayValue); setDueFrom(isoValue); setDueTo(isoValue); }} />
-                </label>
-                {!isReviewView ? (
+                {isMyView || isReviewView ? (
+                  <>
+                    <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                      Status
+                      <CheckboxDropdown
+                        label="Status"
+                        placeholder="Select statuses"
+                        selectedValues={statusFilter}
+                        onChange={setStatusFilter}
+                        options={['pending', 'in_progress', 'awaiting_review', 'completed', 'on_hold', 'cancelled'].map((status) => ({ value: status, label: labelize(status) }))}
+                      />
+                    </label>
+                    <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                      Start date
+                      <TenantDateFilterInput label="Start date" displayValue={startFromInput} isoValue={startFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setStartFromInput(displayValue); setStartFrom(isoValue); if (!isoValue) { setDueToInput(''); setDueTo(''); } }} />
+                    </label>
+                    <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                      End date
+                      <span title={!startFrom ? 'Select a start date first' : undefined}>
+                        <TenantDateFilterInput label="End date" displayValue={dueToInput} isoValue={dueTo} settings={dateDisplaySettings} dateHint={dateHint} disabled={!startFrom} onChange={(displayValue, isoValue) => { setDueToInput(displayValue); setDueTo(isoValue); }} />
+                      </span>
+                      {!startFrom ? <span className="text-[11px] font-medium normal-case tracking-normal text-amber-700">Select a start date first.</span> : null}
+                    </label>
+                  </>
+                ) : null}
+                {isMyView || isTimeView ? (
                   <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                     Work done date
-                    <TenantDateFilterInput label="Work done date" displayValue={workDateInput} isoValue={workDate} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setWorkDateInput(displayValue); setWorkDate(isoValue); }} />
+                    <TenantDateFilterInput label="Work done date" displayValue={workDateInput} isoValue={workDate} settings={dateDisplaySettings} dateHint={dateHint} disabled={isTimeView && timeLogRangeEnabled} onChange={(displayValue, isoValue) => { setWorkDateInput(displayValue); setWorkDate(isoValue); }} />
                   </label>
+                ) : null}
+                {isTimeView ? (
+                  <div className="sm:col-span-2 xl:col-span-3 rounded-2xl border border-slate-200 bg-white p-4">
+                    <div className="flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        id="time-log-range-enabled"
+                        className="mt-1 h-4 w-4"
+                        checked={timeLogRangeEnabled}
+                        onChange={(event) => {
+                          const enabled = event.target.checked;
+                          setTimeLogRangeEnabled(enabled);
+                          if (enabled) {
+                            setWorkDate('');
+                            setWorkDateInput('');
+                          } else {
+                            setTimeLogFrom('');
+                            setTimeLogTo('');
+                            setTimeLogFromInput('');
+                            setTimeLogToInput('');
+                          }
+                        }}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <label htmlFor="time-log-range-enabled" className="text-sm font-semibold text-slate-900">Date range</label>
+                        <p className="mt-1 text-sm text-slate-600">Enable this to review work done across multiple days.</p>
+                        {timeLogRangeEnabled ? (
+                          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                              Work done date from
+                              <TenantDateFilterInput label="From date" displayValue={timeLogFromInput} isoValue={timeLogFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setTimeLogFromInput(displayValue); setTimeLogFrom(isoValue); }} />
+                            </label>
+                            <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                              Work done date to
+                              <TenantDateFilterInput label="To date" displayValue={timeLogToInput} isoValue={timeLogTo} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setTimeLogToInput(displayValue); setTimeLogTo(isoValue); }} />
+                            </label>
+                          </div>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
                 ) : null}
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
@@ -2110,6 +2237,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     setStatusFilter([]);
                     setWorkDate('');
                     setWorkDateInput('');
+                    setTimeLogRangeEnabled(false);
+                    setTimeLogFrom('');
+                    setTimeLogTo('');
+                    setTimeLogFromInput('');
+                    setTimeLogToInput('');
                   }}
                   className="btn-secondary !py-2 !px-4 text-xs font-semibold"
                 >
@@ -2249,7 +2381,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             ) : filteredTasks.length === 0 ? (
               <div className="py-16 text-center text-sm text-slate-500 flex flex-col items-center justify-center gap-3">
                 <p>No tasks matched this view.</p>
-                {(startFrom || startTo || dueFrom || dueTo || projectFilter.length > 0 || categoryFilter.length > 0 || statusFilter.length > 0 || search || priorityFilterPill !== 'all') && (
+                {(startFrom || startTo || dueFrom || dueTo || projectFilter.length > 0 || categoryFilter.length > 0 || statusFilter.length > 0 || search || priorityFilterPill !== 'all' || timeLogRangeEnabled) && (
                   <button
                     type="button"
                     onClick={() => {
@@ -2266,6 +2398,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       setStatusFilter([]);
                       setSearch('');
                       setPriorityFilterPill('all');
+                      setTimeLogRangeEnabled(false);
+                      setTimeLogFrom('');
+                      setTimeLogTo('');
+                      setTimeLogFromInput('');
+                      setTimeLogToInput('');
                     }}
                     className="btn-secondary !py-2 !px-4 text-xs font-semibold"
                   >
@@ -2280,7 +2417,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   <div className="flex flex-col gap-1 px-1 border-b border-slate-100 pb-2">
                     <div className="flex items-center justify-between">
                       <span className="text-sm font-bold text-slate-800 uppercase tracking-wider">{isTimeView ? 'TIME-LOGGED TASKS' : 'TASK LIST'} ({filteredTasks.length})</span>
-                      {(startFrom || startTo || dueFrom || dueTo || projectFilter.length > 0 || categoryFilter.length > 0 || statusFilter.length > 0 || search || priorityFilterPill !== 'all') && (
+                      {(startFrom || startTo || dueFrom || dueTo || projectFilter.length > 0 || categoryFilter.length > 0 || statusFilter.length > 0 || search || priorityFilterPill !== 'all' || timeLogRangeEnabled) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -2297,6 +2434,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                             setStatusFilter([]);
                             setSearch('');
                             setPriorityFilterPill('all');
+                            setTimeLogRangeEnabled(false);
+                            setTimeLogFrom('');
+                            setTimeLogTo('');
+                            setTimeLogFromInput('');
+                            setTimeLogToInput('');
                           }}
                           className="text-xs font-bold text-red-650 hover:underline uppercase tracking-wide"
                         >
@@ -2322,7 +2464,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
                     {visibleTasks.map((task) => {
                       const isSelected = selectedTaskId === task.id;
-                       const friendlyDue = getFriendlyDueDate(task.dueDate, workspace.timeZone, task.completedAt);
+                       const latestLogDate = latestWorkLogDate(task);
+                       const completionReferenceDate = task.status === 'completed' ? latestLogDate : task.completedAt;
+                       const friendlyDue = getFriendlyDueDate(task.dueDate, workspace.timeZone, completionReferenceDate);
                        const isOverdue = task.dueDate && new Date(task.dueDate) < new Date() && task.status !== 'completed';
                        const ribbonStyles = getTaskRibbonStyles(task);
                        const latestReviewOutcome = getLatestReviewOutcome(task);
@@ -2330,6 +2474,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                          ? workspace.workspaceProjects.find((project) => project.id === task.workspaceProjectId)
                          : null;
                        const displayedTimeMinutes = workedMinutesForSelectedDate(task);
+                       const estimateVariance = estimateVarianceLabel(task);
+                       const completedDate = completedDateLabel(task);
                       
                       return (
                         <button
@@ -2369,6 +2515,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                             <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-medium text-slate-500">
                             <span>Start: {task.startDate ? formatDate(task.startDate) : '—'}</span>
                             <span>End: {task.dueDate ? formatDate(task.dueDate) : '—'}</span>
+                            <span>Completed: {completedDate}</span>
+                            <span>Estimated: {formatEstimatedMinutes(task.estimatedMinutes)}</span>
                             </div>
                           ) : null}
                           
@@ -2389,6 +2537,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                   )}
                                 </>
                               )}
+                              {estimateVariance ? (
+                                <span className={`text-[9px] font-bold rounded px-1 py-0.5 ${estimateVariance === 'On estimate' ? 'bg-slate-100 text-slate-600' : estimateVariance.endsWith('over') ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                                  {estimateVariance}
+                                </span>
+                              ) : null}
                               <span className="text-[color:var(--text-muted)]">{taskProject ? `${taskProject.projectCode} · ${taskProject.name}` : 'No project'}</span>
                               <span className="text-[color:var(--text-muted)]">{task.category?.name ?? 'No activity'}</span>
                             </div>
@@ -2590,6 +2743,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                               const totalMinutes = taskDetail.timeLogs.reduce((sum, entry) => sum + entry.minutesSpent, 0);
                               return (
                                 <div className="flex flex-wrap items-center gap-3">
+                                  <button
+                                    type="button"
+                                    disabled={pending}
+                                    onClick={() => openStatusModal(taskDetail)}
+                                    className="btn-primary !py-2.5 !px-4 text-sm flex items-center gap-1.5 shadow-sm"
+                                  >
+                                    Reopen to In Progress
+                                  </button>
                                   <div className="flex items-center gap-1.5 text-emerald-600 font-bold text-sm bg-emerald-50 border border-emerald-100 rounded-lg px-3 py-1.5 shadow-sm">
                                     <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
                                       <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -2661,25 +2822,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                             </div>
                           )}
                         </div>
-
-                        {taskDetail.status === 'completed' ? (
-                          <section className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4">
-                            <div className="flex items-center justify-between gap-3">
-                              <h3 className="text-sm font-bold text-emerald-900">Completion</h3>
-                              {taskDetail.completedAt ? (
-                                <span className="text-xs text-emerald-700">
-                                  {formatDateTimeValue(taskDetail.completedAt, dateDisplaySettings)}
-                                </span>
-                              ) : null}
-                            </div>
-                            <p className="mt-2 text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                              Completion note
-                            </p>
-                            <p className="mt-1 whitespace-pre-wrap break-words text-sm text-emerald-950">
-                              {completionNote || 'No completion note provided.'}
-                            </p>
-                          </section>
-                        ) : null}
 
                         {/* Send for Review is now handled via side drawer modal */}
 
@@ -2805,22 +2947,36 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                     <div className="min-w-0">
                                       <span className="text-xs font-semibold text-slate-800">{formatMinutes(entry.minutesSpent)}</span>
                                       <p className="text-[10px] text-slate-500 mt-0.5">
-                                        Logged on {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
+                                        Logged on {formatDate(entry.logDate)}
                                       </p>
                                       <p className="text-[10px] text-slate-500 mt-0.5 whitespace-pre-wrap break-words">
                                         {entry.notes || 'No description'}
                                       </p>
                                     </div>
-                                    {entry.permissions?.canDelete && (
-                                      <button
-                                        type="button"
-                                        disabled={pending}
-                                        onClick={() => void deleteTimeLog(taskDetail.id, entry.id)}
-                                        className="text-[10px] text-red-500 hover:text-red-700 font-semibold p-1"
-                                      >
-                                        Delete
-                                      </button>
-                                    )}
+                                    {entry.permissions?.canEdit || entry.permissions?.canDelete ? (
+                                      <div className="flex items-center gap-2">
+                                        {entry.permissions?.canEdit && (
+                                          <button
+                                            type="button"
+                                            disabled={pending}
+                                            onClick={() => openTimeLogModal(taskDetail, entry)}
+                                            className="text-[10px] text-blue-600 hover:text-blue-800 font-semibold p-1"
+                                          >
+                                            Edit
+                                          </button>
+                                        )}
+                                        {entry.permissions?.canDelete && (
+                                          <button
+                                            type="button"
+                                            disabled={pending}
+                                            onClick={() => void deleteTimeLog(taskDetail.id, entry.id)}
+                                            className="text-[10px] text-red-500 hover:text-red-700 font-semibold p-1"
+                                          >
+                                            Delete
+                                          </button>
+                                        )}
+                                      </div>
+                                    ) : null}
                                   </div>
                                 ))
                               )}
@@ -2839,6 +2995,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                   const createdAtLabel = formatDateTimeValue(act.createdAt, dateDisplaySettings);
                                   const actorName = act.actor.displayName;
                                   const taskDescription = taskDetail.title || 'this task';
+                                  const fromStatus = typeof act.metadata.fromStatus === 'string' ? act.metadata.fromStatus : null;
+                                  const toStatus = typeof act.metadata.toStatus === 'string' ? act.metadata.toStatus : null;
+                                  const statusReason = typeof act.metadata.reason === 'string' ? act.metadata.reason : null;
+                                  const previousDueDate = typeof act.metadata.previousDueDate === 'string' ? act.metadata.previousDueDate : null;
+                                  const newDueDate = typeof act.metadata.newDueDate === 'string' ? act.metadata.newDueDate : null;
+                                  const dueDateChanged = previousDueDate !== newDueDate && (previousDueDate !== null || newDueDate !== null);
+                                  const estimateChanged = act.metadata.estimatedMinutesChanged === true;
+                                  const previousEstimate = typeof act.metadata.previousEstimatedMinutes === 'number' ? act.metadata.previousEstimatedMinutes : null;
+                                  const newEstimate = typeof act.metadata.newEstimatedMinutes === 'number' ? act.metadata.newEstimatedMinutes : null;
 
                                   const detailText =
                                     act.eventType === 'work_task_review_approved'
@@ -2846,12 +3011,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                       : act.eventType === 'work_task_review_submitted'
                                         ? `${actorName} Submitted Review on ${createdAtLabel} on ${taskDescription}`
                                         : act.eventType === 'work_task_status_updated'
-                                          ? `${actorName} Updated Status on ${createdAtLabel} on ${taskDescription}`
+                                        ? fromStatus && toStatus
+                                          ? `${actorName} Changed Status from ${labelize(fromStatus)} to ${labelize(toStatus)} on ${createdAtLabel} on ${taskDescription}`
+                                          : `${actorName} Updated Status on ${createdAtLabel} on ${taskDescription}`
                                           : act.eventType === 'work_task_created'
                                             ? `${actorName} Created Task on ${createdAtLabel} on ${taskDescription}`
                                             : `${actorName} ${label} on ${createdAtLabel} on ${taskDescription}`;
 
-                                  const displayParts = detailText.split(/(Approved Review|Submitted Review|Updated Status|Created Task|\b\w+\b)/);
+                                  const displayParts = detailText.split(/(Approved Review|Submitted Review|Changed Status|Updated Status|Created Task|\b\w+\b)/);
                                   const formattedDisplay = displayParts.map((part, index) => {
                                     if (part === actorName) {
                                       return <span key={`${act.id}-${index}`} className="italic text-slate-700">{part}</span>;
@@ -2860,6 +3027,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                     if (
                                       part === 'Approved Review' ||
                                       part === 'Submitted Review' ||
+                                      part === 'Changed Status' ||
                                       part === 'Updated Status' ||
                                       part === 'Created Task'
                                     ) {
@@ -2872,12 +3040,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                   return (
                                     <div key={act.id} className="rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-sm">
                                       <p className="text-[11px] leading-6 text-slate-700">{formattedDisplay}</p>
-                                      {typeof act.metadata.completionNote === 'string' && act.metadata.completionNote ? (
-                                        <div className="mt-2 rounded-lg border border-slate-100 bg-slate-50 p-2 text-[10px] text-slate-600">
-                                          <span className="font-semibold text-slate-700">Completion note:</span>{' '}
-                                          {act.metadata.completionNote}
-                                        </div>
-                                      ) : null}
+                                      {statusReason ? <p className="mt-2 rounded-lg bg-slate-50 p-2 text-[10px] text-slate-600"><span className="font-semibold text-slate-700">Reason:</span> {statusReason}</p> : null}
+                                      {dueDateChanged ? <p className="mt-2 rounded-lg bg-amber-50 p-2 text-[10px] text-amber-800"><span className="font-semibold">End date:</span> {previousDueDate ? formatDate(previousDueDate) : 'No end date'} → {newDueDate ? formatDate(newDueDate) : 'No end date'}</p> : null}
+                                      {estimateChanged ? <p className="mt-2 rounded-lg bg-blue-50 p-2 text-[10px] text-blue-800"><span className="font-semibold">Estimated time:</span> {formatEstimatedMinutes(previousEstimate)} → {formatEstimatedMinutes(newEstimate)}</p> : null}
                                     </div>
                                   );
                                 })
@@ -3211,6 +3376,22 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     }}
                   />
                 </label>
+                <label className="order-4 space-y-2 text-sm font-medium">
+                  <FormLabel>Estimated time (minutes)</FormLabel>
+                  <input
+                    className="input-field"
+                    type="number"
+                    min="1"
+                    max="100000"
+                    step="1"
+                    value={taskForm.estimatedMinutes}
+                    placeholder="e.g. 120"
+                    onChange={(event) => {
+                      setTaskForm((current) => ({ ...current, estimatedMinutes: event.target.value }));
+                    }}
+                  />
+                  <p className="text-xs text-slate-500">Compare this estimate with the total time logged.</p>
+                </label>
               </>
             ) : null}
             <label className="order-4 space-y-2 text-sm font-medium">
@@ -3276,13 +3457,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
       {statusModalOpen ? (
         <Modal
-          title="Update status"
-          description="Only the task assignee can update progress status."
+          title={editingTask?.status === 'completed' ? 'Reopen task' : 'Update status'}
+          description={editingTask?.status === 'completed' ? 'Explain why this completed task is being reopened.' : 'Only the task assignee can update progress status.'}
           variant="popup"
           showHeaderClose={false}
           onClose={() => {
             setStatusModalOpen(false);
             setEditingTask(null);
+            setStatusReason('');
+            setReopenDueDate('');
           }}
         >
           <div className="space-y-4">
@@ -3298,22 +3481,47 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 {surfaceFeedback.status.message}
               </p>
             ) : null}
-            <label className="space-y-2 text-sm font-medium">
-              <FormLabel required>Status</FormLabel>
-              <select
-                className="input-field"
-                value={statusDraft}
-                onChange={(event) => {
-                  setStatusDraft(event.target.value);
-                }}
-              >
-                {['pending', 'in_progress', 'awaiting_review', 'completed', 'on_hold', 'cancelled'].map((status) => (
-                  <option key={status} value={status}>
-                    {labelize(status)}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {editingTask?.status === 'completed' ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-slate-700">
+                  <span className="font-semibold">Completed</span> → <span className="font-semibold">In progress</span>
+                </div>
+                <label className="space-y-2 text-sm font-medium">
+                  <FormLabel required>Reason for reopening</FormLabel>
+                  <textarea
+                    className="input-field min-h-24"
+                    value={statusReason}
+                    onChange={(event) => setStatusReason(event.target.value)}
+                    placeholder="Describe why this task needs more work..."
+                  />
+                </label>
+                <label className="space-y-2 text-sm font-medium">
+                  <FormLabel required>New end date</FormLabel>
+                  <FormattedDateInput
+                    className="input-field"
+                    value={reopenDueDate}
+                    onChange={(event) => setReopenDueDate(event.target.value)}
+                  />
+                </label>
+              </div>
+            ) : (
+              <label className="space-y-2 text-sm font-medium">
+                <FormLabel required>Status</FormLabel>
+                <select
+                  className="input-field"
+                  value={statusDraft}
+                  onChange={(event) => {
+                    setStatusDraft(event.target.value);
+                  }}
+                >
+                  {['pending', 'in_progress', 'awaiting_review', 'completed', 'on_hold', 'cancelled'].map((status) => (
+                    <option key={status} value={status}>
+                      {labelize(status)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <div className="flex justify-end gap-3">
               <button
                 type="button"
@@ -3321,6 +3529,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 onClick={() => {
                   setStatusModalOpen(false);
                   setEditingTask(null);
+                  setStatusReason('');
+                  setReopenDueDate('');
                 }}
                 disabled={pending}
               >
@@ -3596,6 +3806,18 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 </p>
               </div>
               <div className="rounded-2xl bg-slate-50 p-4">
+                <p className="section-label">Estimated Time</p>
+                <p className="mt-2 text-base font-semibold text-slate-900">
+                  {formatEstimatedMinutes(taskDetail.estimatedMinutes)}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 p-4">
+                <p className="section-label">Estimate Variance</p>
+                <p className="mt-2 text-base font-semibold text-slate-900">
+                  {estimateVarianceLabel(taskDetail) ?? 'Not available'}
+                </p>
+              </div>
+              <div className="rounded-2xl bg-slate-50 p-4">
                 <p className="section-label">Worked On Date</p>
                 <p className="mt-2 text-base font-semibold text-slate-900">
                   {workedOnDateLabel(taskDetail)}
@@ -3609,6 +3831,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 {taskDetail.description || 'No description'}
               </p>
             </div>
+
+            {taskDetail.status === 'completed' && taskDetail.permissions.canUpdateStatus ? (
+              <div className="flex justify-end">
+                <button type="button" className="btn-primary" disabled={pending} onClick={() => openStatusModal(taskDetail)}>
+                  Reopen to In Progress
+                </button>
+              </div>
+            ) : null}
 
             {taskDetail.reviewerOptions.length > 0 && taskDetail.status !== 'awaiting_review' && taskDetail.status !== 'completed' && taskDetail.status !== 'cancelled' ? (
               <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
@@ -3667,7 +3897,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         <div>
                           <p className="font-semibold text-slate-900">{formatMinutes(entry.minutesSpent)}</p>
                           <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                            Logged on {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
+                            Logged on {formatDate(entry.logDate)}
                           </p>
                         </div>
                         {entry.permissions?.canEdit || entry.permissions?.canDelete ? (
@@ -3716,8 +3946,20 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 ) : (
                   taskDetail.activity.map((entry) => (
                     <article key={entry.id} className="rounded-2xl border bg-white p-4">
+                      {(() => {
+                        const fromStatus = typeof entry.metadata.fromStatus === 'string' ? entry.metadata.fromStatus : null;
+                        const toStatus = typeof entry.metadata.toStatus === 'string' ? entry.metadata.toStatus : null;
+                        const statusReason = typeof entry.metadata.reason === 'string' ? entry.metadata.reason : null;
+                        const previousDueDate = typeof entry.metadata.previousDueDate === 'string' ? entry.metadata.previousDueDate : null;
+                        const newDueDate = typeof entry.metadata.newDueDate === 'string' ? entry.metadata.newDueDate : null;
+                        const dueDateChanged = previousDueDate !== newDueDate && (previousDueDate !== null || newDueDate !== null);
+                        const estimateChanged = entry.metadata.estimatedMinutesChanged === true;
+                        const previousEstimate = typeof entry.metadata.previousEstimatedMinutes === 'number' ? entry.metadata.previousEstimatedMinutes : null;
+                        const newEstimate = typeof entry.metadata.newEstimatedMinutes === 'number' ? entry.metadata.newEstimatedMinutes : null;
+                        return (
+                          <>
                       <div className="flex items-center justify-between gap-3">
-                        <p className="font-semibold text-slate-900">{labelize(entry.eventType.replace('work_', ''))}</p>
+                        <p className="font-semibold text-slate-900">{entry.eventType === 'work_task_status_updated' && fromStatus && toStatus ? `Changed Status: ${labelize(fromStatus)} → ${labelize(toStatus)}` : labelize(entry.eventType.replace('work_', ''))}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
                           {formatDateTimeValue(entry.createdAt, dateDisplaySettings)}
                         </p>
@@ -3725,12 +3967,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                         {entry.actor.displayName}
                       </p>
-                      {typeof entry.metadata.completionNote === 'string' && entry.metadata.completionNote ? (
-                        <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700">
-                          <span className="font-semibold text-slate-900">Completion note:</span>{' '}
-                          {entry.metadata.completionNote}
-                        </p>
-                      ) : null}
+                      {statusReason ? <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700"><span className="font-semibold text-slate-900">Reason:</span> {statusReason}</p> : null}
+                      {dueDateChanged ? <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800"><span className="font-semibold">End date:</span> {previousDueDate ? formatDate(previousDueDate) : 'No end date'} → {newDueDate ? formatDate(newDueDate) : 'No end date'}</p> : null}
+                      {estimateChanged ? <p className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-800"><span className="font-semibold">Estimated time:</span> {formatEstimatedMinutes(previousEstimate)} → {formatEstimatedMinutes(newEstimate)}</p> : null}
+                          </>
+                        );
+                      })()}
                     </article>
                   ))
                 )}
