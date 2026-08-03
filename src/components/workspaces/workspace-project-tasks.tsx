@@ -21,6 +21,7 @@ type TaskDetail = {
   description: string | null;
   status: WorkspaceProjectTask['status'];
   priority: WorkspaceProjectTask['priority'];
+  taskType: WorkspaceProjectTask['taskType'];
   dueDate: string | null;
   startDate: string | null;
   completedAt: string | null;
