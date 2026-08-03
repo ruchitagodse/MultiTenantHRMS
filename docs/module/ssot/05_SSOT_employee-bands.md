@@ -1,5 +1,5 @@
 # SSOT - employee-bands Module
-## Status: Proposed
+## Status: Implemented; durable audit integration pending
 
 **Module:** `employee-bands`  
 **Project:** UJustGrow  
@@ -12,6 +12,8 @@ It owns:
 - employee band master create/update/list/archive operations
 - active/archived state for reusable bands
 - optional salary-range guidance metadata per band
+- optional experience-range guidance metadata per band
+- optional grade code and grade name metadata per band
 - band-to-policy metadata used by employee and payroll administration
 - historical band-change lineage when an employee moves from one band to another
 
@@ -28,6 +30,8 @@ Employee bands in the first pass support:
 - optional description
 - active/archived state
 - optional minimum and maximum salary guidance
+- optional minimum and maximum experience guidance
+- optional grade code and grade name
 - optional eligibility flags or policy notes for HR/admin reference
 - employee count summary in admin list views
 - employee band assignment and reassignment from employee-facing admin surfaces
@@ -36,7 +40,7 @@ Employee bands in the first pass support:
 Later planned scope:
 - compensation-rule automation by band
 - leave/benefit policy linkage by band
-- job family, level, or grade hierarchy metadata
+- job family or broader level hierarchy metadata beyond the basic grade fields
 - approval workflow for controlled band changes
 
 ## 3. Data Ownership
@@ -54,6 +58,10 @@ Minimum `employee_bands` fields:
 - `status`
 - `min_salary` (optional)
 - `max_salary` (optional)
+- `min_experience_years` (optional)
+- `max_experience_years` (optional)
+- `grade_code` (optional)
+- `grade_name` (optional)
 - `metadata_json` (optional)
 - `created_at`
 - `updated_at`
@@ -111,6 +119,8 @@ Settings should own:
 - Employee Band master list
 - create/edit/archive band actions
 - salary-range guidance for each band
+- experience-range guidance for each band
+- grade code and grade name for each band
 - reference notes or policy metadata that describe a band
 
 Settings should not own:
@@ -167,6 +177,7 @@ They should not own:
 - archived bands cannot be assigned in new employee flows
 - archived bands remain visible in historical employee-band history
 - minimum salary cannot exceed maximum salary when both are present
+- minimum experience cannot exceed maximum experience when both are present
 - employee assignment to a band must always reference an active band at the time of assignment
 - employee band change history must be preserved even if the band is later archived
 - employee-band ownership stays separate from job-title ownership; a job title may exist without a band and a band may contain multiple job titles
@@ -178,6 +189,7 @@ They should not own:
 - duplicate band code in tenant -> conflict
 - duplicate band name in tenant -> conflict
 - invalid salary range where minimum exceeds maximum -> validation error
+- invalid experience range where minimum exceeds maximum -> validation error
 - cross-tenant band lookup -> not found
 - assignment to archived band -> conflict
 - unauthorized management attempt -> forbidden
@@ -200,6 +212,7 @@ Audit events required for:
 - duplicate band code is rejected
 - duplicate band name is rejected
 - invalid salary range is rejected
+- invalid experience range is rejected
 - tenant admin can archive an employee band
 - archived employee band cannot be assigned in employee flows
 - existing employee band history remains readable after archive

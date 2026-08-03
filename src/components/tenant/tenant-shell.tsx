@@ -33,6 +33,7 @@ const navigationGroups = [
         children: [
           { label: 'Dashboard', href: '/app', icon: 'home' as const },
           { label: 'Employees', href: '/app/employees', icon: 'users' as const },
+          { label: 'Band Reports', href: '/app/reports/employee-bands', icon: 'grid' as const },
           { label: 'Celebrations', href: '/app/employees/birthdays', icon: 'bell' as const },
           { label: 'User Access', href: '/app/users', icon: 'shield' as const },
           { label: 'HR Policies', href: '/app/documents', icon: 'folder' as const },
@@ -88,6 +89,7 @@ const navigationGroups = [
           { label: 'Offices', href: '/app/settings/offices', icon: 'building' as const },
           { label: 'Department', href: '/app/settings/departments', icon: 'layers' as const },
           { label: 'Job Titles', href: '/app/settings/job-titles', icon: 'folder' as const },
+          { label: 'Employee Bands', href: '/app/settings/employee-bands', icon: 'folder' as const },
           { label: 'Work Schedule', href: '/app/settings/work-schedules', icon: 'clock' as const },
           { label: 'Holidays', href: '/app/settings/holidays', icon: 'calendar' as const },
           { label: 'Leave', href: '/app/settings/leave', icon: 'calendar' as const },

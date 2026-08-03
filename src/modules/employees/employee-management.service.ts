@@ -16,6 +16,11 @@ import {
   type LeaveLedgerView
 } from '@/modules/leave-balance/leave-balance.service';
 import { disableMembership, provisionTenantAccess } from '@/modules/memberships-users';
+import {
+  assignEmployeeBand,
+  getCurrentEmployeeBand,
+  listEmployeeBandHistory
+} from '@/modules/employee-bands';
 import { resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 import { prisma } from '@/shared/db/prisma';
 import {
@@ -122,6 +127,9 @@ const createEmployeeSchema = z.object({
     .max(120, 'Job title must be 120 characters or fewer')
     .optional()
     .nullable(),
+  employeeBandId: z.string().min(1).optional().nullable(),
+  bandEffectiveFrom: z.string().datetime().or(z.string().date()).optional().nullable(),
+  bandChangeReason: z.string().trim().max(240).optional().nullable(),
   office: z
     .string()
     .trim()
@@ -271,6 +279,9 @@ const updateEmployeeSchema = z.object({
     .max(120, 'Job title must be 120 characters or fewer')
     .optional()
     .nullable(),
+  employeeBandId: z.string().min(1).optional().nullable(),
+  bandEffectiveFrom: z.string().datetime().or(z.string().date()).optional().nullable(),
+  bandChangeReason: z.string().trim().max(240).optional().nullable(),
   office: z
     .string()
     .trim()
@@ -784,6 +795,7 @@ const employeeDetailSelect = {
   departmentId: true,
   officeId: true,
   jobTitleId: true,
+  employeeBandId: true,
   employeeCode: true,
   namePrefix: true,
   firstName: true,
@@ -799,6 +811,14 @@ const employeeDetailSelect = {
     }
   },
   lineManagerName: true,
+  employeeBandRecord: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      status: true
+    }
+  },
   employeeStatus: true,
   employmentStatus: true,
   employmentType: true,
@@ -852,6 +872,7 @@ const employeeSummarySelect = {
   departmentId: true,
   officeId: true,
   jobTitleId: true,
+  employeeBandId: true,
   employeeCode: true,
   firstName: true,
   lastName: true,
@@ -866,6 +887,14 @@ const employeeSummarySelect = {
     }
   },
   lineManagerName: true,
+  employeeBandRecord: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      status: true
+    }
+  },
   employeeStatus: true,
   accessRole: true,
   allowPasswordLogin: true,
@@ -943,6 +972,7 @@ const employeeEmploymentSelect = {
   profilePhotoUrl: true,
   officeId: true,
   jobTitleId: true,
+  employeeBandId: true,
   employeeCode: true,
   joinDate: true,
   joiningCompanyName: true,
@@ -951,6 +981,14 @@ const employeeEmploymentSelect = {
   officeRecord: {
     select: {
       name: true
+    }
+  },
+  employeeBandRecord: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      status: true
     }
   },
   workMode: true,
@@ -1280,6 +1318,15 @@ const formatEmployeeEmployment = (employee: EmployeeEmploymentRecord) => ({
   tenureLabel: calculateTenure(employee.joinDate),
   joiningCompanyName: employee.joiningCompanyName,
   jobTitleId: employee.jobTitleId,
+  employeeBandId: employee.employeeBandId,
+  employeeBand: employee.employeeBandRecord
+    ? {
+        id: employee.employeeBandRecord.id,
+        code: employee.employeeBandRecord.code,
+        name: employee.employeeBandRecord.name,
+        status: employee.employeeBandRecord.status
+      }
+    : null,
   designation: employee.designation,
   officeId: employee.officeId,
   office: employee.officeRecord?.name ?? employee.office,
@@ -1600,6 +1647,15 @@ const formatEmployeeDetail = async (
       joinDate: formatDate(employee.joinDate),
       tenureLabel: calculateTenure(employee.joinDate),
       joiningCompanyName: employee.joiningCompanyName,
+      employeeBandId: employee.employeeBandId,
+      employeeBand: employee.employeeBandRecord
+        ? {
+            id: employee.employeeBandRecord.id,
+            code: employee.employeeBandRecord.code,
+            name: employee.employeeBandRecord.name,
+            status: employee.employeeBandRecord.status
+          }
+        : null,
       designation: employee.designation,
       office: employee.office,
       workMode: employee.workMode,
@@ -1951,7 +2007,7 @@ export const getEmployeeEditorOptions = async (
   ensureTenantAdmin(ctx);
   ensureTenantScope(tenantId, ctx);
 
-  const [departments, offices, jobTitles, managers] = await Promise.all([
+  const [departments, offices, jobTitles, employeeBands, managers] = await Promise.all([
     prisma.department.findMany({
       where: {
         tenantId,
@@ -1998,6 +2054,20 @@ export const getEmployeeEditorOptions = async (
         status: true
       }
     }),
+    prisma.employeeBand.findMany({
+      where: {
+        tenantId,
+        status: 'active'
+      },
+      orderBy: [{ code: 'asc' }, { name: 'asc' }],
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        description: true,
+        status: true
+      }
+    }),
     prisma.employee.findMany({
       where: {
         tenantId,
@@ -2021,6 +2091,7 @@ export const getEmployeeEditorOptions = async (
     departments,
     offices,
     jobTitles,
+    employeeBands,
     managers
   };
 };
@@ -2222,10 +2293,16 @@ export const getEmployeeTabDataById = async (
       tenantId,
       employeeEmploymentSelect
     );
+    const [currentEmployeeBand, bandHistory] = await Promise.all([
+      getCurrentEmployeeBand(employeeId, tenantId, ctx),
+      listEmployeeBandHistory(employeeId, tenantId, ctx)
+    ]);
 
     return {
       shell: formatEmployeeShell(employee),
       employment: formatEmployeeEmployment(employee),
+      currentEmployeeBand,
+      bandHistory,
       manager: employee.manager
         ? {
             id: employee.manager.id,
@@ -4047,6 +4124,10 @@ export const updateEmployeeEmployment = async (
     parsedInput.departmentId === undefined
       ? existingEmployee.department
       : await resolveDepartment(parsedInput.departmentId, parsedInput.tenantId);
+  const shouldUpdateBandAssignment =
+    parsedInput.employeeBandId !== undefined ||
+    parsedInput.bandEffectiveFrom !== undefined ||
+    parsedInput.bandChangeReason !== undefined;
 
   await assertEmployeeUniqueness({
     tenantId: parsedInput.tenantId,
@@ -4081,6 +4162,25 @@ export const updateEmployeeEmployment = async (
         parsedInput.employeeStatus ?? existingEmployee.employeeStatus
     } as unknown as Prisma.EmployeeUncheckedUpdateInput
   });
+
+  if (shouldUpdateBandAssignment) {
+    await assignEmployeeBand(
+      {
+        tenantId: parsedInput.tenantId,
+        employeeId: existingEmployee.id,
+        employeeBandId:
+          parsedInput.employeeBandId === undefined
+            ? existingEmployee.employeeBandId
+            : parsedInput.employeeBandId,
+        effectiveFrom:
+          parsedInput.bandEffectiveFrom ??
+          nextJoinDate?.toISOString() ??
+          new Date().toISOString(),
+        reason: parsedInput.bandChangeReason ?? null
+      },
+      ctx
+    );
+  }
 
   return finalizeEmployeeUpdate(existingEmployee.id, parsedInput.tenantId, ctx);
 };

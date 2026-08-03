@@ -45,6 +45,9 @@ type UpdateEmployeeBody = {
   employeeCode?: string | null;
   email?: string;
   designation?: string | null;
+  employeeBandId?: string | null;
+  bandEffectiveFrom?: string | null;
+  bandChangeReason?: string | null;
   employmentType?: 'full_time' | 'part_time' | 'temporary' | 'contractual' | 'inter';
   office?: string | null;
   managerEmployeeId?: string | null;
@@ -233,6 +236,9 @@ const employmentFields = [
   'departmentId',
   'employeeCode',
   'designation',
+  'employeeBandId',
+  'bandEffectiveFrom',
+  'bandChangeReason',
   'employmentType',
   'office',
   'managerEmployeeId',

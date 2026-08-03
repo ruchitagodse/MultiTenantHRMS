@@ -52,6 +52,11 @@ enum JobTitleStatus {
   archived
 }
 
+enum EmployeeBandStatus {
+  active
+  archived
+}
+
 enum WorkScheduleStatus {
   active
   archived
@@ -721,6 +726,8 @@ model Tenant {
   departments                            Department[]
   offices                                Office[]
   jobTitles                              JobTitle[]
+  employeeBands                          EmployeeBand[]
+  employeeBandAssignments                EmployeeBandAssignment[]
   workSchedules                          WorkSchedule[]
   workScheduleAssignments                WorkScheduleAssignment[]
   holidays                               Holiday[]
@@ -1341,6 +1348,7 @@ model Membership {
   rejectedAttendanceCorrections    AttendanceCorrectionRequest[]    @relation("AttendanceCorrectionRejectedByMembership")
   createdLeaveRequests             LeaveRequest[]                   @relation("LeaveRequestCreatedByMembership")
   submittedPerformanceReviewStages EmployeePerformanceReviewStage[] @relation("PerformanceReviewStageSubmittedByMembership")
+  changedEmployeeBandAssignments   EmployeeBandAssignment[]         @relation("EmployeeBandAssignmentChangedByMembership")
 
   @@index([tenantId, userId])
   @@index([tenantId, userId, archivedAt])
@@ -1368,6 +1376,7 @@ model Employee {
   departmentId                    String?               @map("department_id")
   officeId                        String?               @map("office_id")
   jobTitleId                      String?               @map("job_title_id")
+  employeeBandId                  String?               @map("employee_band_id")
   accessRole                      MembershipRole?       @map("access_role")
   allowPasswordLogin              Boolean               @default(false) @map("allow_password_login")
   allowGoogleLogin                Boolean               @default(false) @map("allow_google_login")
@@ -1406,6 +1415,8 @@ model Employee {
   department                           Department?                           @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   officeRecord                         Office?                               @relation(fields: [officeId], references: [id], onDelete: SetNull)
   jobTitleRecord                       JobTitle?                             @relation(fields: [jobTitleId], references: [id], onDelete: SetNull)
+  employeeBandRecord                   EmployeeBand?                         @relation("EmployeeCurrentBand", fields: [employeeBandId], references: [id], onDelete: SetNull)
+  employeeBandAssignments              EmployeeBandAssignment[]
   manager                              Employee?                             @relation("EmployeeManager", fields: [managerEmployeeId], references: [id], onDelete: SetNull)
   directReports                        Employee[]                            @relation("EmployeeManager")
   attendanceDays                       AttendanceDay[]
@@ -1467,6 +1478,7 @@ model Employee {
   @@index([departmentId])
   @@index([officeId])
   @@index([jobTitleId])
+  @@index([employeeBandId])
   @@index([managerEmployeeId])
   @@map("employees")
 }
@@ -3783,6 +3795,56 @@ model JobTitle {
   @@unique([tenantId, title])
   @@index([tenantId])
   @@map("job_titles")
+}
+
+model EmployeeBand {
+  id           String             @id @default(cuid())
+  tenantId     String             @map("tenant_id")
+  code         String
+  name         String
+  description  String?
+  status       EmployeeBandStatus @default(active)
+  minSalary    Decimal?           @map("min_salary") @db.Decimal(12, 2)
+  maxSalary    Decimal?           @map("max_salary") @db.Decimal(12, 2)
+  minExperienceYears Decimal?     @map("min_experience_years") @db.Decimal(5, 2)
+  maxExperienceYears Decimal?     @map("max_experience_years") @db.Decimal(5, 2)
+  gradeCode    String?            @map("grade_code")
+  gradeName    String?            @map("grade_name")
+  metadataJson Json?              @map("metadata_json")
+  createdAt    DateTime           @default(now()) @map("created_at")
+  updatedAt    DateTime           @updatedAt @map("updated_at")
+
+  tenant      Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employees   Employee[]               @relation("EmployeeCurrentBand")
+  assignments EmployeeBandAssignment[]
+
+  @@unique([tenantId, code], map: "employee_bands_tenant_code_key")
+  @@unique([tenantId, name], map: "employee_bands_tenant_name_key")
+  @@index([tenantId, status], map: "employee_bands_tenant_status_idx")
+  @@map("employee_bands")
+}
+
+model EmployeeBandAssignment {
+  id                    String    @id @default(cuid())
+  tenantId              String    @map("tenant_id")
+  employeeId            String    @map("employee_id")
+  employeeBandId        String    @map("employee_band_id")
+  effectiveFrom         DateTime  @map("effective_from")
+  effectiveTo           DateTime? @map("effective_to")
+  reason                String?
+  changedByMembershipId String?   @map("changed_by_membership_id")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  tenant              Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee            Employee      @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  employeeBand        EmployeeBand  @relation(fields: [employeeBandId], references: [id], onDelete: Restrict)
+  changedByMembership Membership?   @relation("EmployeeBandAssignmentChangedByMembership", fields: [changedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, employeeId, effectiveFrom], map: "employee_band_assignments_employee_effective_idx")
+  @@index([tenantId, employeeBandId], map: "employee_band_assignments_band_idx")
+  @@index([tenantId, changedByMembershipId], map: "employee_band_assignments_changed_by_idx")
+  @@map("employee_band_assignments")
 }
 
 model WorkSchedule {

@@ -55,6 +55,14 @@ type JobTitleOption = {
   status: 'active' | 'archived';
 };
 
+type EmployeeBandOption = {
+  id: string;
+  code: string;
+  name: string;
+  description: string | null;
+  status: 'active' | 'archived';
+};
+
 type EmploymentType = 'full_time' | 'part_time' | 'temporary' | 'contractual' | 'inter';
 
 type EmploymentTypeOption = {
@@ -94,6 +102,7 @@ const normalizeEmploymentOptions = (
   departments: options?.departments ?? [],
   offices: options?.offices ?? [],
   jobTitles: options?.jobTitles ?? [],
+  employeeBands: options?.employeeBands ?? [],
   managers: (options?.managers ?? []).filter((manager) => manager.id !== currentEmployeeId),
   employmentTypes:
     options?.employmentTypes && options.employmentTypes.length > 0
@@ -290,6 +299,13 @@ type EmploymentTabData = {
   joinDate: string | null;
   tenureLabel: string | null;
   joiningCompanyName: string | null;
+  employeeBandId: string | null;
+  employeeBand: {
+    id: string;
+    code: string;
+    name: string;
+    status: 'active' | 'archived';
+  } | null;
   designation: string | null;
   office: string | null;
   workMode: 'wfo' | 'wfh' | 'hybrid' | null;
@@ -305,6 +321,34 @@ type EmploymentTabData = {
     name: string;
   } | null;
   employeeStatus: EmployeeStatus;
+};
+
+type EmployeeBandHistoryItem = {
+  id: string;
+  tenantId: string;
+  employeeId: string;
+  employeeBandId: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  reason: string | null;
+  changedByMembershipId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  employeeBand: {
+    id: string;
+    tenantId: string;
+    code: string;
+    name: string;
+    description: string | null;
+    status: 'active' | 'archived';
+    minSalary: number | null;
+    maxSalary: number | null;
+    policyNotes: string | null;
+    metadataJson: unknown;
+    employeeCount?: number;
+    createdAt: string | Date;
+    updatedAt: string | Date;
+  };
 };
 
 type LeaveBalanceSummary = {
@@ -469,6 +513,7 @@ type EmployeeEditorOptions = {
   departments: DepartmentOption[];
   offices: OfficeOption[];
   jobTitles: JobTitleOption[];
+  employeeBands: EmployeeBandOption[];
   managers: ManagerOption[];
   employmentTypes: EmploymentTypeOption[];
 };
@@ -506,6 +551,8 @@ type EmployeeTabDataResponse = {
   personal?: PersonalTabData;
   health?: HealthTabData;
   employment?: EmploymentTabData;
+  currentEmployeeBand?: EmployeeBandHistoryItem | null;
+  bandHistory?: EmployeeBandHistoryItem[];
   manager?: ManagerOption | null;
   compliance?: ComplianceTabData;
   banking?: BankingTabData;
@@ -677,6 +724,9 @@ type EmploymentForm = {
   employeeCode: string;
   joinDate: string;
   joiningCompanyName: string;
+  employeeBandId: string;
+  bandEffectiveFrom: string;
+  bandChangeReason: string;
   designation: string;
   departmentId: string;
   office: string;
@@ -1127,9 +1177,12 @@ export function EmployeeDetail({
     departments: [],
     offices: [],
     jobTitles: [],
+    employeeBands: [],
     managers: [],
     employmentTypes: EMPLOYMENT_TYPE_OPTIONS
   });
+  const [currentEmployeeBand, setCurrentEmployeeBand] = useState<EmployeeBandHistoryItem | null>(null);
+  const [employeeBandHistory, setEmployeeBandHistory] = useState<EmployeeBandHistoryItem[]>([]);
   const [editingTabs, setEditingTabs] = useState<Record<EditControlledTab, boolean>>(
     createInitialEditState
   );
@@ -1250,6 +1303,9 @@ export function EmployeeDetail({
     employeeCode: '',
     joinDate: '',
     joiningCompanyName: '',
+    employeeBandId: '',
+    bandEffectiveFrom: '',
+    bandChangeReason: '',
     designation: '',
     departmentId: '',
     office: '',
@@ -1626,6 +1682,12 @@ export function EmployeeDetail({
               employeeCode: response.employment.employeeCode ?? '',
               joinDate: response.employment.joinDate?.slice(0, 10) ?? '',
               joiningCompanyName: response.employment.joiningCompanyName ?? '',
+              employeeBandId: response.employment.employeeBandId ?? '',
+              bandEffectiveFrom:
+                response.currentEmployeeBand?.effectiveFrom?.slice(0, 10) ??
+                response.employment.joinDate?.slice(0, 10) ??
+                '',
+              bandChangeReason: response.currentEmployeeBand?.reason ?? '',
               designation: response.employment.designation ?? '',
               departmentId: response.employment.department?.id ?? '',
               office: response.employment.office ?? '',
@@ -1645,6 +1707,8 @@ export function EmployeeDetail({
                 response.employment.oneYearSalaryRevisionDate?.slice(0, 10) ?? '',
               employeeStatus: response.employment.employeeStatus
             });
+            setCurrentEmployeeBand(response.currentEmployeeBand ?? null);
+            setEmployeeBandHistory(response.bandHistory ?? []);
 
             if (response.options) {
               setEmploymentOptions(
@@ -2986,6 +3050,8 @@ export function EmployeeDetail({
         <EmploymentTab
           error={tabState.employment.error}
           form={employmentForm}
+          currentEmployeeBand={currentEmployeeBand}
+          bandHistory={employeeBandHistory}
           isEditing={editingTabs.employment}
           options={employmentOptions}
           saving={savingSection === 'employment'}
@@ -3005,6 +3071,9 @@ export function EmployeeDetail({
                     employeeCode: employmentForm.employeeCode || null,
                     joinDate: employmentForm.joinDate || null,
                     joiningCompanyName: employmentForm.joiningCompanyName || null,
+                    employeeBandId: employmentForm.employeeBandId || null,
+                    bandEffectiveFrom: employmentForm.bandEffectiveFrom || null,
+                    bandChangeReason: employmentForm.bandChangeReason || null,
                     designation: employmentForm.designation || null,
                     departmentId: employmentForm.departmentId || null,
                     office: employmentForm.office || null,
@@ -4257,6 +4326,8 @@ function PersonalTab({
 type EmploymentTabProps = {
   error: string | null;
   form: EmploymentForm;
+  currentEmployeeBand: EmployeeBandHistoryItem | null;
+  bandHistory: EmployeeBandHistoryItem[];
   options: EmployeeEditorOptions;
   isEditing: boolean;
   saving: boolean;
@@ -4269,6 +4340,8 @@ type EmploymentTabProps = {
 function EmploymentTab({
   error,
   form,
+  currentEmployeeBand,
+  bandHistory,
   options,
   isEditing,
   saving,
@@ -4344,6 +4417,21 @@ function EmploymentTab({
                 {normalizeEmploymentOptions(options).employmentTypes.map((employmentType) => (
                   <option key={employmentType.value} value={employmentType.value}>
                     {employmentType.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Employee band
+              <select
+                value={form.employeeBandId}
+                onChange={(event) => { onChange({ employeeBandId: event.target.value }); }}
+                className="control-input"
+              >
+                <option value="">No employee band linked</option>
+                {normalizeEmploymentOptions(options).employeeBands.map((employeeBand) => (
+                  <option key={employeeBand.id} value={employeeBand.id}>
+                    {employeeBand.code} - {employeeBand.name}
                   </option>
                 ))}
               </select>
@@ -4448,6 +4536,14 @@ function EmploymentTab({
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Band effective from
+              <FormattedDateInput
+                value={form.bandEffectiveFrom}
+                onChange={(event) => { onChange({ bandEffectiveFrom: event.target.value }); }}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Planned confirmation date
               <FormattedDateInput
                 value={form.plannedConfirmationDate}
@@ -4481,6 +4577,76 @@ function EmploymentTab({
                 className="control-input"
               />
             </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+              Band change reason
+              <textarea
+                value={form.bandChangeReason}
+                onChange={(event) => { onChange({ bandChangeReason: event.target.value }); }}
+                className="control-textarea"
+                placeholder="Optional note for why the band changed"
+              />
+            </label>
+          </div>
+          <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-subtle)] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Current employee band</p>
+                <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                  {currentEmployeeBand
+                    ? `${currentEmployeeBand.employeeBand.code} - ${currentEmployeeBand.employeeBand.name}`
+                    : 'No band assigned yet.'}
+                </p>
+                {currentEmployeeBand?.reason ? (
+                  <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                    Reason: {currentEmployeeBand.reason}
+                  </p>
+                ) : null}
+              </div>
+              {currentEmployeeBand ? (
+                <p className="text-xs text-[color:var(--text-soft)]">
+                  Effective from {formatDisplayDate(currentEmployeeBand.effectiveFrom)}
+                </p>
+              ) : null}
+            </div>
+            <div className="mt-4 space-y-3">
+              <p className="text-sm font-semibold text-slate-900">Band history</p>
+              {bandHistory.length === 0 ? (
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  No employee-band history recorded yet.
+                </p>
+              ) : (
+                bandHistory.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="rounded-2xl border border-[color:var(--border)] bg-white p-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">
+                          {entry.employeeBand.code} - {entry.employeeBand.name}
+                        </p>
+                        <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                          {formatDisplayDate(entry.effectiveFrom)}
+                          {entry.effectiveTo ? ` to ${formatDisplayDate(entry.effectiveTo)}` : ' onward'}
+                        </p>
+                      </div>
+                      <span
+                        className={
+                          entry.employeeBand.status === 'active'
+                            ? 'status-pill-success'
+                            : 'status-pill-neutral'
+                        }
+                      >
+                        {entry.employeeBand.status}
+                      </span>
+                    </div>
+                    {entry.reason ? (
+                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">{entry.reason}</p>
+                    ) : null}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
           </fieldset>
           {isEditing ? (
