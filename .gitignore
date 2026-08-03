@@ -30,3 +30,5 @@ tsconfig.tsbuildinfo
 *.env
 
 *.staging
+next-env.d.ts
+next-env.d.ts

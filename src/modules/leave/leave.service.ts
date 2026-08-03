@@ -1400,6 +1400,7 @@ const getCurrentYearLeaveTypeUsage = async (
     },
     select: {
       totalDays: true,
+      paidDays: true,
       request: {
         select: {
           leaveTypeId: true,
