@@ -6,12 +6,12 @@
   "scripts": {
     "postinstall": "prisma generate",
     "dev": "next dev",
-    "prebuild": "prisma generate",
     "build": "next build --webpack",
     "prebuild:only": "prisma generate",
     "build:only": "next build --webpack",
     "start": "next start",
     "lint": "eslint .",
+    "db:generate": "prisma generate",
     "infra:up": "docker compose up -d",
     "infra:down": "docker compose down",
     "db:push": "prisma db push",
