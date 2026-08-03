@@ -209,6 +209,13 @@ export function WorkspaceProjectTasks({
   const [listError, setListError] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
 
+  const taskCreationDisabledReason =
+    categories.length === 0
+      ? 'Create a work category before adding a task.'
+      : employees.length === 0
+        ? 'Add an active project team member before creating a task.'
+        : null;
+
   const listRequestIdRef = useRef(0);
   const detailRequestIdRef = useRef(0);
   const listErrorRef = useRef<HTMLParagraphElement | null>(null);
@@ -514,7 +521,9 @@ export function WorkspaceProjectTasks({
           <button
             type="button"
             className="btn-primary !rounded-xl !px-4 !py-2.5"
-            disabled={categories.length === 0 || employees.length === 0}
+            disabled={taskCreationDisabledReason !== null}
+            title={taskCreationDisabledReason ?? undefined}
+            aria-describedby={taskCreationDisabledReason ? 'new-task-disabled-hint' : undefined}
             onClick={() => {
               setListError(null);
               setCreateTaskType('normal');
@@ -526,8 +535,15 @@ export function WorkspaceProjectTasks({
         ) : null}
       </div>
 
-      {canManage && categories.length === 0 ? (
-        <p className="feedback-warning">Add a work category before creating the first task.</p>
+      {canManage && taskCreationDisabledReason ? (
+        <p id="new-task-disabled-hint" className="feedback-warning">
+          {taskCreationDisabledReason}{' '}
+          {categories.length === 0 ? (
+            <a href="#categories" className="font-semibold underline underline-offset-2">
+              Go to Categories
+            </a>
+          ) : null}
+        </p>
       ) : null}
       {listError && !createOpen && !editingTask ? (
         <p ref={listErrorRef} className="feedback-error" role="alert">
