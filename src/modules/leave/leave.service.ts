@@ -12,6 +12,7 @@ import type {
   PlatformAdminSession,
   TenantScopedSession
 } from '@/modules/auth-session/types';
+import { attendanceUtils } from '@/modules/attendance/attendance.service';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import {
   buildLeaveAccountingPlan,
@@ -938,6 +939,89 @@ const getDateKeysBetween = (startDate: Date, endDate: Date) => {
   return dates;
 };
 
+const getRequestedFullDayLeaveDateKeys = (
+  accountingDays: Array<{ dateKey: string; weight: number }>
+) =>
+  accountingDays
+    .filter((day) => day.weight >= 0.9999)
+    .map((day) => day.dateKey);
+
+const getRequestedFullDayDatesWithPresentAttendance = async (input: {
+  tenantId: string;
+  employeeId: string;
+  businessDateKeys: string[];
+  ctx: LeaveContext;
+}) => {
+  if (input.businessDateKeys.length === 0) {
+    return [];
+  }
+
+  const attendanceDays = await prisma.attendanceDay.findMany({
+    where: {
+      tenantId: input.tenantId,
+      employeeId: input.employeeId,
+      businessDateKey: {
+        in: input.businessDateKeys
+      },
+      sessions: {
+        some: {}
+      }
+    },
+    include: {
+      sessions: {
+        include: {
+          breaks: true,
+          breakSkipLogs: true
+        },
+        orderBy: {
+          loginAt: 'asc'
+        }
+      }
+    }
+  });
+
+  const blockedDateKeys: string[] = [];
+
+  for (const attendanceDay of attendanceDays) {
+    const resolution = await resolveWorkScheduleForEmployee(
+      input.employeeId,
+      attendanceDay.businessDate,
+      input.ctx
+    ).catch(() => null);
+
+    if (!resolution) {
+      continue;
+    }
+
+    const scheduleDay = attendanceUtils.getScheduleDaySnapshot(
+      {
+        source: resolution.source,
+        sourceLabel: resolution.sourceLabel,
+        assignmentId: resolution.assignmentId,
+        effectiveFrom: '',
+        effectiveTo: null,
+        workSchedule: resolution.workSchedule
+      },
+      attendanceDay.businessDateKey
+    );
+    const attendanceState = attendanceUtils.buildAttendanceState(
+      attendanceDay,
+      new Date(`${attendanceDay.businessDateKey}T23:59:59.999Z`)
+    );
+    const classification = attendanceUtils.classifyAttendanceDayResult({
+      totalWorkedMinutes: attendanceState.totalWorkedMinutes,
+      totalBreakMinutes: attendanceState.totalBreakMinutes,
+      scheduleDay
+    });
+
+    if (classification.dayResult === 'full_day') {
+      blockedDateKeys.push(attendanceDay.businessDateKey);
+    }
+  }
+
+  return blockedDateKeys.sort();
+};
+
 const applyHalfDayPlacementToAccountingDays = <
   T extends {
     counted: boolean;
@@ -1222,18 +1306,31 @@ const formatLeaveDayCount = (value: number) => {
   return Number.isInteger(rounded) ? String(rounded) : String(rounded).replace(/\.0+$/, '');
 };
 
+const getLeaveTypeUsageAmount = (
+  leaveType: Pick<ActiveLeaveType, 'isPaid' | 'countsTowardBalance'>,
+  allocation: {
+    totalDays: { toNumber(): number } | number;
+    paidDays: { toNumber(): number } | number;
+  }
+) =>
+  leaveType.isPaid && leaveType.countsTowardBalance
+    ? toAccountingNumber(allocation.paidDays)
+    : toAccountingNumber(allocation.totalDays);
+
 const getYearlyLeaveTypeUsage = async (
   tenantId: string,
   employeeId: string,
-  leaveTypeIds: string[],
-  leaveTypeValues: string[],
+  leaveType: Pick<ActiveLeaveType, 'id' | 'code' | 'name' | 'isPaid' | 'countsTowardBalance'>,
   leaveYears: number[]
 ) => {
   if (leaveYears.length === 0) {
     return new Map<number, number>();
   }
 
-  const leaveTypeMatchClauses = buildLeaveTypeMatchClauses(leaveTypeIds, leaveTypeValues);
+  const leaveTypeMatchClauses = buildLeaveTypeMatchClauses(
+    [leaveType.id],
+    [leaveType.name, leaveType.code]
+  );
 
   const allocations = await prisma.leaveRequestAllocation.findMany({
     where: {
@@ -1256,14 +1353,15 @@ const getYearlyLeaveTypeUsage = async (
     },
     select: {
       leaveYear: true,
-      totalDays: true
+      totalDays: true,
+      paidDays: true
     }
   });
 
   return allocations.reduce((usage, allocation) => {
     usage.set(
       allocation.leaveYear,
-      (usage.get(allocation.leaveYear) ?? 0) + toAccountingNumber(allocation.totalDays)
+      (usage.get(allocation.leaveYear) ?? 0) + getLeaveTypeUsageAmount(leaveType, allocation)
     );
     return usage;
   }, new Map<number, number>());
@@ -1312,10 +1410,25 @@ const getCurrentYearLeaveTypeUsage = async (
   });
 
   return allocations.reduce((usage, allocation) => {
+    const matchedLeaveType = allocation.request.leaveTypeId
+      ? leaveTypes.find((leaveType) => leaveType.id === allocation.request.leaveTypeId) ?? null
+      : leaveTypes.find((leaveType) => {
+          const requestLeaveTypeKey = normalizeLeaveTypeLookupKey(allocation.request.leaveType);
+          return (
+            normalizeLeaveTypeLookupKey(leaveType.code) === requestLeaveTypeKey ||
+            normalizeLeaveTypeLookupKey(leaveType.name) === requestLeaveTypeKey
+          );
+        }) ?? null;
     const key = allocation.request.leaveTypeId
       ? allocation.request.leaveTypeId
       : normalizeLeaveTypeLookupKey(allocation.request.leaveType);
-    usage.set(key, (usage.get(key) ?? 0) + toAccountingNumber(allocation.totalDays));
+    usage.set(
+      key,
+      (usage.get(key) ?? 0) +
+        (matchedLeaveType
+          ? getLeaveTypeUsageAmount(matchedLeaveType, allocation)
+          : toAccountingNumber(allocation.totalDays))
+    );
     return usage;
   }, new Map<string, number>());
 };
@@ -1709,6 +1822,20 @@ const evaluateLeaveRequest = async (
     halfDayPlacement
   );
   const countedLeaveDays = accountingDays.reduce((total, day) => total + day.weight, 0);
+  const requestedFullDayLeaveDateKeys = getRequestedFullDayLeaveDateKeys(accountingDays);
+  const fullDayAttendanceConflicts = await getRequestedFullDayDatesWithPresentAttendance({
+    tenantId: parsedInput.tenantId,
+    employeeId: employee.id,
+    businessDateKeys: requestedFullDayLeaveDateKeys,
+    ctx
+  });
+
+  if (fullDayAttendanceConflicts.length > 0) {
+    blocks.push(
+      `Full-day leave cannot be applied on dates already marked Present: ${fullDayAttendanceConflicts.join(', ')}.`
+    );
+  }
+
   const balance = await prisma.$transaction(
     (tx) => refreshEmployeeLeaveBalanceSnapshot(tx, parsedInput.tenantId, employee.id, new Date(), policy),
     {
@@ -1748,8 +1875,7 @@ const evaluateLeaveRequest = async (
   const yearlyUsageByLeaveYear = await getYearlyLeaveTypeUsage(
     parsedInput.tenantId,
     employee.id,
-    [leaveType.id],
-    [leaveType.name, leaveType.code],
+    leaveType,
     requestedLeaveYears
   );
   const leaveTypeUsage = await getCurrentYearLeaveTypeUsage(
@@ -1787,8 +1913,10 @@ const evaluateLeaveRequest = async (
   if (leaveType.yearlyAllocatedDays !== null) {
     for (const segment of accountingPlan.segments) {
       const usedDays = yearlyUsageByLeaveYear.get(segment.leaveYear) ?? 0;
+      const requestedUsageDays =
+        leaveType.isPaid && leaveType.countsTowardBalance ? segment.paidDays : segment.totalDays;
 
-      if (usedDays + segment.totalDays > leaveType.yearlyAllocatedDays + 0.0001) {
+      if (usedDays + requestedUsageDays > leaveType.yearlyAllocatedDays + 0.0001) {
         blocks.push(
           `${leaveType.code} has a yearly allocation of ${formatLeaveDayCount(leaveType.yearlyAllocatedDays)} day${leaveType.yearlyAllocatedDays === 1 ? '' : 's'} for leave year ${String(segment.leaveYear)}. You have already used ${formatLeaveDayCount(usedDays)} day${usedDays === 1 ? '' : 's'}, so this request would exceed the limit.`
         );
@@ -2009,6 +2137,14 @@ export const submitLeaveRequest = async (
         reason: 'Tenant admin created leave as approved'
       });
     }
+
+    await refreshEmployeeLeaveBalanceSnapshot(
+      tx,
+      parsedInput.tenantId,
+      employee.id,
+      new Date(),
+      policy
+    );
 
     return createdRequest;
     },
@@ -2486,6 +2622,14 @@ export const reviewManagerApprovalRequest = async (
       });
     }
 
+    await refreshEmployeeLeaveBalanceSnapshot(
+      tx,
+      parsedInput.tenantId,
+      request.employeeId,
+      new Date(),
+      policy
+    );
+
     return nextRequest;
   });
 
@@ -2532,6 +2676,7 @@ export const reviewLeaveRequest = async (
   ensureTenantAdmin(ctx);
   const parsedInput = reviewLeaveRequestSchema.parse(input);
   ensureTenantScope(parsedInput.tenantId, ctx);
+  const policy = await getEffectiveLeavePolicy(parsedInput.tenantId);
 
   const request = await prisma.leaveRequest.findFirst({
     where: {
@@ -2603,6 +2748,14 @@ export const reviewLeaveRequest = async (
       });
     }
 
+    await refreshEmployeeLeaveBalanceSnapshot(
+      tx,
+      parsedInput.tenantId,
+      request.employeeId,
+      new Date(),
+      policy
+    );
+
     return nextRequest;
   });
 
@@ -2649,6 +2802,7 @@ export const cancelLeaveRequest = async (
   const session = ensureTenantSession(ctx);
   const parsedInput = cancelLeaveRequestSchema.parse(input);
   ensureTenantScope(parsedInput.tenantId, ctx);
+  const policy = await getEffectiveLeavePolicy(parsedInput.tenantId);
 
   const request = await prisma.leaveRequest.findFirst({
     where: {
@@ -2755,6 +2909,14 @@ export const cancelLeaveRequest = async (
       reason: cancelReason,
       source: 'cancelled'
     });
+
+    await refreshEmployeeLeaveBalanceSnapshot(
+      tx,
+      parsedInput.tenantId,
+      request.employeeId,
+      new Date(),
+      policy
+    );
 
     return nextRequest;
   });
@@ -2893,5 +3055,6 @@ export const getEmployeePendingLeaveCount = async (
 export const leaveUtils = {
   isOffDayDate,
   getOccurrenceNumberInMonthFromDate,
-  isOffDayByResolvedWorkSchedule
+  isOffDayByResolvedWorkSchedule,
+  getLeaveTypeUsageAmount
 };

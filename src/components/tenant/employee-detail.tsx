@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
+import { buildEmployeeLeaveBalanceSummaryRows } from '@/components/tenant/employee-leave-balance-summary';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 import { LeaveImportPanel } from '@/components/tenant/leave-import-panel';
@@ -5171,56 +5172,7 @@ function LeaveTab({
       return [];
     }
 
-    const rows = data.bucketBalances.map((bucket) => {
-      const startingAndAdjustments = bucket.openingBalance + bucket.correction;
-      const totalCredit =
-        bucket.openingBalance +
-        bucket.correction +
-        bucket.carryForward +
-        bucket.accrued +
-        bucket.released;
-      const totalDebit = bucket.pendingReserved + bucket.approvedConsumed + bucket.loPDays;
-
-      return {
-        id: bucket.bucketId,
-        label: bucket.bucketCode || bucket.bucketName,
-        openingBalance: startingAndAdjustments,
-        carryForward: bucket.carryForward,
-        accrued: bucket.accrued,
-        released: bucket.released,
-        totalCredit,
-        reserved: bucket.pendingReserved,
-        consumed: bucket.approvedConsumed,
-        loPDays: bucket.loPDays,
-        totalDebit,
-        availablePaid: bucket.availablePaid,
-        isTotal: false
-      };
-    });
-
-    rows.push({
-      id: 'total',
-      label: 'Total',
-      openingBalance: data.balance.openingBalance + data.balance.correction,
-      carryForward: data.balance.carryForward,
-      accrued: data.balance.accrued,
-      released: data.balance.released,
-      totalCredit:
-        data.balance.openingBalance +
-        data.balance.correction +
-        data.balance.carryForward +
-        data.balance.accrued +
-        data.balance.released,
-      reserved: data.balance.pendingReserved,
-      consumed: data.balance.approvedConsumed,
-      loPDays: data.balance.loPDays,
-      totalDebit:
-        data.balance.pendingReserved + data.balance.approvedConsumed + data.balance.loPDays,
-      availablePaid: data.balance.availablePaid,
-      isTotal: true
-    });
-
-  return rows;
+    return buildEmployeeLeaveBalanceSummaryRows(data);
   }, [data]);
 
   const bucketOptions = data?.bucketBalances ?? [];
