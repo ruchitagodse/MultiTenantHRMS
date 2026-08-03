@@ -53,6 +53,7 @@ export function EmployeePhotoUploader({
   displayName,
   profilePhotoUrl,
   pending,
+  readOnly = false,
   onFileSelected,
   onRemove,
   onDownload,
@@ -62,6 +63,7 @@ export function EmployeePhotoUploader({
   displayName: string;
   profilePhotoUrl?: string | null;
   pending: boolean;
+  readOnly?: boolean;
   onFileSelected: (file: File) => void;
   onRemove: () => void;
   onDownload?: () => void;
@@ -87,7 +89,7 @@ export function EmployeePhotoUploader({
             <button
               type="button"
               className="btn-secondary !rounded-full !px-4 !py-2"
-              disabled={pending}
+              disabled={pending || readOnly}
               onClick={() => {
                 inputRef.current?.click();
               }}
@@ -109,7 +111,7 @@ export function EmployeePhotoUploader({
                 <button
                   type="button"
                   className="btn-secondary !rounded-full !px-4 !py-2 text-red-700"
-                  disabled={pending}
+                  disabled={pending || readOnly}
                   onClick={onRemove}
                 >
                   Remove
@@ -123,6 +125,7 @@ export function EmployeePhotoUploader({
         ref={inputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp"
+        disabled={readOnly}
         className="sr-only"
         onChange={(event) => {
           const file = event.target.files?.[0] ?? null;

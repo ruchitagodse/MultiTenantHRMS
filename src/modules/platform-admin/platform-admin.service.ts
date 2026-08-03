@@ -551,24 +551,36 @@ export const assignInitialTenantAdmin = async (
     );
   }
 
-  const membership = await prisma.membership.upsert({
+  const existingMembership = await prisma.membership.findFirst({
     where: {
-      tenantId_userId: {
-        tenantId: tenant.id,
-        userId: user.id
-      }
-    },
-    update: {
-      role: 'tenant_admin' satisfies MembershipRole,
-      status: 'active' satisfies MembershipStatus
-    },
-    create: {
       tenantId: tenant.id,
       userId: user.id,
-      role: 'tenant_admin' satisfies MembershipRole,
-      status: 'active' satisfies MembershipStatus
+      archivedAt: null
+    },
+    select: {
+      id: true
     }
   });
+
+  const membership = existingMembership
+    ? await prisma.membership.update({
+        where: {
+          id: existingMembership.id
+        },
+        data: {
+          role: 'tenant_admin' satisfies MembershipRole,
+          status: 'active' satisfies MembershipStatus,
+          archivedAt: null
+        }
+      })
+    : await prisma.membership.create({
+        data: {
+          tenantId: tenant.id,
+          userId: user.id,
+          role: 'tenant_admin' satisfies MembershipRole,
+          status: 'active' satisfies MembershipStatus
+        }
+      });
 
   await Promise.all([
     writeMembershipAccessState({

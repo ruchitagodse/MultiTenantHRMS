@@ -389,7 +389,8 @@ const listEmployeesFiltersSchema = z.object({
   office: z.string().trim().optional(),
   jobTitle: z.string().trim().optional(),
   employeeStatus: employeeStatusSchema.optional(),
-  includeOtherStatuses: z.boolean().optional().default(false)
+  includeOtherStatuses: z.boolean().optional().default(false),
+  includeArchived: z.boolean().optional().default(false)
 });
 
 const ensureTenantScope = (tenantId: string, ctx: EmployeeContext) => {
@@ -662,10 +663,8 @@ const resolveAccountState = ({
   }
 
   if (
-    membership?.status === 'disabled' &&
-    !allowPasswordLogin &&
-    !allowGoogleLogin &&
-    !allowMicrosoftLogin
+    membership?.status === 'disabled' ||
+    membership?.status === 'archived'
   ) {
     return 'disabled' as const;
   }
@@ -781,6 +780,7 @@ const employeeDetailSelect = {
   id: true,
   tenantId: true,
   membershipId: true,
+  archivedAt: true,
   departmentId: true,
   officeId: true,
   jobTitleId: true,
@@ -848,6 +848,7 @@ const employeeSummarySelect = {
   id: true,
   tenantId: true,
   membershipId: true,
+  archivedAt: true,
   departmentId: true,
   officeId: true,
   jobTitleId: true,
@@ -1151,6 +1152,8 @@ const formatEmployeeSummary = (
     employeeStatusLabel: formatEmployeeStatusLabel(resolvedEmployeeStatus),
     accountState,
     accountStateLabel: formatAccountStateLabel(accountState),
+    isArchived: Boolean(employee.archivedAt),
+    archivedAt: formatDate(employee.archivedAt),
     accessRole: employee.accessRole ?? 'employee',
     allowPasswordLogin: employee.allowPasswordLogin,
     allowGoogleLogin: employee.allowGoogleLogin,
@@ -1808,6 +1811,7 @@ const assertEmployeeUniqueness = async ({
   const duplicateEmployee = await prisma.employee.findFirst({
     where: {
       tenantId,
+      archivedAt: null,
       id: employeeId
         ? {
             not: employeeId
@@ -1873,7 +1877,8 @@ const getFilterOptions = async (tenantId: string) => {
   const [employees, offices, jobTitles] = await Promise.all([
     prisma.employee.findMany({
       where: {
-        tenantId
+        tenantId,
+        archivedAt: null
       },
       select: {
         officeId: true,
@@ -1996,6 +2001,7 @@ export const getEmployeeEditorOptions = async (
     prisma.employee.findMany({
       where: {
         tenantId,
+        archivedAt: null,
         employmentStatus: {
           not: 'terminated'
         }
@@ -2063,6 +2069,7 @@ export const listEmployees = async (
   const employees = await prisma.employee.findMany({
     where: {
       tenantId: parsedInput.tenantId,
+      ...(parsedInput.includeArchived ? {} : { archivedAt: null }),
       ...(parsedInput.search
         ? {
             OR: [

@@ -12,7 +12,7 @@ import {
 type MembershipOption = {
   id: string;
   role: 'tenant_admin' | 'employee' | 'platform_admin';
-  status: 'active' | 'invited' | 'disabled';
+  status: 'active' | 'invited' | 'disabled' | 'archived';
   user: {
     email: string;
     displayName: string;

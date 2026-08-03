@@ -473,6 +473,22 @@ type EmployeeEditorOptions = {
   employmentTypes: EmploymentTypeOption[];
 };
 
+type EmployeeRejoinHistoryItem = {
+  id: string;
+  displayName: string;
+  email: string;
+  employeeCode: string | null;
+  employeeStatus: EmployeeStatus;
+  employmentStatus: EmploymentStatus;
+  joinDate: string | null;
+  archivedAt: string | null;
+};
+
+type EmployeeRejoinHistoryResponse = {
+  employee: EmployeeRejoinHistoryItem | null;
+  history: EmployeeRejoinHistoryItem[];
+};
+
 export type EmployeeDetailInitialData = {
   shell: {
     id: string;
@@ -998,12 +1014,14 @@ const renderEditModeActions = ({
   isEditing,
   saving,
   onStartEdit,
-  onCancelEdit
+  onCancelEdit,
+  canEdit = true
 }: {
   isEditing: boolean;
   saving: boolean;
   onStartEdit: () => void;
   onCancelEdit: () => void;
+  canEdit?: boolean;
 }) =>
   isEditing ? (
     <button
@@ -1013,6 +1031,14 @@ const renderEditModeActions = ({
       className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
     >
       Cancel
+    </button>
+  ) : !canEdit ? (
+    <button
+      type="button"
+      disabled
+      className="btn-secondary cursor-not-allowed opacity-60"
+    >
+      History only
     </button>
   ) : (
     <button type="button" onClick={onStartEdit} className="btn-secondary">
@@ -1110,6 +1136,9 @@ export function EmployeeDetail({
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(
     null
   );
+  const [rejoinHistory, setRejoinHistory] = useState<EmployeeRejoinHistoryItem[]>([]);
+  const [rejoinHistoryLoading, setRejoinHistoryLoading] = useState(false);
+  const [rejoinHistoryError, setRejoinHistoryError] = useState<string | null>(null);
   const [tabState, setTabState] = useState<Record<EmployeeTab, TabState>>({
     general: {
       loaded: Boolean(initialGeneral),
@@ -1129,6 +1158,16 @@ export function EmployeeDetail({
     scheduleOverride: { loaded: false, loading: false, error: null },
     assets: { loaded: false, loading: false, error: null }
   });
+  const currentCycle = useMemo(() => {
+    const activeCycle = rejoinHistory.find(
+      (entry) => entry.employeeStatus === 'active' && entry.employmentStatus === 'active'
+    );
+
+    return activeCycle ?? rejoinHistory[rejoinHistory.length - 1] ?? null;
+  }, [rejoinHistory]);
+  const isHistoricalRecord = rejoinHistory.length > 1 && currentCycle?.id !== employeeId;
+  const historicalRecordMessage =
+    'You are viewing a historical employee cycle. Open the current cycle to edit this employee.';
 
   const [generalForm, setGeneralForm] = useState<GeneralForm>({
     namePrefix: (initialGeneral?.namePrefix ?? ''),
@@ -1714,6 +1753,39 @@ export function EmployeeDetail({
   }, [initialData, loadTab]);
 
   useEffect(() => {
+    let cancelled = false;
+
+    setRejoinHistoryLoading(true);
+    setRejoinHistoryError(null);
+
+    startTransition(async () => {
+      try {
+        const response = await requestJson<EmployeeRejoinHistoryResponse>(
+          `/api/tenant/employees/${employeeId}/rejoin-history`
+        );
+
+        if (!cancelled) {
+          setRejoinHistory(response.history);
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setRejoinHistoryError(
+            loadError instanceof Error ? loadError.message : 'Unable to load rejoin history'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setRejoinHistoryLoading(false);
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [employeeId]);
+
+  useEffect(() => {
     const timeoutId = window.setTimeout(() => {
       setTimezoneOptions((current) => mergeTimezoneOptions(current, getTimezoneOptions()));
     }, 0);
@@ -1749,7 +1821,21 @@ export function EmployeeDetail({
     profilePhotoDownloadPending
   ]);
 
+  const blockHistoricalMutation = useCallback(
+    (tab: EmployeeTab, message = historicalRecordMessage) => {
+      setStatusMessage(message);
+      updateTabState(tab, { error: message });
+      return true;
+    },
+    [historicalRecordMessage, updateTabState]
+  );
+
   const startEditingTab = useCallback((tab: EditControlledTab) => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation(tab);
+      return;
+    }
+
     setStatusMessage(null);
     updateTabState(tab, { error: null });
     setEditingTabs((current) => ({
@@ -1757,7 +1843,7 @@ export function EmployeeDetail({
       ...current,
       [tab]: true
     }));
-  }, [updateTabState]);
+  }, [blockHistoricalMutation, isHistoricalRecord, updateTabState]);
 
   const startPayrollEditing = useCallback(() => {
     const currentAssignment = getPrimaryPayrollAssignment(payrollAssignments);
@@ -1847,6 +1933,11 @@ export function EmployeeDetail({
       body: Record<string, unknown>,
       successMessage: string
     ) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation(tab);
+        return;
+      }
+
       updateTabState(tab, { error: null });
       setStatusMessage(null);
       setSavingSection(tab);
@@ -1887,11 +1978,16 @@ export function EmployeeDetail({
         }
       });
     },
-    [employeeId, finishEditingTab, loadTab, updateTabState]
+    [blockHistoricalMutation, employeeId, finishEditingTab, isHistoricalRecord, loadTab, updateTabState]
   );
 
   const uploadProfilePhoto = useCallback(
     (file: File) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation(activeTab);
+        return;
+      }
+
       setStatusMessage(null);
 
       startTransition(async () => {
@@ -1920,10 +2016,15 @@ export function EmployeeDetail({
         }
       });
     },
-    [activeTab, employeeId, updateTabState]
+    [activeTab, blockHistoricalMutation, employeeId, isHistoricalRecord, updateTabState]
   );
 
   const removeProfilePhoto = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation(activeTab);
+      return;
+    }
+
     setStatusMessage(null);
 
     startTransition(async () => {
@@ -1951,9 +2052,14 @@ export function EmployeeDetail({
         });
       }
     });
-  }, [activeTab, employeeId, updateTabState]);
+  }, [activeTab, blockHistoricalMutation, employeeId, isHistoricalRecord, updateTabState]);
 
   const saveBankingSection = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('banking');
+      return;
+    }
+
     updateTabState('banking', { error: null });
     setStatusMessage(null);
     setSavingSection('banking');
@@ -2000,10 +2106,24 @@ export function EmployeeDetail({
         setSavingSection(null);
       }
     });
-  }, [bankingForm, cancelledChequeFile, employeeId, finishEditingTab, loadTab, updateTabState]);
+  }, [
+    bankingForm,
+    blockHistoricalMutation,
+    cancelledChequeFile,
+    employeeId,
+    finishEditingTab,
+    isHistoricalRecord,
+    loadTab,
+    updateTabState
+  ]);
 
   const saveEmployeeScheduleOverride = useCallback(
     (endExisting = false) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation('scheduleOverride');
+        return;
+      }
+
       updateTabState('scheduleOverride', { error: null });
       setStatusMessage(null);
       setSavingSection('scheduleOverride');
@@ -2079,11 +2199,18 @@ export function EmployeeDetail({
       scheduleForm.effectiveFrom,
       scheduleForm.effectiveTo,
       scheduleForm.workScheduleId,
-      updateTabState
+      updateTabState,
+      blockHistoricalMutation,
+      isHistoricalRecord
     ]
   );
 
   const openCreateDocumentForm = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     const defaultCategory = documentCategories[0];
     setDocumentFormMode('create');
     setEditingDocumentId(null);
@@ -2096,9 +2223,14 @@ export function EmployeeDetail({
     setDocumentDraftFiles([]);
     setDocumentRemovedAttachmentIds([]);
     setShowAddDocumentForm(true);
-  }, [documentCategories]);
+  }, [blockHistoricalMutation, documentCategories, isHistoricalRecord]);
 
   const openEditDocumentForm = useCallback((document: EmployeeDocument) => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     setDocumentFormMode('edit');
     setEditingDocumentId(document.id);
     setDocumentForm({
@@ -2110,9 +2242,14 @@ export function EmployeeDetail({
     setDocumentDraftFiles([]);
     setDocumentRemovedAttachmentIds([]);
     setShowAddDocumentForm(true);
-  }, []);
+  }, [blockHistoricalMutation, isHistoricalRecord]);
 
   const addDocumentDraftFiles = useCallback((files: File[]) => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     if (files.length === 0) {
       return;
     }
@@ -2136,21 +2273,36 @@ export function EmployeeDetail({
         file
       }))
     ]);
-  }, [updateTabState]);
+  }, [blockHistoricalMutation, isHistoricalRecord, updateTabState]);
 
   const removeDocumentDraftFile = useCallback((draftFileId: string) => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     setDocumentDraftFiles((current) => current.filter((item) => item.id !== draftFileId));
-  }, []);
+  }, [blockHistoricalMutation, isHistoricalRecord]);
 
   const toggleDocumentAttachmentRemoval = useCallback((attachmentId: string) => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     setDocumentRemovedAttachmentIds((current) =>
       current.includes(attachmentId)
         ? current.filter((id) => id !== attachmentId)
         : [...current, attachmentId]
     );
-  }, []);
+  }, [blockHistoricalMutation, isHistoricalRecord]);
 
   const saveDocument = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     updateTabState('documents', { error: null });
     setStatusMessage(null);
 
@@ -2236,11 +2388,18 @@ export function EmployeeDetail({
     editingDocumentId,
     employeeId,
     loadTab,
-    updateTabState
+    updateTabState,
+    blockHistoricalMutation,
+    isHistoricalRecord
   ]);
 
   const archiveDocument = useCallback(
     (documentId: string) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation('documents');
+        return;
+      }
+
       updateTabState('documents', { error: null });
       setStatusMessage(null);
       setSavingSection('documents');
@@ -2271,10 +2430,15 @@ export function EmployeeDetail({
         }
       });
     },
-    [employeeId, loadTab, updateTabState]
+    [blockHistoricalMutation, employeeId, isHistoricalRecord, loadTab, updateTabState]
   );
 
   const savePayrollAssignment = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('payroll');
+      return;
+    }
+
     updateTabState('payroll', { error: null });
     setStatusMessage(null);
 
@@ -2333,11 +2497,18 @@ export function EmployeeDetail({
     payrollEditingAssignmentId,
     payrollStructures,
     updateTabState,
-    buildPayrollFormFromAssignment
+    buildPayrollFormFromAssignment,
+    blockHistoricalMutation,
+    isHistoricalRecord
   ]);
 
   const deletePayrollAssignment = useCallback(
     (assignment: PayrollAssignment) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation('payroll');
+        return;
+      }
+
       updateTabState('payroll', { error: null });
       setStatusMessage(null);
       confirmAction({
@@ -2366,10 +2537,15 @@ export function EmployeeDetail({
         }
       });
     },
-    [confirmAction, loadTab, updateTabState]
+    [blockHistoricalMutation, confirmAction, isHistoricalRecord, loadTab, updateTabState]
   );
 
   const saveLeaveOpeningBalance = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('leave');
+      return;
+    }
+
     updateTabState('leave', { error: null });
     setSavingSection('leave');
 
@@ -2403,9 +2579,22 @@ export function EmployeeDetail({
         setSavingSection(null);
       }
     });
-  }, [employeeId, finishEditingTab, leaveOpeningBalanceForm, loadTab, updateTabState]);
+  }, [
+    blockHistoricalMutation,
+    employeeId,
+    finishEditingTab,
+    isHistoricalRecord,
+    leaveOpeningBalanceForm,
+    loadTab,
+    updateTabState
+  ]);
 
   const saveLeaveManualAdjustment = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('leave');
+      return;
+    }
+
     updateTabState('leave', { error: null });
     setSavingSection('leave');
 
@@ -2441,9 +2630,22 @@ export function EmployeeDetail({
         setSavingSection(null);
       }
     });
-  }, [employeeId, finishEditingTab, leaveManualAdjustmentForm, loadTab, updateTabState]);
+  }, [
+    blockHistoricalMutation,
+    employeeId,
+    finishEditingTab,
+    isHistoricalRecord,
+    leaveManualAdjustmentForm,
+    loadTab,
+    updateTabState
+  ]);
 
   const runLeaveAccrual = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('leave');
+      return;
+    }
+
     updateTabState('leave', { error: null });
     setStatusMessage(null);
     setSavingSection('leave');
@@ -2467,7 +2669,7 @@ export function EmployeeDetail({
         setSavingSection(null);
       }
     });
-  }, [employeeId, loadTab, updateTabState]);
+  }, [blockHistoricalMutation, employeeId, isHistoricalRecord, loadTab, updateTabState]);
 
   if (!employeeShell) {
     return (
@@ -2499,8 +2701,76 @@ export function EmployeeDetail({
         onRemove={removeProfilePhoto}
         onDownload={downloadProfilePhoto}
         downloadPending={profilePhotoDownloadPending}
-        helperText="Visible in ESS profile, HR records, and celebration cards. JPG, PNG, or WebP up to 5 MB."
+        helperText={
+          isHistoricalRecord
+            ? 'Historical cycle view only. Open the current cycle to change the profile photo.'
+            : 'Visible in ESS profile, HR records, and celebration cards. JPG, PNG, or WebP up to 5 MB.'
+        }
+        readOnly={isHistoricalRecord}
       />
+
+      {isHistoricalRecord ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {historicalRecordMessage}
+        </div>
+      ) : null}
+
+      {rejoinHistoryLoading || rejoinHistoryError || rejoinHistory.length > 1 ? (
+        <SectionCard
+          title="Rejoin History"
+          description="Employee cycles for the same person, including previous historical records."
+        >
+          {rejoinHistoryLoading ? (
+            <p className="text-sm text-[color:var(--text-muted)]">Loading rejoin history...</p>
+          ) : rejoinHistoryError ? (
+            <p className="feedback-error">{rejoinHistoryError}</p>
+          ) : (
+            <div className="space-y-3">
+              {rejoinHistory.map((item, index) => {
+                const isViewing = item.id === employeeId;
+                const isCurrent =
+                  item.id === (currentCycle?.id ?? item.id);
+
+                return (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[1.25rem] border border-[color:var(--border)] bg-white px-4 py-4"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-slate-900">{item.displayName}</p>
+                        <span className={isCurrent ? 'status-pill-success' : 'status-pill-neutral'}>
+                          {isCurrent ? 'Current cycle' : 'Historical cycle'}
+                        </span>
+                        {isViewing && !isCurrent ? (
+                          <span className="status-pill-warning">Viewing</span>
+                        ) : null}
+                      </div>
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        {item.email}
+                        {item.employeeCode ? ` · ${item.employeeCode}` : ''}
+                      </p>
+                      <p className="text-xs text-[color:var(--text-muted)]">
+                        Status: {item.employeeStatus} · Employment: {item.employmentStatus}
+                        {item.joinDate ? ` · Joined ${formatDisplayDate(item.joinDate)}` : ''}
+                        {!isCurrent && item.archivedAt
+                          ? ` · Archived ${formatDisplayDate(item.archivedAt)}`
+                          : ''}
+                      </p>
+                    </div>
+                    <Link
+                      href={`/app/employees/${item.id}`}
+                      className="btn-secondary !rounded-full !px-4 !py-2 no-underline"
+                    >
+                      {isViewing ? 'Viewing' : 'Open record'}
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </SectionCard>
+      ) : null}
 
       <div className="border-b border-[color:var(--border)]">
         <div className="flex flex-wrap gap-6">

@@ -7,6 +7,8 @@ export type AttendanceAuditEntityType =
 export const TENANT_ATTENDANCE_AUDIT_ACTIONS = [
   'session_create',
   'session_update',
+  'session_cancel',
+  'work_mode_update',
   'break_create',
   'break_update',
   'correction_request_submit',
@@ -19,6 +21,8 @@ export type TenantAttendanceAuditAction = (typeof TENANT_ATTENDANCE_AUDIT_ACTION
 export const tenantAttendanceAuditActionLabels: Record<TenantAttendanceAuditAction, string> = {
   session_create: 'Session created',
   session_update: 'Session corrected',
+  session_cancel: 'Attendance cancelled',
+  work_mode_update: 'Work mode updated',
   break_create: 'Break created',
   break_update: 'Break corrected',
   correction_request_submit: 'Correction submitted',
