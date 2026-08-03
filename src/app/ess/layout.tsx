@@ -5,6 +5,7 @@ import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 import { getTodayAttendance } from '@/modules/attendance';
 import { getEssPortalContext } from '@/modules/ess-portal';
+import { resolveHireCapabilities } from '@/modules/hire';
 import { listScrumProjects } from '@/modules/scrum-task-management';
 import { getBrandingForTenant, getTenantSettings } from '@/modules/tenant-settings';
 import { NotFoundError } from '@/shared/errors';
@@ -14,6 +15,8 @@ import { canAccessWorkspaces as resolveCanAccessWorkspaces } from '@/modules/wor
 type EssLayoutProps = {
   children: React.ReactNode;
 };
+
+export const runtime = 'nodejs';
 
 export default async function EssLayout({ children }: EssLayoutProps) {
   const session = await getCurrentServerSession();
@@ -35,13 +38,24 @@ export default async function EssLayout({ children }: EssLayoutProps) {
   let canAccessProjects = false;
   let canAccessWorkspaces = false;
   let canAccessWorkManagement = false;
+  let canAccessHire = false;
+  let hireCaps: Awaited<ReturnType<typeof resolveHireCapabilities>> | null = null;
   let themeStyle: CSSProperties;
 
   try {
-    const [resolvedPortalContext, resolvedAttendance, projects, branding, resolvedSettings, workspaceProjects] = await Promise.all([
+    const [
+      resolvedPortalContext,
+      resolvedAttendance,
+      projects,
+      hireCapabilities,
+      branding,
+      resolvedSettings,
+      workspaceProjects
+    ] = await Promise.all([
       getEssPortalContext(tenantSession),
       getTodayAttendance(tenantSession),
       listScrumProjects(tenantSession.tenantId, tenantSession),
+      resolveHireCapabilities(tenantSession),
       getBrandingForTenant(tenantSession.tenantId),
       getTenantSettings(tenantSession.tenantId, tenantSession),
       resolveCanAccessWorkspaces(tenantSession)
@@ -51,6 +65,8 @@ export default async function EssLayout({ children }: EssLayoutProps) {
     canAccessProjects = projects.canCreateProject || projects.projects.length > 0;
     canAccessWorkspaces = workspaceProjects;
     canAccessWorkManagement = true;
+    canAccessHire = hireCapabilities.canAccessHireOperations;
+    hireCaps = hireCapabilities;
     themeStyle = buildTenantThemeVariables(branding) as CSSProperties;
     settings = resolvedSettings;
   } catch (error) {
@@ -75,7 +91,19 @@ export default async function EssLayout({ children }: EssLayoutProps) {
           membershipId: tenantSession.membershipId,
           canAccessProjects,
           canAccessWorkspaces,
-          canAccessWorkManagement
+          canAccessWorkManagement,
+          canAccessHire,
+          hireCapabilities: hireCaps
+            ? {
+                canManageHireClients: hireCaps.canManageHireClients,
+                canManageHireRecruitment: hireCaps.canManageHireRecruitment,
+                canManageHireOnboarding: hireCaps.canManageHireOnboarding,
+                canManageHireContracts: hireCaps.canManageHireContracts,
+                canRunHireFinance: hireCaps.canRunHireFinance,
+                canAccessHireOperations: hireCaps.canAccessHireOperations,
+                canManageHireMasters: hireCaps.canManageHireMasters
+              }
+            : undefined
         }}
         initialAttendance={attendance}
         initialDateTimeSettings={{

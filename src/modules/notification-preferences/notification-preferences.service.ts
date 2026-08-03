@@ -53,6 +53,13 @@ const preferenceCategories = [
     description: 'In-app notices when finalized payslips become available to employees.',
     emailSupported: false,
     inAppDefaultEnabled: false
+  },
+  {
+    category: 'hire',
+    label: 'Hire',
+    description: 'Recruitment, onboarding, contract, conversion, and finance workflow notifications.',
+    emailSupported: true,
+    inAppDefaultEnabled: true
   }
 ] as const;
 
@@ -63,7 +70,8 @@ const preferenceCategorySchema = z.enum([
   preferenceCategories[3].category,
   preferenceCategories[4].category,
   preferenceCategories[5].category,
-  preferenceCategories[6].category
+  preferenceCategories[6].category,
+  preferenceCategories[7].category
 ]);
 type NotificationChannel = 'in_app' | 'email';
 const upsertNotificationPreferencesSchema = z.object({

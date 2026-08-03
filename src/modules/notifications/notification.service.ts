@@ -12,7 +12,10 @@ import type {
 } from '@/modules/auth-session/types';
 import { getFirebaseAdminFirestore } from '@/modules/auth-session/firebase-admin';
 import { getFirebaseAdminMessaging } from '@/modules/auth-session/firebase-admin';
-import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
+import {
+  sendConfiguredEmail,
+  sendEmailJsTemplate
+} from '@/modules/email/emailjs-runtime';
 import { isNotificationChannelEnabled } from '@/modules/notification-preferences';
 import { getEnv } from '@/shared/config/env';
 import { prisma } from '@/shared/db/prisma';
@@ -44,7 +47,13 @@ const notifyEventSchema = z.object({
   title: z.string().trim().min(1).max(160),
   message: z.string().trim().min(1).max(500),
   actionUrl: z.string().trim().min(1).max(240).optional().nullable(),
-  metadata: z.record(z.unknown()).optional().default({})
+  metadata: z.record(z.unknown()).optional().default({}),
+  channelOverrides: z
+    .object({
+      inApp: z.boolean().optional(),
+      email: z.boolean().optional()
+    })
+    .optional()
 });
 
 const ensureTenantScope = (tenantId: string, ctx: NotificationContext) => {
@@ -61,6 +70,14 @@ const getExpiryDate = () => {
 
 const dedupe = (values: string[]) => Array.from(new Set(values.filter(Boolean)));
 
+const escapeHtml = (value: string) =>
+  value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+
 export const resolvePreferenceCategoryForEvent = (
   eventType: string
 ):
@@ -71,7 +88,12 @@ export const resolvePreferenceCategoryForEvent = (
   | 'helpdesk'
   | 'asset_management'
   | 'payroll'
+  | 'hire'
   | null => {
+  if (eventType.startsWith('hire.')) {
+    return 'hire';
+  }
+
   if (eventType.startsWith('asset.')) {
     return 'asset_management';
   }
@@ -127,6 +149,20 @@ export const resolveChannelsForEvent = async (
     inApp,
     email
   };
+};
+
+const buildGenericNotificationEmailHtml = (input: {
+  title: string;
+  message: string;
+  actionUrl: string | null;
+}) => {
+  const safeTitle = escapeHtml(input.title);
+  const safeMessage = escapeHtml(input.message).replaceAll('\n', '<br />');
+  const actionMarkup = input.actionUrl
+    ? `<p style="margin:24px 0 0;"><a href="${escapeHtml(input.actionUrl)}" style="display:inline-block;border-radius:9999px;background:#ef4444;color:#ffffff;padding:12px 20px;text-decoration:none;font-weight:600;">Open in SaaS HRMS</a></p>`
+    : '';
+
+  return `<div style="font-family:Arial,sans-serif;color:#0f172a;line-height:1.6;"><p style="margin:0 0 12px;font-size:20px;font-weight:700;">${safeTitle}</p><p style="margin:0;">${safeMessage}</p>${actionMarkup}</div>`;
 };
 
 const serializeNotificationRecipient = (recipient: {
@@ -588,7 +624,17 @@ export const notifyEvent = async (
   void ctx;
   const parsedInput = notifyEventSchema.parse(input);
   const channels = await resolveChannelsForEvent(parsedInput.tenantId, parsedInput.eventType);
-  if (!channels.inApp) {
+  const preferenceCategory = channels.preferenceCategory;
+  const inAppEnabled =
+    parsedInput.channelOverrides?.inApp === undefined
+      ? channels.inApp
+      : channels.inApp && parsedInput.channelOverrides.inApp;
+  const emailEnabled =
+    parsedInput.channelOverrides?.email === undefined
+      ? channels.email
+      : channels.email && parsedInput.channelOverrides.email;
+
+  if (!inAppEnabled && !emailEnabled) {
     return null;
   }
 
@@ -628,6 +674,12 @@ export const notifyEvent = async (
       status: 'active'
     },
     include: {
+      user: {
+        select: {
+          email: true,
+          displayName: true
+        }
+      },
       employee: {
         select: {
           id: true
@@ -640,65 +692,125 @@ export const notifyEvent = async (
     return null;
   }
 
-  const channelRecord = {
-    inApp: true,
-    email: false,
-    metadata: parsedInput.metadata
-  } as Prisma.InputJsonObject;
+  let notification: Awaited<ReturnType<typeof prisma.notification.create>> | null = null;
 
-  const notification = await prisma.notification.create({
-    data: {
-      tenantId: parsedInput.tenantId,
-      type: parsedInput.eventType,
-      title: parsedInput.title.trim(),
-      message: parsedInput.message.trim(),
-      entityType: parsedInput.entityType ?? null,
-      entityId: parsedInput.entityId ?? null,
-      actionUrl: parsedInput.actionUrl ?? null,
-      channelRecord,
-      expiresAt: getExpiryDate(),
-      recipients: {
-        create: memberships.map((membership) => ({
-          tenantId: parsedInput.tenantId,
-          membershipId: membership.id,
-          employeeId: membership.employee?.id ?? null
-        }))
-      }
-    },
-    include: {
-      recipients: true
-    }
-  });
+  if (inAppEnabled) {
+    const channelRecord = {
+      inApp: true,
+      email: emailEnabled,
+      metadata: parsedInput.metadata
+    } as Prisma.InputJsonObject;
 
-  const recipients = await prisma.notificationRecipient.findMany({
-    where: {
-      notificationId: notification.id
-    },
-    select: {
-      membershipId: true
-    }
-  });
-
-  await Promise.all(
-    recipients.map((recipient) =>
-      publishRealtimeUpdate({
+    notification = await prisma.notification.create({
+      data: {
         tenantId: parsedInput.tenantId,
-        membershipId: recipient.membershipId,
-        notificationId: notification.id
-      })
-    )
-  );
+        type: parsedInput.eventType,
+        title: parsedInput.title.trim(),
+        message: parsedInput.message.trim(),
+        entityType: parsedInput.entityType ?? null,
+        entityId: parsedInput.entityId ?? null,
+        actionUrl: parsedInput.actionUrl ?? null,
+        channelRecord,
+        expiresAt: getExpiryDate(),
+        recipients: {
+          create: memberships.map((membership) => ({
+            tenantId: parsedInput.tenantId,
+            membershipId: membership.id,
+            employeeId: membership.employee?.id ?? null
+          }))
+        }
+      },
+      include: {
+        recipients: true
+      }
+    });
+    const inAppNotification = notification;
 
-  await publishPushUpdate({
-    tenantId: parsedInput.tenantId,
-    membershipIds: recipients.map((recipient) => recipient.membershipId),
-    title: notification.title,
-    message: notification.message,
-    actionUrl: notification.actionUrl,
-    notificationId: notification.id,
-    eventType: notification.type,
-    metadata: parsedInput.metadata
-  });
+    const recipients = await prisma.notificationRecipient.findMany({
+      where: {
+        notificationId: inAppNotification.id
+      },
+      select: {
+        membershipId: true
+      }
+    });
+
+    await Promise.all(
+      recipients.map((recipient) =>
+        publishRealtimeUpdate({
+          tenantId: parsedInput.tenantId,
+          membershipId: recipient.membershipId,
+          notificationId: inAppNotification.id
+        })
+      )
+    );
+
+    await publishPushUpdate({
+      tenantId: parsedInput.tenantId,
+      membershipIds: recipients.map((recipient) => recipient.membershipId),
+      title: inAppNotification.title,
+      message: inAppNotification.message,
+      actionUrl: inAppNotification.actionUrl,
+      notificationId: inAppNotification.id,
+      eventType: inAppNotification.type,
+      metadata: parsedInput.metadata
+    });
+  }
+
+  if (emailEnabled && preferenceCategory) {
+    const recipientEmails = dedupe(
+      memberships.map((membership) => membership.user.email?.trim() ?? '')
+    );
+
+    if (recipientEmails.length > 0) {
+      try {
+        const actionUrl = parsedInput.actionUrl
+          ? await resolvePushLink(parsedInput.tenantId, parsedInput.actionUrl, null)
+          : null;
+        const bodyFallbackHtml = buildGenericNotificationEmailHtml({
+          title: parsedInput.title.trim(),
+          message: parsedInput.message.trim(),
+          actionUrl
+        });
+
+        const emailResults = await Promise.allSettled(
+          recipientEmails.map((toEmail) =>
+            sendEmailJsTemplate({
+              toEmail,
+              subject: parsedInput.title.trim(),
+              bodyHtml: bodyFallbackHtml
+            })
+          )
+        );
+
+        logger.info({
+          service: 'notifications',
+          message: 'Generic notification email delivery attempted',
+          tenantId: parsedInput.tenantId,
+          eventType: parsedInput.eventType,
+          category: preferenceCategory,
+          recipientCount: recipientEmails.length,
+          deliveredCount: emailResults.filter(
+            (result) => result.status === 'fulfilled' && result.value.status === 'sent'
+          ).length,
+          failedCount: emailResults.filter(
+            (result) => result.status === 'rejected' || result.value.status !== 'sent'
+          ).length,
+          notificationId: notification?.id ?? null
+        });
+      } catch (error) {
+        logger.warn({
+          service: 'notifications',
+          message: 'Generic notification email delivery failed',
+          tenantId: parsedInput.tenantId,
+          eventType: parsedInput.eventType,
+          category: preferenceCategory,
+          notificationId: notification?.id ?? null,
+          error: error instanceof Error ? error.message : 'Unknown email error'
+        });
+      }
+    }
+  }
 
   return notification;
 };

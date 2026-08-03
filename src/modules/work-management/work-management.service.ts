@@ -4,7 +4,7 @@ import {
   WorkTaskPriority,
   WorkTaskStatus,
   WorkTaskType,
-  WorkTaskBacklogStatus,
+  WorkTaskBucketStatus,
   WorkTaskReviewStatus
 } from '@prisma/client';
 import { z } from 'zod';
@@ -41,8 +41,7 @@ const taskSchema = z.object({
   startDate: z.string().trim().optional().nullable(),
   dueDate: z.string().trim().optional().nullable(),
   priority: z.nativeEnum(WorkTaskPriority).default('medium'),
-  taskType: z.nativeEnum(WorkTaskType).default(WorkTaskType.normal),
-  backlogStatus: z.nativeEnum(WorkTaskBacklogStatus).optional()
+  taskType: z.nativeEnum(WorkTaskType).default(WorkTaskType.normal)
 });
 
 const updateTaskSchema = z.object({
@@ -52,8 +51,7 @@ const updateTaskSchema = z.object({
   startDate: z.string().trim().optional().nullable(),
   dueDate: z.string().trim().optional().nullable(),
   priority: z.nativeEnum(WorkTaskPriority).optional()
-  ,workspaceProjectId: z.string().min(1).optional().nullable(),
-  backlogStatus: z.nativeEnum(WorkTaskBacklogStatus).optional()
+  ,workspaceProjectId: z.string().min(1).optional().nullable()
 });
 
 const taskStatusSchema = z.object({
@@ -463,8 +461,8 @@ const summarizeTask = (
     status: WorkTaskStatus;
     priority: WorkTaskPriority;
     taskType: WorkTaskType;
-    backlogStatus: WorkTaskBacklogStatus | null;
-    originatedFromBacklog: boolean;
+    bucketStatus: WorkTaskBucketStatus | null;
+    originatedFromBucket: boolean;
     dueDate: Date | null;
     startDate: Date | null;
     completedAt: Date | null;
@@ -513,6 +511,7 @@ const summarizeTask = (
     }>;
     reviews?: Array<{
       id: string;
+      cycleNumber: number;
       status: WorkTaskReviewStatus;
       comments: Array<{
         id: string;
@@ -543,8 +542,8 @@ const summarizeTask = (
   updatedAt: task.updatedAt.toISOString(),
   workspaceProjectId: task.workspaceProjectId,
   taskType: task.taskType,
-  backlogStatus: task.backlogStatus,
-  originatedFromBacklog: task.originatedFromBacklog,
+  bucketStatus: task.bucketStatus,
+  originatedFromBucket: task.originatedFromBucket,
   category: task.category,
   assignee: {
     membershipId: task.assigneeMembership?.id ?? '',
@@ -564,9 +563,10 @@ const summarizeTask = (
       entry.logDate.toISOString().slice(0, 10) === todayKey ? total + entry.minutesSpent : total,
     0
   ),
-  reviews: (task.reviews || []).map((r) => ({
-    id: r.id,
-    status: r.status,
+   reviews: (task.reviews || []).map((r) => ({
+     id: r.id,
+     cycleNumber: r.cycleNumber,
+     status: r.status,
     comments: (r.comments || []).map((c) => ({
       id: c.id,
       authorMembershipId: c.authorMembershipId
@@ -598,13 +598,10 @@ const computeTaskPermissions = (
   const hasAdminOverride = actor.isTenantAdmin;
 
   return {
-    canEdit: !isArchived && (isCreator || hasAdminOverride),
-    canArchive: !isArchived && (isCreator || hasAdminOverride),
+    canEdit: !isArchived && (isCreator || isAssignee || hasAdminOverride),
+    canArchive: !isArchived && (isCreator || isAssignee || hasAdminOverride),
     canUpdateStatus: !isArchived && (isAssignee || hasAdminOverride),
-    canLogTime:
-      !isArchived &&
-      task.status === 'completed' &&
-      (isAssignee || hasAdminOverride),
+    canLogTime: !isArchived && (isAssignee || hasAdminOverride),
     canReassign: !isArchived && (isManager || hasAdminOverride),
     canViewHistory: isCreator || isAssignee || isManager || hasAdminOverride
   };
@@ -810,11 +807,16 @@ const buildTaskWhere = (
     archivedAt: null
   };
 
-  if (input.taskType === WorkTaskType.backlog) {
-    where.taskType = WorkTaskType.backlog;
-    if (input.view === 'team') {
-      where.workspaceProject = { managerEmployeeId: actorEmployee.id };
-    }
+  if (input.taskType === WorkTaskType.bucket) {
+    where.taskType = WorkTaskType.bucket;
+    where.workspaceProject = input.view === 'team'
+      ? { managerEmployeeId: actorEmployee.id }
+      : {
+          OR: [
+            { managerEmployeeId: actorEmployee.id },
+            { members: { some: { employeeId: actorEmployee.id, removedAt: null } } }
+          ]
+        };
   } else if (input.view === 'my') {
     where.taskType = WorkTaskType.normal;
     where.assigneeEmployeeId = actorEmployee.id;
@@ -1087,7 +1089,7 @@ const ensureTaskVisible = async (
     task.assigneeEmployeeId === actorEmployee.id ||
     task.createdByMembershipId === ctx.membershipId ||
     (task.assigneeEmployeeId ? directReportIds.includes(task.assigneeEmployeeId) : false) ||
-    isProjectManager || (task.taskType === WorkTaskType.backlog && isProjectMember);
+    isProjectManager || (task.taskType === WorkTaskType.bucket && isProjectMember);
 
   if (isDirectlyVisible) {
     return task;
@@ -1119,10 +1121,6 @@ const assertTaskAssigneeCanLogTime = (
 ) => {
   if (task.archivedAt) {
     throw new ConflictError('Archived tasks cannot receive time logs');
-  }
-
-  if (task.status !== 'completed') {
-    throw new ConflictError('Time can be logged only after the task is completed');
   }
 
   if (ctx.role !== 'tenant_admin' && task.assigneeMembershipId !== ctx.membershipId) {
@@ -1396,27 +1394,54 @@ const getReviewHistoryForTask = async (taskId: string, tenantId: string) => {
   }));
 };
 
-const listReviewsForActor = async (ctx: WorkContext) => {
+const listReviewsForActor = async (ctx: WorkContext, direction: 'received' | 'sent') => {
   const reviews = await prisma.workTaskReview.findMany({
-    where: { tenantId: ctx.tenantId, reviewerMembershipId: ctx.membershipId },
+    where: direction === 'received'
+      ? { tenantId: ctx.tenantId, reviewerMembershipId: ctx.membershipId }
+      : { tenantId: ctx.tenantId, submittedByMembershipId: ctx.membershipId },
     include: {
-      task: { select: { id: true, title: true, priority: true, workspaceProjectId: true, category: { select: { name: true } }, assigneeEmployee: { select: { displayName: true } } } },
+      task: { select: { id: true, title: true, description: true, status: true, priority: true, startDate: true, dueDate: true, workspaceProjectId: true, category: { select: { id: true, name: true } }, assigneeEmployee: { select: { displayName: true } } } },
       comments: { where: { authorMembershipId: { not: ctx.membershipId } }, select: { id: true } }
     },
     orderBy: [{ status: 'asc' }, { submittedAt: 'desc' }]
   });
+
+  const membershipIds = [...new Set(reviews.flatMap((review) => [
+    review.reviewerMembershipId,
+    review.submittedByMembershipId
+  ]))];
+  const memberships = membershipIds.length
+    ? await prisma.membership.findMany({
+        where: { id: { in: membershipIds } },
+        include: {
+          user: { select: { displayName: true, email: true } },
+          employee: { select: { id: true, displayName: true, email: true } }
+        }
+      })
+    : [];
+  const people = new Map(memberships.map((membership) => [membership.id, formatIdentity(membership)]));
+  const displayNameFor = (membershipId: string) => people.get(membershipId)?.displayName ?? 'Unknown user';
+
   return reviews.map((review) => ({
     id: review.id,
     taskId: review.task.id,
     title: review.task.title,
     priority: review.task.priority,
     categoryName: review.task.category?.name ?? 'No activity',
+    categoryId: review.task.category?.id ?? null,
+    workspaceProjectId: review.task.workspaceProjectId,
     assigneeName: review.task.assigneeEmployee?.displayName ?? 'Unassigned',
+    description: review.task.description,
+    taskStatus: review.task.status,
+    startDate: review.task.startDate?.toISOString() ?? null,
+    dueDate: review.task.dueDate?.toISOString() ?? null,
     submittedAt: review.submittedAt.toISOString(),
     resolvedAt: review.resolvedAt?.toISOString() ?? null,
     status: review.status,
     submissionNote: review.submissionNote,
-    hasUnreadConversation: review.comments.length > 0
+    hasUnreadConversation: review.comments.length > 0,
+    reviewerName: displayNameFor(review.reviewerMembershipId),
+    submittedByName: displayNameFor(review.submittedByMembershipId)
   }));
 };
 
@@ -1478,7 +1503,8 @@ export const decideWorkTaskReview = async (taskId: string, reviewId: string, dec
   const parsed = reviewDecisionSchema.parse(input);
   await prisma.$transaction(async (tx) => {
     await tx.workTaskReview.update({ where: { id: review.id }, data: { status: decision, decisionNote: parsed.decisionNote?.trim() || null, resolvedAt: new Date() } });
-    await tx.workTask.update({ where: { id: task.id }, data: { status: decision === 'approved' ? 'completed' : 'in_progress', completedAt: decision === 'approved' ? new Date() : null } });
+    // Review approval confirms the review only. The assignee must explicitly complete the task.
+    await tx.workTask.update({ where: { id: task.id }, data: { status: 'in_progress', completedAt: null } });
     await createActivityEvent({ tenantId: ctx.tenantId, categoryId: task.categoryId, taskId: task.id, actorMembershipId: ctx.membershipId, actorEmployeeId: actorEmployee.id, entityType: 'task', entityId: task.id, eventType: `work_task_review_${decision}`, workspaceProjectId: task.workspaceProjectId, metadata: { reviewId: review.id } }, tx);
   });
   const recipients = [task.createdByMembershipId, task.assigneeMembershipId]
@@ -1494,7 +1520,7 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext) => {
   const projectScope = ctx.role === 'tenant_admin'
     ? {}
     : { OR: [{ managerEmployeeId: actorEmployee.id }, { members: { some: { employeeId: actorEmployee.id, removedAt: null } } }, { workTasks: { some: { assigneeEmployeeId: actorEmployee.id, archivedAt: null } } }] };
-  const [categories, myTasks, teamTasks, backlogTasks, workspaceProjects, reviewInbox] = await Promise.all([
+  const [categories, myTasks, teamTasks, bucketTasks, workspaceProjects, reviewInbox, submittedReviews] = await Promise.all([
     listVisibleCategories(ctx, actorEmployee),
     listTasksInternal(ctx, actorEmployee, {
       view: 'my',
@@ -1510,7 +1536,7 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext) => {
       : Promise.resolve([]),
     listTasksInternal(ctx, actorEmployee, {
       view: 'my',
-      taskType: WorkTaskType.backlog,
+      taskType: WorkTaskType.bucket,
       dueState: 'all'
     }, timeZone),
     prisma.workspaceProject.findMany({
@@ -1527,7 +1553,8 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext) => {
       },
       orderBy: { name: 'asc' }
     }),
-    listReviewsForActor(ctx)
+    listReviewsForActor(ctx, 'received'),
+    listReviewsForActor(ctx, 'sent')
   ]);
 
   return {
@@ -1542,9 +1569,10 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext) => {
     categories,
     myTasks,
     teamTasks,
-    backlogTasks,
+    bucketTasks,
     pendingReviews: reviewInbox.filter((review) => review.status === 'open'),
     reviewInbox,
+    submittedReviews,
     assignableEmployees: getAssignableEmployees(actorEmployee),
     workspaceProjects
   };
@@ -1557,7 +1585,7 @@ export const getWorkManagementTeamData = async (ctx: WorkContext) => {
     throw new ForbiddenError('Reporting manager access is required for the team view');
   }
 
-  const [categories, teamTasks, backlogTasks] = await Promise.all([
+  const [categories, teamTasks, bucketTasks] = await Promise.all([
     listVisibleCategories(ctx, actorEmployee),
     listTasksInternal(ctx, actorEmployee, {
       view: 'team',
@@ -1566,7 +1594,7 @@ export const getWorkManagementTeamData = async (ctx: WorkContext) => {
     }, timeZone),
     listTasksInternal(ctx, actorEmployee, {
       view: 'team',
-      taskType: WorkTaskType.backlog,
+      taskType: WorkTaskType.bucket,
       dueState: 'all'
     }, timeZone)
   ]);
@@ -1606,7 +1634,7 @@ export const getWorkManagementTeamData = async (ctx: WorkContext) => {
       directReportsCount: actorEmployee.directReports.length
     },
     categories,
-    teamTasks: [...teamTasks, ...backlogTasks],
+    teamTasks: [...teamTasks, ...bucketTasks],
     workspaceProjects,
     directReports,
     assignableEmployees: getAssignableEmployees(actorEmployee)
@@ -2030,11 +2058,11 @@ export const createWorkTask = async (
 ) => {
   const actorEmployee = await resolveContextActor(ctx);
   const parsedInput = taskSchema.parse(input);
-  const isBacklog = parsedInput.taskType === WorkTaskType.backlog;
+  const isBucket = parsedInput.taskType === WorkTaskType.bucket;
   const category = parsedInput.categoryId
     ? await ensureCategoryManageAccess(parsedInput.categoryId, ctx)
     : null;
-  if (!isBacklog && !category) {
+  if (!isBucket && !category) {
     throw new ValidationError('A category is required for normal tasks');
   }
   if (category?.archivedAt) {
@@ -2051,11 +2079,11 @@ export const createWorkTask = async (
   if (assignee && workspaceLinks.workspaceProjectId && !await isWorkspaceProjectMember(ctx.tenantId, workspaceLinks.workspaceProjectId, assignee.id)) {
     assignee = null;
   }
-  if (!assignee && !isBacklog && parsedInput.assigneeEmployeeId && actorEmployee && workspaceLinks.workspaceProjectId) {
+  if (!assignee && !isBucket && parsedInput.assigneeEmployeeId && actorEmployee && workspaceLinks.workspaceProjectId) {
     assignee = await resolveProjectAssignableEmployee(ctx, workspaceLinks.workspaceProjectId, actorEmployee.id, parsedInput.assigneeEmployeeId);
   }
 
-  if (!isBacklog && !assignee) {
+  if (!isBucket && !assignee) {
     throw new ForbiddenError('You can assign project tasks only to active members of this project');
   }
   const creatorEmployee = actorEmployee ?? assignee;
@@ -2081,8 +2109,8 @@ export const createWorkTask = async (
         dueDate,
         priority: parsedInput.priority,
         taskType: parsedInput.taskType,
-        backlogStatus: isBacklog ? (parsedInput.backlogStatus ?? WorkTaskBacklogStatus.pending) : null,
-        originatedFromBacklog: isBacklog,
+        bucketStatus: isBucket ? WorkTaskBucketStatus.finalised : null,
+        originatedFromBucket: isBucket,
         createdByMembershipId: ctx.membershipId,
         createdByEmployeeId: creatorEmployee.id,
         workspaceProjectId: workspaceLinks.workspaceProjectId
@@ -2173,8 +2201,7 @@ export const updateWorkTask = async (
   const parsedInput = updateTaskSchema.parse(input);
   const permissions = computeTaskPermissions(task, actorPermissionInput(ctx, actorEmployee));
   const hasProjectManagerAccess = await isWorkspaceProjectManager(task.workspaceProjectId, ctx, actorEmployee);
-  const isBacklogStateChange = task.taskType === WorkTaskType.backlog && parsedInput.backlogStatus !== undefined;
-  if (!permissions.canEdit && !hasProjectManagerAccess && !isBacklogStateChange) {
+  if (!permissions.canEdit && !hasProjectManagerAccess) {
     throw new ForbiddenError('Only the task creator, project manager, or tenant administrator can edit this task');
   }
 
@@ -2213,9 +2240,9 @@ export const updateWorkTask = async (
         startDate: nextStartDate,
         dueDate: nextDueDate,
         priority: parsedInput.priority ?? task.priority,
-        backlogStatus: task.taskType === WorkTaskType.backlog
-          ? (parsedInput.backlogStatus ?? task.backlogStatus)
-          : task.backlogStatus,
+        bucketStatus: task.taskType === WorkTaskType.bucket
+          ? WorkTaskBucketStatus.finalised
+          : null,
         workspaceProjectId: workspaceLinks.workspaceProjectId
       },
       include: workTaskInclude
@@ -2291,16 +2318,16 @@ export const updateWorkTaskStatus = async (
   const actorEmployee = await resolveContextActor(ctx);
   const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
   const parsedInput = taskStatusSchema.parse(input);
-  const isBacklogStart =
-    task.taskType === WorkTaskType.backlog &&
+  const isBucketStart =
+    task.taskType === WorkTaskType.bucket &&
     parsedInput.status === WorkTaskStatus.in_progress &&
     Boolean(actorEmployee);
-  const timeZone = isBacklogStart
+  const timeZone = isBucketStart
     ? (await getTenantSettings(ctx.tenantId, ctx)).defaultTimezone
     : null;
   const permissions = computeTaskPermissions(task, actorPermissionInput(ctx, actorEmployee));
   const hasProjectManagerAccess = await isWorkspaceProjectManager(task.workspaceProjectId, ctx, actorEmployee);
-  if (!permissions.canUpdateStatus && !hasProjectManagerAccess && !isBacklogStart) {
+  if (!permissions.canUpdateStatus && !hasProjectManagerAccess && !isBucketStart) {
     throw new ForbiddenError('Only the task assignee, project manager, or tenant administrator can update status');
   }
 
@@ -2316,12 +2343,12 @@ export const updateWorkTaskStatus = async (
       data: {
         status: parsedInput.status,
         completedAt: nextCompletedAt,
-        ...(isBacklogStart
+        ...(isBucketStart
           ? {
               assigneeEmployeeId: task.assigneeEmployeeId ?? actorEmployee!.id,
               assigneeMembershipId: task.assigneeMembershipId ?? ctx.membershipId,
               taskType: WorkTaskType.normal,
-              backlogStatus: WorkTaskBacklogStatus.finalised,
+              bucketStatus: null,
               startDate: task.startDate ?? startOfTodayInTimeZone(timeZone!)
             }
           : {})
@@ -2341,7 +2368,7 @@ export const updateWorkTaskStatus = async (
       metadata: {
         fromStatus: task.status,
         toStatus: parsedInput.status,
-        backlogPromoted: isBacklogStart
+        bucketPromoted: isBucketStart
       }
     }, tx);
 
@@ -2369,6 +2396,10 @@ export const completeWorkTask = async (
   const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
   const permissions = computeTaskPermissions(task, actorPermissionInput(ctx, actorEmployee));
   const hasProjectManagerAccess = await isWorkspaceProjectManager(task.workspaceProjectId, ctx, actorEmployee);
+
+  if (task.assigneeMembershipId !== ctx.membershipId && ctx.role !== 'tenant_admin') {
+    throw new ForbiddenError('Only the task assignee can complete this task');
+  }
 
   if (!permissions.canUpdateStatus && !hasProjectManagerAccess) {
     throw new ForbiddenError('Only the task assignee, project manager, or tenant administrator can complete this task');
@@ -2493,10 +2524,11 @@ export const reassignWorkTask = async (
         assigneeEmployeeId: assignee.id,
         assigneeMembershipId: assignee.membershipId,
         assignedByMembershipId: ctx.membershipId,
-        ...(task.taskType === WorkTaskType.backlog
+        ...(task.taskType === WorkTaskType.bucket
           ? {
               taskType: WorkTaskType.normal,
-              backlogStatus: WorkTaskBacklogStatus.finalised
+              bucketStatus: null,
+              originatedFromBucket: true
             }
           : {})
       },

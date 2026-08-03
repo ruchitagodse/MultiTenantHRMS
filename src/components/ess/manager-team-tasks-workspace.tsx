@@ -41,9 +41,9 @@ type TaskSummary = {
   description: string | null;
   status: string;
   priority: string;
-  taskType: 'normal' | 'backlog';
-  backlogStatus: 'pending' | 'finalised' | null;
-  originatedFromBacklog: boolean;
+  taskType: 'normal' | 'bucket';
+  bucketStatus: 'finalised' | null;
+  originatedFromBucket: boolean;
   dueDate: string | null;
   completedAt: string | null;
   category: {
@@ -373,7 +373,6 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
   const [taskForm, setTaskForm] = useState({
     workspaceProjectId: '',
     categoryId: '',
-    backlogStatus: 'pending' as 'pending' | 'finalised',
     title: '',
     description: '',
     assigneeEmployeeId: '',
@@ -456,10 +455,10 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
       const payload = await requestJson<{ tasks: TaskSummary[] }>(
         '/api/ess/work-management/tasks?view=team'
       );
-      const backlogPayload = await requestJson<{ tasks: TaskSummary[] }>(
-        '/api/ess/work-management/tasks?view=team&taskType=backlog'
+      const bucketPayload = await requestJson<{ tasks: TaskSummary[] }>(
+        '/api/ess/work-management/tasks?view=team&taskType=bucket'
       );
-      setWorkspace((current) => ({ ...current, teamTasks: [...payload.tasks, ...backlogPayload.tasks] }));
+      setWorkspace((current) => ({ ...current, teamTasks: [...payload.tasks, ...bucketPayload.tasks] }));
       setPageError(null);
     } catch (loadError) {
       setPageError(loadError instanceof Error ? loadError.message : 'Unable to load team tasks');
@@ -604,7 +603,6 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
     setTaskForm({
       workspaceProjectId: workspace.workspaceProjects[0]?.id ?? '',
       categoryId: workspace.categories.find((category) => category.permissions.canCreateTask)?.id ?? '',
-      backlogStatus: 'pending',
       title: '',
       description: '',
       assigneeEmployeeId: workspace.directReports[0]?.id ?? '',
@@ -620,7 +618,6 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
       setTaskForm({
         workspaceProjectId: task.workspaceProjectId ?? '',
         categoryId: task.category?.id ?? '',
-        backlogStatus: task.backlogStatus ?? 'pending',
         title: task.title,
         description: task.description ?? '',
         assigneeEmployeeId: task.assignee.employeeId,
@@ -637,6 +634,13 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
     setPending(true);
     clearSurfaceFeedback('task');
     try {
+      if (!taskForm.dueDate) {
+        throw new Error('Due date is required.');
+      }
+      if (!editingTask && (!taskForm.workspaceProjectId || !taskForm.categoryId || !taskForm.assigneeEmployeeId || !taskForm.title.trim())) {
+        throw new Error('Project, category, assignee, task title, and due date are required.');
+      }
+
       if (editingTask) {
         await requestJson(`/api/ess/work-management/tasks/${editingTask.id}`, {
           method: 'PATCH',
@@ -705,14 +709,10 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
     clearSurfaceFeedback('status');
     try {
       await requestJson(
-        `/api/ess/work-management/tasks/${editingTask.id}${editingTask.taskType === 'backlog' ? '' : '/status'}`,
+        `/api/ess/work-management/tasks/${editingTask.id}/status`,
         {
-          method: editingTask.taskType === 'backlog' ? 'PATCH' : 'POST',
-          body: JSON.stringify(
-            editingTask.taskType === 'backlog'
-              ? { backlogStatus: statusDraft }
-              : { status: statusDraft }
-          )
+          method: 'POST',
+          body: JSON.stringify({ status: statusDraft })
         }
       );
       await loadTeamTasks();
@@ -973,8 +973,8 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                         <td className="px-3 py-4">{task.assignedBy.displayName}</td>
                         <td className="px-3 py-4">{formatDate(task.dueDate)}</td>
                         <td className="px-3 py-4">
-                          <span className={task.taskType === 'backlog' ? 'status-pill-warning' : 'status-pill-neutral'}>
-                            {task.taskType === 'backlog' ? `Backlog · ${labelize(task.backlogStatus ?? 'pending')}` : labelize(task.status)}
+                          <span className={task.taskType === 'bucket' ? 'status-pill-warning' : 'status-pill-neutral'}>
+                            {task.taskType === 'bucket' ? 'Bucket · Finalised' : labelize(task.status)}
                           </span>
                         </td>
                         <td className="px-3 py-4">
@@ -995,7 +995,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                             >
                               View
                             </button>
-                            {task.permissions.canReassign || task.taskType === 'backlog' ? (
+                            {task.permissions.canReassign || task.taskType === 'bucket' ? (
                               <button
                                 type="button"
                                 className="btn-secondary"
@@ -1028,7 +1028,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                                 Status
                               </button>
                             ) : null}
-                            {task.permissions.canLogTime && task.status === 'completed' ? (
+                            {task.permissions.canLogTime ? (
                               <button
                                 type="button"
                                 className="btn-secondary"
@@ -1082,24 +1082,6 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                 {surfaceFeedback.task.message}
               </p>
             ) : null}
-            {editingTask?.taskType === 'backlog' ? (
-              <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-600">Backlog state</p>
-                <p className="mt-1 text-sm text-slate-700">Finalised items remain in Backlog until assigned.</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {(['pending', 'finalised'] as const).map((backlogStatus) => (
-                    <button
-                      key={backlogStatus}
-                      type="button"
-                      className={taskForm.backlogStatus === backlogStatus ? 'btn-primary !px-4 !py-2' : 'btn-secondary !px-4 !py-2'}
-                      onClick={() => setTaskForm((current) => ({ ...current, backlogStatus }))}
-                    >
-                      {labelize(backlogStatus)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
             <div className="grid gap-4 md:grid-cols-2">
               <label className="space-y-2 text-sm font-medium">
                 <FormLabel required>Project</FormLabel>
@@ -1117,7 +1099,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                 </select>
               </label>
               <label className="space-y-2 text-sm font-medium">
-                <FormLabel>Category</FormLabel>
+                <FormLabel required>Category</FormLabel>
                 <select
                   className="input-field"
                   value={taskForm.categoryId}
@@ -1180,7 +1162,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                 />
               </label>
               <label className="space-y-2 text-sm font-medium">
-                <FormLabel>Due date</FormLabel>
+                <FormLabel required>Due date</FormLabel>
                 <FormattedDateInput
                   className="input-field"value={taskForm.dueDate}
                   onChange={(event) => {
@@ -1216,8 +1198,8 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
 
       {statusModalOpen ? (
         <Modal
-          title={editingTask?.taskType === 'backlog' ? 'Change backlog state' : 'Update status'}
-          description={editingTask?.taskType === 'backlog' ? 'Pending and Finalised can be changed while the item remains unassigned in Backlog.' : 'Only the task assignee can update progress status.'}
+          title="Update status"
+          description="Only the task assignee or an authorized manager can update progress status."
           variant="popup"
           showHeaderClose={false}
           onClose={() => {
@@ -1239,7 +1221,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
               </p>
             ) : null}
             <label className="space-y-2 text-sm font-medium">
-              <FormLabel required>{editingTask?.taskType === 'backlog' ? 'Backlog state' : 'Status'}</FormLabel>
+              <FormLabel required>Status</FormLabel>
               <select
                 className="input-field"
                 value={statusDraft}
@@ -1247,7 +1229,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                   setStatusDraft(event.target.value);
                 }}
               >
-                {(editingTask?.taskType === 'backlog' ? ['pending', 'finalised'] : ['pending', 'in_progress', 'completed', 'on_hold', 'cancelled']).map((status) => (
+                {['pending', 'in_progress', 'completed', 'on_hold', 'cancelled'].map((status) => (
                   <option key={status} value={status}>
                     {labelize(status)}
                   </option>
@@ -1267,7 +1249,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                 Close
               </button>
               <button type="button" className="btn-primary" onClick={() => { void submitStatus(); }} disabled={pending}>
-                {pending ? 'Saving...' : editingTask?.taskType === 'backlog' ? 'Save Backlog State' : 'Update Status'}
+                {pending ? 'Saving...' : 'Update Status'}
               </button>
             </div>
           </div>
@@ -1408,34 +1390,21 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
       {taskDetailOpen && taskDetail ? (
         <Modal
           title={taskDetail.title}
-          description={`${taskDetail.category?.name ?? 'No activity'} • ${taskDetail.assignee.displayName}`}
+          description={taskDetail.category?.name ?? 'No activity'}
           onClose={() => {
             setTaskDetailOpen(false);
           }}
         >
           <div className="space-y-6">
-            {taskDetail.taskType === 'backlog' ? (
+            {taskDetail.taskType === 'bucket' ? (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4">
                 <div>
-                  <p className="section-label">Backlog action</p>
-                  <p className="mt-1 text-sm text-slate-700">Assign this item or permanently convert it into an active task.</p>
+                  <p className="section-label">Bucket action</p>
+                  <p className="mt-1 text-sm text-slate-700">Assign this item or start it as active work.</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button type="button" className="btn-secondary" onClick={() => openReassignModal(taskDetail)} disabled={pending}>
                     Assign
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-primary"
-                    onClick={() => {
-                      setEditingTask(taskDetail);
-                      setStatusDraft(taskDetail.backlogStatus ?? 'pending');
-                      clearSurfaceFeedback('status');
-                      setStatusModalOpen(true);
-                    }}
-                    disabled={pending}
-                  >
-                    Finalise Backlog
                   </button>
                 </div>
               </div>
@@ -1453,12 +1422,14 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                   {labelize(taskDetail.priority)}
                 </p>
               </div>
-              <div className="rounded-2xl bg-slate-50 p-4">
-                <p className="section-label">Due Date</p>
-                <p className="mt-2 text-base font-semibold text-slate-900">
-                  {formatDate(taskDetail.dueDate)}
-                </p>
-              </div>
+              {taskDetail.taskType !== 'bucket' ? (
+                <div className="rounded-2xl bg-slate-50 p-4">
+                  <p className="section-label">Due Date</p>
+                  <p className="mt-2 text-base font-semibold text-slate-900">
+                    {formatDate(taskDetail.dueDate)}
+                  </p>
+                </div>
+              ) : null}
               <div className="rounded-2xl bg-slate-50 p-4">
                 <p className="section-label">Time Logged</p>
                 <p className="mt-2 text-base font-semibold text-slate-900">
@@ -1492,7 +1463,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                         <div>
                           <p className="font-semibold text-slate-900">{formatMinutes(entry.minutesSpent)}</p>
                           <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                            {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
+                            Logged on {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
                           </p>
                         </div>
                         {entry.permissions?.canEdit || entry.permissions?.canDelete ? (

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { cache } from 'react';
+import { Prisma } from '@prisma/client';
 import { prisma } from '@/shared/db/prisma';
 import { NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
@@ -50,7 +51,18 @@ type TenantSettingsLike = {
   defaultTimezone: string;
   dateFormat: string;
   timeFormat: string;
+  hireNotificationSettings: unknown;
   onboardingCompleted: boolean;
+};
+
+export type HireNotificationSettings = {
+  firstSubmissionSlaDays: number;
+  firstSubmissionEscalationDays: number;
+  offerExpiryReminderDays: number[];
+  joiningReminderDays: number[];
+  contractEndReminderDays: number[];
+  conversionWindowReminderDays: number[];
+  invoiceOverdueEscalationDays: number;
 };
 
 const colorSchema = z
@@ -106,6 +118,31 @@ const upsertTenantSettingsSchema = z.object({
   timeFormat: z.enum(DISPLAY_TIME_FORMATS).default(DEFAULT_TIME_FORMAT)
 });
 
+const reminderDaysSchema = z
+  .array(z.number().int().min(1).max(365))
+  .min(1, 'At least one reminder day is required')
+  .max(6, 'Keep reminder series focused to 6 checkpoints or fewer');
+
+const hireNotificationSettingsSchema = z
+  .object({
+    firstSubmissionSlaDays: z.number().int().min(1).max(60),
+    firstSubmissionEscalationDays: z.number().int().min(1).max(90),
+    offerExpiryReminderDays: reminderDaysSchema,
+    joiningReminderDays: reminderDaysSchema,
+    contractEndReminderDays: reminderDaysSchema,
+    conversionWindowReminderDays: reminderDaysSchema,
+    invoiceOverdueEscalationDays: z.number().int().min(1).max(120)
+  })
+  .superRefine((value, ctx) => {
+    if (value.firstSubmissionEscalationDays <= value.firstSubmissionSlaDays) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['firstSubmissionEscalationDays'],
+        message: 'Escalation days must be greater than the first-submission SLA days'
+      });
+    }
+  });
+
 const settingsDefaults = {
   legalCompanyName: null,
   industryType: null,
@@ -134,6 +171,7 @@ const settingsDefaults = {
   defaultTimezone: DEFAULT_TIMEZONE,
   dateFormat: DEFAULT_DATE_FORMAT,
   timeFormat: DEFAULT_TIME_FORMAT,
+  hireNotificationSettings: null,
   onboardingCompleted: false
 } satisfies Pick<
   TenantSettingsLike,
@@ -164,8 +202,80 @@ const settingsDefaults = {
   | 'defaultTimezone'
   | 'dateFormat'
   | 'timeFormat'
+  | 'hireNotificationSettings'
   | 'onboardingCompleted'
 >;
+
+export const hireNotificationSettingsDefaults: HireNotificationSettings = {
+  firstSubmissionSlaDays: 4,
+  firstSubmissionEscalationDays: 8,
+  offerExpiryReminderDays: [7, 3, 1],
+  joiningReminderDays: [7, 3, 1],
+  contractEndReminderDays: [45, 15],
+  conversionWindowReminderDays: [30],
+  invoiceOverdueEscalationDays: 30
+};
+
+const normalizeReminderDays = (values: number[]) =>
+  Array.from(new Set(values.map((value) => Math.trunc(value)).filter((value) => value > 0))).sort(
+    (left, right) => right - left
+  );
+
+const normalizeHireNotificationSettings = (
+  value: unknown
+): HireNotificationSettings => {
+  const record =
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+
+  return hireNotificationSettingsSchema.parse({
+    firstSubmissionSlaDays:
+      typeof record.firstSubmissionSlaDays === 'number'
+        ? record.firstSubmissionSlaDays
+        : hireNotificationSettingsDefaults.firstSubmissionSlaDays,
+    firstSubmissionEscalationDays:
+      typeof record.firstSubmissionEscalationDays === 'number'
+        ? record.firstSubmissionEscalationDays
+        : hireNotificationSettingsDefaults.firstSubmissionEscalationDays,
+    offerExpiryReminderDays: normalizeReminderDays(
+      Array.isArray(record.offerExpiryReminderDays)
+        ? record.offerExpiryReminderDays.map((entry) => Number(entry))
+        : hireNotificationSettingsDefaults.offerExpiryReminderDays
+    ),
+    joiningReminderDays: normalizeReminderDays(
+      Array.isArray(record.joiningReminderDays)
+        ? record.joiningReminderDays.map((entry) => Number(entry))
+        : hireNotificationSettingsDefaults.joiningReminderDays
+    ),
+    contractEndReminderDays: normalizeReminderDays(
+      Array.isArray(record.contractEndReminderDays)
+        ? record.contractEndReminderDays.map((entry) => Number(entry))
+        : hireNotificationSettingsDefaults.contractEndReminderDays
+    ),
+    conversionWindowReminderDays: normalizeReminderDays(
+      Array.isArray(record.conversionWindowReminderDays)
+        ? record.conversionWindowReminderDays.map((entry) => Number(entry))
+        : hireNotificationSettingsDefaults.conversionWindowReminderDays
+    ),
+    invoiceOverdueEscalationDays:
+      typeof record.invoiceOverdueEscalationDays === 'number'
+        ? record.invoiceOverdueEscalationDays
+        : hireNotificationSettingsDefaults.invoiceOverdueEscalationDays
+  });
+};
+
+const serializeHireNotificationSettings = (
+  value: HireNotificationSettings
+): Prisma.InputJsonObject => ({
+  firstSubmissionSlaDays: value.firstSubmissionSlaDays,
+  firstSubmissionEscalationDays: value.firstSubmissionEscalationDays,
+  offerExpiryReminderDays: value.offerExpiryReminderDays,
+  joiningReminderDays: value.joiningReminderDays,
+  contractEndReminderDays: value.contractEndReminderDays,
+  conversionWindowReminderDays: value.conversionWindowReminderDays,
+  invoiceOverdueEscalationDays: value.invoiceOverdueEscalationDays
+});
 
 const ensureTenantScope = (
   tenantId: string,
@@ -262,15 +372,26 @@ const resolveCommuteAddress = (settings: {
   });
 };
 
+const loadRawHireNotificationSettings = async (tenantId: string) => {
+  const rows = await prisma.$queryRaw<Array<{ hire_notification_settings: Prisma.JsonValue | null }>>(
+    Prisma.sql`SELECT hire_notification_settings FROM tenant_settings WHERE tenant_id = ${tenantId} LIMIT 1`
+  );
+
+  return rows[0]?.hire_notification_settings ?? null;
+};
+
 const resolveEffectiveSettings = cache(async (tenantId: string) => {
-  const tenant = await prisma.tenant.findUnique({
-    where: {
-      id: tenantId
-    },
-    include: {
-      settings: true
-    }
-  });
+  const [tenant, rawHireNotificationSettings] = await Promise.all([
+    prisma.tenant.findUnique({
+      where: {
+        id: tenantId
+      },
+      include: {
+        settings: true
+      }
+    }),
+    loadRawHireNotificationSettings(tenantId)
+  ]);
 
   if (!tenant) {
     throw new NotFoundError('Tenant', tenantId);
@@ -334,6 +455,9 @@ const resolveEffectiveSettings = cache(async (tenantId: string) => {
     defaultTimezone: settings?.defaultTimezone ?? settingsDefaults.defaultTimezone,
     dateFormat: settings?.dateFormat ?? settingsDefaults.dateFormat,
     timeFormat: settings?.timeFormat ?? settingsDefaults.timeFormat,
+    hireNotificationSettings: normalizeHireNotificationSettings(
+      rawHireNotificationSettings ?? settingsDefaults.hireNotificationSettings
+    ),
     onboardingCompleted: settings?.onboardingCompleted ?? settingsDefaults.onboardingCompleted
   };
 });
@@ -389,6 +513,22 @@ export const getTenantSettings = async (
   return resolveEffectiveSettings(tenantId);
 };
 
+export const getTenantHireNotificationSettings = async (
+  tenantId: string,
+  ctx: TenantScopedSession | PlatformAdminSession
+) => {
+  ensureTenantScope(tenantId, ctx);
+  ensureTenantAdmin(ctx);
+
+  const settings = await resolveEffectiveSettings(tenantId);
+  return settings.hireNotificationSettings;
+};
+
+export const resolveHireNotificationSettingsForTenant = async (tenantId: string) => {
+  const settings = await resolveEffectiveSettings(tenantId);
+  return settings.hireNotificationSettings;
+};
+
 export const getBrandingForTenant = async (tenantId: string) => {
   const settings = await resolveEffectiveSettings(tenantId);
 
@@ -399,6 +539,55 @@ export const getBrandingForTenant = async (tenantId: string) => {
     primaryColor: settings.primaryColor,
     secondaryColor: settings.secondaryColor
   };
+};
+
+export const upsertTenantHireNotificationSettings = async (
+  input: {
+    tenantId: string;
+    hireNotificationSettings: HireNotificationSettings;
+  },
+  ctx: TenantScopedSession | PlatformAdminSession
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedSettings = hireNotificationSettingsSchema.parse({
+    ...input.hireNotificationSettings,
+    offerExpiryReminderDays: normalizeReminderDays(input.hireNotificationSettings.offerExpiryReminderDays),
+    joiningReminderDays: normalizeReminderDays(input.hireNotificationSettings.joiningReminderDays),
+    contractEndReminderDays: normalizeReminderDays(input.hireNotificationSettings.contractEndReminderDays),
+    conversionWindowReminderDays: normalizeReminderDays(
+      input.hireNotificationSettings.conversionWindowReminderDays
+    )
+  });
+
+  await prisma.$executeRaw(
+    Prisma.sql`
+      INSERT INTO tenant_settings (
+        tenant_id,
+        hire_notification_settings,
+        created_at,
+        updated_at
+      )
+      VALUES (
+        ${input.tenantId},
+        ${JSON.stringify(serializeHireNotificationSettings(parsedSettings))}::jsonb,
+        NOW(),
+        NOW()
+      )
+      ON CONFLICT (tenant_id)
+      DO UPDATE SET
+        hire_notification_settings = ${JSON.stringify(serializeHireNotificationSettings(parsedSettings))}::jsonb,
+        updated_at = NOW()
+    `
+  );
+
+  logAuditEvent('Tenant hire notification settings updated', {
+    actorUserId: ctx.userId,
+    tenantId: input.tenantId,
+    hireNotificationSettings: parsedSettings
+  });
+
+  return parsedSettings;
 };
 
 export const upsertTenantSettings = async (
@@ -530,7 +719,7 @@ export const upsertTenantSettings = async (
     tenantId: parsedInput.tenantId
   });
 
-  const savedSettings = settings as TenantSettingsLike;
+  const savedSettings = settings as unknown as TenantSettingsLike;
 
   return {
     tenantId: savedSettings.tenantId,
@@ -548,6 +737,7 @@ export const upsertTenantSettings = async (
     defaultTimezone: savedSettings.defaultTimezone,
     dateFormat: savedSettings.dateFormat,
     timeFormat: savedSettings.timeFormat,
+    hireNotificationSettings: normalizeHireNotificationSettings(savedSettings.hireNotificationSettings),
     onboardingCompleted: savedSettings.onboardingCompleted
   };
 };
@@ -590,7 +780,7 @@ export const setTenantLogoUrl = async (
     tenantId: input.tenantId
   });
 
-  const savedSettings = settings as TenantSettingsLike;
+  const savedSettings = settings as unknown as TenantSettingsLike;
 
   return {
     tenantId: savedSettings.tenantId,
@@ -633,7 +823,7 @@ export const clearTenantLogoUrl = async (
     tenantId
   });
 
-  const savedSettings = settings as TenantSettingsLike;
+  const savedSettings = settings as unknown as TenantSettingsLike;
 
   return {
     tenantId: savedSettings.tenantId,
@@ -718,5 +908,7 @@ export const tenantSettingsUtils = {
   assertValidTimezone,
   settingsDefaults,
   DEFAULT_TIMEZONE,
-  areRequiredOnboardingFieldsComplete
+  areRequiredOnboardingFieldsComplete,
+  hireNotificationSettingsDefaults,
+  normalizeHireNotificationSettings
 };

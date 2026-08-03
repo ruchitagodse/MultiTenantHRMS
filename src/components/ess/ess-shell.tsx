@@ -24,6 +24,16 @@ type EssShellProps = {
     canAccessProjects: boolean;
     canAccessWorkspaces: boolean;
     canAccessWorkManagement: boolean;
+    canAccessHire: boolean;
+    hireCapabilities?: {
+      canManageHireClients: boolean;
+      canManageHireRecruitment: boolean;
+      canManageHireOnboarding: boolean;
+      canManageHireContracts: boolean;
+      canRunHireFinance: boolean;
+      canAccessHireOperations: boolean;
+      canManageHireMasters: boolean;
+    };
   };
   initialDateTimeSettings?: {
     dateFormat?: string | null;
@@ -54,6 +64,8 @@ const getRequestErrorMessage = (payload: unknown, fallback: string) => {
 
   return fallback;
 };
+
+const hasHireCapability = (cap: boolean | undefined) => cap !== false;
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -427,6 +439,31 @@ export function EssShell({
             ]
           }]
         }]
+      : []),
+    ...(user.canAccessHire
+      ? [
+          {
+            label: 'Hire',
+            items: [
+              {
+                label: 'Hire',
+                icon: 'users' as const,
+                children: [
+                  { label: 'Dashboard', href: '/ess/hire', icon: 'home' as const },
+                  ...(hasHireCapability(user.hireCapabilities?.canManageHireClients) ? [{ label: 'Clients', href: '/ess/hire/clients', icon: 'building' as const }] : []),
+                  ...(hasHireCapability(user.hireCapabilities?.canManageHireRecruitment) ? [{ label: 'Requisitions', href: '/ess/hire/requisitions', icon: 'layers' as const }] : []),
+                  ...(hasHireCapability(user.hireCapabilities?.canManageHireRecruitment) ? [{ label: 'Candidates', href: '/ess/hire/candidates', icon: 'users' as const }] : []),
+                  ...(hasHireCapability(user.hireCapabilities?.canManageHireContracts) ? [{ label: 'Placements', href: '/ess/hire/placements', icon: 'grid' as const }] : []),
+                  ...(hasHireCapability(user.hireCapabilities?.canManageHireContracts) ? [{ label: 'Contracts', href: '/ess/hire/contracts', icon: 'folder' as const }] : []),
+                  ...(hasHireCapability(user.hireCapabilities?.canRunHireFinance) ? [{ label: 'Finance', href: '/ess/hire/finance', icon: 'grid' as const }] : []),
+                  ...(hasHireCapability(user.hireCapabilities?.canAccessHireOperations) ? [{ label: 'Reports', href: '/ess/hire/reports', icon: 'grid' as const }] : []),
+                  ...(hasHireCapability(user.hireCapabilities?.canManageHireOnboarding || user.hireCapabilities?.canManageHireRecruitment) ? [{ label: 'Onboarding', href: '/ess/hire/onboarding', icon: 'folder' as const }] : []),
+                  ...(hasHireCapability(user.hireCapabilities?.canManageHireMasters) ? [{ label: 'Masters', href: '/ess/hire/settings/masters', icon: 'settings' as const }] : [])
+                ]
+              }
+            ]
+          }
+        ]
       : []),
     ...(user.isManager
       ? [

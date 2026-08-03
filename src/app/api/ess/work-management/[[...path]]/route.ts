@@ -55,7 +55,7 @@ const parseOptionalPriority = (value: string | null) =>
     : undefined;
 
 const parseOptionalTaskType = (value: string | null) =>
-  value === WorkTaskType.backlog || value === WorkTaskType.normal
+  value === WorkTaskType.bucket || value === WorkTaskType.normal
     ? value
     : undefined;
 

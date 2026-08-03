@@ -1,6 +1,7 @@
 const PUBLIC_PATH_PREFIXES = [
   '/',
   '/login',
+  '/public',
   '/api/auth/platform',
   '/api/auth/logout',
   '/api/auth/session',

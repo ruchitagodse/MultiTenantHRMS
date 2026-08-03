@@ -70,11 +70,11 @@ export function ConfirmModal({
       <button
         type="button"
         aria-label="Close confirmation dialog"
-        className="app-drawer-backdrop"
+        className="app-drawer-backdrop !z-[90]"
         onClick={onCancel}
       />
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm"
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 px-4 py-6 backdrop-blur-sm"
         role="dialog"
         aria-modal="true"
         aria-label={title}

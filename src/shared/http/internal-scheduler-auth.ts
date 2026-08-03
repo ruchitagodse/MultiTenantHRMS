@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server';
 import { InternalError, UnauthorizedError } from '@/shared/errors';
 
 const SCHEDULER_SECRET_ENV_KEYS = [
+  'CRON_SECRET',
   'PERFORMANCE_LIFECYCLE_SECRET',
   'INTERNAL_SCHEDULER_SECRET'
 ] as const;

@@ -10,6 +10,8 @@ type TenantLayoutProps = {
   children: React.ReactNode;
 };
 
+export const runtime = 'nodejs';
+
 export default async function TenantLayout({ children }: TenantLayoutProps) {
   const session = await getCurrentServerSession();
   let tenantSession;

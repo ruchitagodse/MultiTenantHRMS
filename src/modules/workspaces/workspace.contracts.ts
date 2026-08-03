@@ -113,6 +113,7 @@ export type WorkspaceProjectPageResponse = {
       totalTasks: number;
       activeTasks: number;
       completedTasks: number;
+      bucketTasks: number;
       totalTimeLoggedMinutes: number;
       categoryCount: number;
     };
@@ -218,6 +219,8 @@ export type WorkspaceProjectTask = {
   description: string | null;
   status: 'pending' | 'in_progress' | 'awaiting_review' | 'completed' | 'on_hold' | 'cancelled';
   priority: 'low' | 'medium' | 'high' | 'urgent';
+  taskType: 'normal' | 'bucket';
+  startDate: string | null;
   dueDate: string | null;
   completedAt: string | null;
   updatedAt: string;

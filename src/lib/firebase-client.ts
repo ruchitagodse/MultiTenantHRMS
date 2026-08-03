@@ -1,10 +1,12 @@
 'use client';
 
-import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import { initializeApp, getApps, type FirebaseApp, type FirebaseError } from 'firebase/app';
 import {
+  type AuthCredential,
   fetchSignInMethodsForEmail,
   getAuth,
   GoogleAuthProvider,
+  linkWithCredential,
   linkWithPopup,
   OAuthProvider,
   signInWithEmailAndPassword,
@@ -59,13 +61,20 @@ export class ProviderAccountCollisionError extends Error {
   readonly provider: TenantProvider;
   readonly email: string | null;
   readonly signInMethods: string[];
+  readonly credential: AuthCredential | null;
 
-  constructor(provider: TenantProvider, email: string | null, signInMethods: string[]) {
+  constructor(
+    provider: TenantProvider,
+    email: string | null,
+    signInMethods: string[],
+    credential: AuthCredential | null
+  ) {
     super('An account already exists with the same email using a different sign-in method.');
     this.name = 'ProviderAccountCollisionError';
     this.provider = provider;
     this.email = email;
     this.signInMethods = signInMethods;
+    this.credential = credential;
   }
 }
 
@@ -212,10 +221,11 @@ export const signInWithGoogleProvider = async () => {
     }
 
     const email = getErrorEmail(error);
+    const credential = GoogleAuthProvider.credentialFromError(error as FirebaseError);
     const signInMethods = email
       ? await fetchSignInMethodsForEmail(auth, email).catch(() => [])
       : [];
-    throw new ProviderAccountCollisionError('google', email, signInMethods);
+    throw new ProviderAccountCollisionError('google', email, signInMethods, credential);
   }
 };
 
@@ -231,15 +241,17 @@ export const signInWithMicrosoftProvider = async () => {
     }
 
     const email = getErrorEmail(error);
+    const credential = OAuthProvider.credentialFromError(error as FirebaseError);
     const signInMethods = email
       ? await fetchSignInMethodsForEmail(auth, email).catch(() => [])
       : [];
-    throw new ProviderAccountCollisionError('microsoft', email, signInMethods);
+    throw new ProviderAccountCollisionError('microsoft', email, signInMethods, credential);
   }
 };
 
 export const linkTenantProviderForCurrentUser = async (
-  provider: TenantProvider
+  provider: TenantProvider,
+  credential?: AuthCredential | null
 ) => {
   const auth = await getFirebaseAuth();
   const currentUser = auth.currentUser;
@@ -248,7 +260,33 @@ export const linkTenantProviderForCurrentUser = async (
     throw new Error('Sign in with email and password first, then link this provider.');
   }
 
-  await linkWithPopup(currentUser, getProviderForTenant(provider));
+  if (credential) {
+    await linkWithCredential(currentUser, credential);
+  } else {
+    await linkWithPopup(currentUser, getProviderForTenant(provider));
+  }
+
+  return await currentUser.getIdToken(true);
+};
+
+export const linkTenantProviderCredentialForCurrentUser = async (
+  provider: TenantProvider,
+  credential: AuthCredential | null
+) => {
+  const auth = await getFirebaseAuth();
+  const currentUser = auth.currentUser;
+
+  if (!currentUser) {
+    throw new Error('Sign in with email and password first, then link this provider.');
+  }
+
+  if (!credential) {
+    throw new Error(
+      `Firebase did not return a ${provider === 'google' ? 'Google' : 'Microsoft'} credential to link. Refresh the page and start with ${provider === 'google' ? 'Google' : 'Microsoft'} sign-in again.`
+    );
+  }
+
+  await linkWithCredential(currentUser, credential);
   return await currentUser.getIdToken(true);
 };
 
