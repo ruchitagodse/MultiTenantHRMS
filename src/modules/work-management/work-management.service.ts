@@ -518,6 +518,8 @@ const summarizeTask = (
       id: string;
       cycleNumber: number;
       status: WorkTaskReviewStatus;
+      reviewerEmployeeId: string;
+      reviewerMembershipId: string;
       comments: Array<{
         id: string;
         authorMembershipId: string;
@@ -573,6 +575,8 @@ const summarizeTask = (
      id: r.id,
      cycleNumber: r.cycleNumber,
      status: r.status,
+     reviewerEmployeeId: r.reviewerEmployeeId,
+     reviewerMembershipId: r.reviewerMembershipId,
     comments: (r.comments || []).map((c) => ({
       id: c.id,
       authorMembershipId: c.authorMembershipId
@@ -936,7 +940,7 @@ const listTasksInternal = async (
     return summarizeTask(task, {
       ...permissions,
       canEdit: permissions.canEdit || isProjectManager,
-      canArchive: permissions.canArchive || isProjectManager,
+      canArchive: permissions.canArchive,
       canReassign: permissions.canReassign || isProjectManager
     }, formatDateKeyInTimeZone(new Date(), timeZone));
   }));
@@ -1649,12 +1653,26 @@ export const getWorkManagementTeamData = async (ctx: WorkContext) => {
 
 const tenantListTasksSchema = z.object({
   search: z.string().trim().optional(),
-  categoryId: z.string().min(1).optional(),
-  status: z.nativeEnum(WorkTaskStatus).optional(),
-  priority: z.nativeEnum(WorkTaskPriority).optional(),
-  assigneeEmployeeId: z.string().min(1).optional(),
+  categoryIds: z.array(z.string().min(1)).default([]),
+  projectIds: z.array(z.string().min(1)).default([]),
+  statuses: z.array(z.nativeEnum(WorkTaskStatus)).default([]),
+  priorities: z.array(z.nativeEnum(WorkTaskPriority)).default([]),
+  assigneeEmployeeIds: z.array(z.string().min(1)).default([]),
+  taskTypes: z.array(z.nativeEnum(WorkTaskType)).default([]),
+  emptyFilters: z.array(z.enum(['assignee', 'category', 'project', 'status', 'priority', 'taskType'])).default([]),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  workLogDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  quickFilter: z.enum(['all', 'active', 'overdue', 'today', 'awaiting_review', 'completed', 'time_logged_today']).default('all'),
   dueState: z.enum(['all', 'today', 'overdue', 'upcoming', 'none']).default('all')
 });
+
+const dateRangeForKey = (dateKey: string) => {
+  const start = new Date(`${dateKey}T00:00:00.000Z`);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 1);
+  return { gte: start, lt: end };
+};
 
 const buildTenantTaskWhere = (
   tenantId: string,
@@ -1664,6 +1682,14 @@ const buildTenantTaskWhere = (
     tenantId,
     archivedAt: null
   };
+  const addCondition = (condition: Prisma.WorkTaskWhereInput) => {
+    const conditions = Array.isArray(where.AND) ? where.AND : [];
+    where.AND = [...conditions, condition];
+  };
+
+  if (input.emptyFilters.length > 0) {
+    where.id = '__no_matching_tenant_filter__';
+  }
 
   if (input.search?.trim()) {
     where.OR = [
@@ -1692,49 +1718,87 @@ const buildTenantTaskWhere = (
     ];
   }
 
-  if (input.categoryId) {
-    where.categoryId = input.categoryId;
+  if (input.categoryIds.length > 0) {
+    where.categoryId = { in: input.categoryIds };
   }
 
-  if (input.status) {
-    where.status = input.status;
+  if (input.projectIds.length > 0) {
+    where.workspaceProjectId = { in: input.projectIds };
   }
 
-  if (input.priority) {
-    where.priority = input.priority;
+  if (input.statuses.length > 0) {
+    where.status = { in: input.statuses };
   }
 
-  if (input.assigneeEmployeeId) {
-    where.assigneeEmployeeId = input.assigneeEmployeeId;
+  if (input.priorities.length > 0) {
+    where.priority = { in: input.priorities };
+  }
+
+  if (input.assigneeEmployeeIds.length > 0) {
+    where.assigneeEmployeeId = { in: input.assigneeEmployeeIds };
+  }
+
+  if (input.taskTypes.length > 0) {
+    where.taskType = { in: input.taskTypes };
+  }
+
+  if (input.startDate) {
+    where.startDate = dateRangeForKey(input.startDate);
+  }
+
+  if (input.endDate) {
+    where.dueDate = dateRangeForKey(input.endDate);
+  }
+
+  if (input.workLogDate) {
+    where.timeLogs = { some: { logDate: dateRangeForKey(input.workLogDate) } };
   }
 
   const today = startOfTodayUtc();
+  const tomorrow = new Date(today);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  if (input.quickFilter === 'active') {
+    addCondition({ status: { in: [WorkTaskStatus.pending, WorkTaskStatus.in_progress, WorkTaskStatus.awaiting_review, WorkTaskStatus.on_hold] } });
+  }
+  if (input.quickFilter === 'overdue') {
+    addCondition({ dueDate: { lt: today } });
+    addCondition({ status: { notIn: [WorkTaskStatus.completed, WorkTaskStatus.cancelled] } });
+  }
+  if (input.quickFilter === 'today') {
+    addCondition({ dueDate: { gte: today, lt: tomorrow } });
+    addCondition({ status: { notIn: [WorkTaskStatus.completed, WorkTaskStatus.cancelled] } });
+  }
+  if (input.quickFilter === 'awaiting_review') {
+    addCondition({ status: WorkTaskStatus.awaiting_review });
+  }
+  if (input.quickFilter === 'completed') {
+    addCondition({ status: WorkTaskStatus.completed });
+  }
+  if (input.quickFilter === 'time_logged_today') {
+    addCondition({ timeLogs: { some: { logDate: { gte: today, lt: tomorrow } } } });
+  }
   if (input.dueState === 'today') {
-    const tomorrow = new Date(today);
-    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-    where.dueDate = {
+    addCondition({ dueDate: {
       gte: today,
       lt: tomorrow
-    };
+    } });
   }
 
   if (input.dueState === 'overdue') {
-    where.dueDate = {
+    addCondition({ dueDate: {
       lt: today
-    };
-    where.status = where.status ?? {
-      not: 'completed'
-    };
+    } });
+    addCondition({ status: { notIn: [WorkTaskStatus.completed, WorkTaskStatus.cancelled] } });
   }
 
   if (input.dueState === 'upcoming') {
-    where.dueDate = {
+    addCondition({ dueDate: {
       gte: today
-    };
+    } });
   }
 
   if (input.dueState === 'none') {
-    where.dueDate = null;
+    addCondition({ dueDate: null });
   }
 
   return where;
@@ -1774,16 +1838,53 @@ const listAllCategories = async (ctx: WorkContext) => {
   );
 };
 
-export const getWorkManagementTenantData = async (ctx: WorkContext) => {
-  assertTenantAdmin(ctx);
+const listTenantFilterEmployees = async (
+  ctx: WorkContext,
+  input: z.infer<typeof tenantListTasksSchema>
+) => {
+  const employees = await getTenantAssignableEmployees(ctx);
+  if (input.emptyFilters.includes('project') || input.emptyFilters.includes('category')) {
+    return [];
+  }
 
-  const [categories, tasks, employees, workspaceProjects] = await Promise.all([
+  const tasks = await prisma.workTask.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      archivedAt: null,
+      ...(input.projectIds.length > 0 ? { workspaceProjectId: { in: input.projectIds } } : {}),
+      ...(input.categoryIds.length > 0 ? { categoryId: { in: input.categoryIds } } : {})
+    },
+    select: { assigneeEmployeeId: true }
+  });
+  const scopedEmployeeIds = new Set(tasks.map((task) => task.assigneeEmployeeId).filter((id): id is string => Boolean(id)));
+  return employees.filter((employee) => scopedEmployeeIds.has(employee.id));
+};
+
+export const getWorkManagementTenantData = async (ctx: WorkContext, input: unknown = {}) => {
+  assertTenantAdmin(ctx);
+  const parsedInput = tenantListTasksSchema.parse(input);
+
+  const [categories, tasks, employees, filterEmployees, workspaceProjects] = await Promise.all([
     listAllCategories(ctx),
-    listAllTasks(ctx, { dueState: 'all' }),
+    listAllTasks(ctx, parsedInput),
     getTenantAssignableEmployees(ctx),
+    listTenantFilterEmployees(ctx, parsedInput),
     prisma.workspaceProject.findMany({
       where: { tenantId: ctx.tenantId },
-      select: { id: true, projectCode: true, name: true, workCategories: { where: { archivedAt: null }, select: { id: true, name: true }, orderBy: { name: 'asc' } } },
+      select: {
+        id: true,
+        projectCode: true,
+        name: true,
+        members: {
+          where: { removedAt: null },
+          select: { employeeId: true }
+        },
+        workCategories: {
+          where: { archivedAt: null },
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' }
+        }
+      },
       orderBy: { name: 'asc' }
     })
   ]);
@@ -1792,6 +1893,7 @@ export const getWorkManagementTenantData = async (ctx: WorkContext) => {
     categories,
     tasks,
     employees,
+    filterEmployees,
     assignableEmployees: employees,
     workspaceProjects
   };
@@ -2161,7 +2263,7 @@ export const getWorkTask = async (taskId: string, ctx: WorkContext) => {
   const permissions = {
     ...basePermissions,
     canEdit: basePermissions.canEdit || isProjectManager,
-    canArchive: basePermissions.canArchive || isProjectManager,
+      canArchive: basePermissions.canArchive,
     canReassign: basePermissions.canReassign || isProjectManager
   };
   const [reviews, reviewerOptions] = await Promise.all([

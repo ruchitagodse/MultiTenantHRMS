@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
-import { ForbiddenError } from '@/shared/errors';
+import { ConflictError, ForbiddenError } from '@/shared/errors';
 
 const mocks = vi.hoisted(() => ({
   prisma: {
     employee: { findFirst: vi.fn() },
     workspaceProject: { findFirst: vi.fn() },
-    workCategory: { findFirst: vi.fn(), create: vi.fn() }
+    workCategory: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+    workTask: { count: vi.fn() }
   }
 }));
 
@@ -14,7 +15,7 @@ vi.mock('@/shared/db/prisma', () => ({
   prisma: mocks.prisma
 }));
 
-import { createWorkspaceClient, createWorkspaceProjectCategory } from './workspaces.service';
+import { archiveWorkspaceProjectCategory, canManageWorkspaceProject, canManageWorkspaceProjectCategories, createWorkspaceClient, createWorkspaceProjectCategory } from './workspaces.service';
 
 const employeeSession: TenantScopedSession = {
   scope: 'tenant',
@@ -71,5 +72,41 @@ describe('workspaces service authorization', () => {
         createdByEmployeeId: 'manager-test'
       })
     });
+  });
+
+  it('keeps an appointed project manager as owner without direct reports', async () => {
+    mocks.prisma.employee.findFirst.mockResolvedValue({
+      id: 'manager-test',
+      directReports: []
+    });
+    mocks.prisma.workspaceProject.findFirst.mockResolvedValue({ id: 'project-test' });
+
+    await expect(canManageWorkspaceProject('project-test', employeeSession)).resolves.toBe(true);
+  });
+
+  it('allows a project member with category permission to manage categories', async () => {
+    mocks.prisma.employee.findFirst.mockResolvedValue({
+      id: 'member-test',
+      directReports: []
+    });
+    mocks.prisma.workspaceProject.findFirst.mockResolvedValue({
+      managerEmployeeId: 'manager-test',
+      members: [{ canManageCategories: true }]
+    });
+
+    await expect(canManageWorkspaceProjectCategories('project-test', employeeSession)).resolves.toBe(true);
+  });
+
+  it('rejects archiving a category that still contains tasks', async () => {
+    mocks.prisma.workspaceProject.findFirst.mockResolvedValue({
+      managerEmployeeId: 'manager-test',
+      members: [{ canManageCategories: true }]
+    });
+    mocks.prisma.employee.findFirst.mockResolvedValue({ id: 'member-test', directReports: [] });
+    mocks.prisma.workCategory.findFirst.mockResolvedValue({ id: 'category-test' });
+    mocks.prisma.workTask.count.mockResolvedValue(1);
+
+    await expect(archiveWorkspaceProjectCategory('project-test', 'category-test', employeeSession)).rejects.toBeInstanceOf(ConflictError);
+    expect(mocks.prisma.workCategory.update).not.toHaveBeenCalled();
   });
 });

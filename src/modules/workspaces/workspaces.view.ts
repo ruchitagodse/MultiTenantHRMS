@@ -110,6 +110,7 @@ const projectSummary = (project: ProjectSummarySource): WorkspaceProjectSummary 
 
 type WorkspaceProjectMemberSource = {
   id: string;
+  canManageCategories: boolean;
   note: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -129,6 +130,7 @@ type WorkspaceProjectMemberSource = {
 
 const member = (item: WorkspaceProjectMemberSource): WorkspaceProjectMember => ({
   id: item.id,
+  canManageCategories: item.canManageCategories,
   employee: {
     id: item.employee.id,
     displayName: item.employee.displayName,
@@ -512,6 +514,7 @@ const category = (
     id: item.id,
     name: item.name,
     description: item.description,
+    archivedAt: item.archivedAt?.toISOString() ?? null,
     taskCount: tasks.length,
     completedTaskCount: completed.length,
     completedTaskTimeMinutes: completed.reduce(
@@ -706,7 +709,8 @@ const getWorkspaceProjectTaskSummary = async (
 
 const getWorkspaceProjectCategoryRows = async (
   tenantId: string,
-  projectId: string
+  projectId: string,
+  includeArchived = false
 ): Promise<WorkspaceProjectCategory[]> => {
   const rows = await prisma.$queryRaw<
     Array<{
@@ -718,6 +722,7 @@ const getWorkspaceProjectCategoryRows = async (
       completed_task_time_minutes: bigint | number | string;
       member_count: bigint | number | string;
       latest_work_update_at: Date | string | null;
+      archived_at: Date | string | null;
     }>
   >(Prisma.sql`
     ${projectTaskScope(tenantId, projectId)}
@@ -725,6 +730,7 @@ const getWorkspaceProjectCategoryRows = async (
       c.id,
       c.name,
       c.description,
+      c.archived_at,
       COUNT(project_tasks.id)::bigint AS task_count,
       COUNT(*) FILTER (WHERE project_tasks.status = 'completed')::bigint AS completed_task_count,
       COALESCE(
@@ -738,8 +744,8 @@ const getWorkspaceProjectCategoryRows = async (
     LEFT JOIN task_minutes tm ON tm.task_id = project_tasks.id
     WHERE c.tenant_id = ${tenantId}
       AND c.workspace_project_id = ${projectId}
-      AND c.archived_at IS NULL
-    GROUP BY c.id, c.name, c.description
+      AND (${includeArchived} OR c.archived_at IS NULL)
+    GROUP BY c.id, c.name, c.description, c.archived_at
     ORDER BY c.name ASC
   `);
 
@@ -747,6 +753,9 @@ const getWorkspaceProjectCategoryRows = async (
     id: categoryRow.id,
     name: categoryRow.name,
     description: categoryRow.description,
+    archivedAt: categoryRow.archived_at
+      ? new Date(categoryRow.archived_at).toISOString()
+      : null,
     taskCount: toNumber(categoryRow.task_count),
     completedTaskCount: toNumber(categoryRow.completed_task_count),
     completedTaskTimeMinutes: toNumber(categoryRow.completed_task_time_minutes),
@@ -776,7 +785,7 @@ const getWorkspaceProjectMemberHours = async (tenantId: string, projectId: strin
 export const getWorkspaceProjectPageView = async (
   id: string,
   ctx: TenantScopedSession,
-  options: { page?: number; pageSize?: number; view?: ProjectTaskView; employeeId?: string; startDate?: string; endDate?: string } = {}
+  options: { page?: number; pageSize?: number; view?: ProjectTaskView; employeeId?: string; startDate?: string; endDate?: string; includeArchivedCategories?: boolean } = {}
 ): Promise<WorkspaceProjectPageResponse> => {
   const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
   const requestedPage = Math.max(1, options.page ?? 1);
@@ -791,7 +800,7 @@ export const getWorkspaceProjectPageView = async (
   const [history, taskSummary, categories, memberHours, tasks] = await Promise.all([
     historyForProject(id, ctx.tenantId),
     getWorkspaceProjectTaskSummary(ctx.tenantId, id),
-    getWorkspaceProjectCategoryRows(ctx.tenantId, id),
+    getWorkspaceProjectCategoryRows(ctx.tenantId, id, options.includeArchivedCategories ?? false),
     getWorkspaceProjectMemberHours(ctx.tenantId, id),
     prisma.workTask.findMany({
       where: filteredWhere,
@@ -817,7 +826,7 @@ export const getWorkspaceProjectPageView = async (
       },
       members,
       categories,
-      taskSummary: { ...taskSummary, categoryCount: categories.length },
+      taskSummary: { ...taskSummary, categoryCount: categories.filter((item) => !item.archivedAt).length },
       tasks: tasks.map((task) => summarizeProjectTask(task, {
         id: task.category?.id ?? '',
         name: task.category?.name ?? 'No activity'
