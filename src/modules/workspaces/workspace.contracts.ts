@@ -50,6 +50,7 @@ export type WorkspaceProjectSummary = {
 export type WorkspaceProjectMember = {
   id: string;
   employee: { id: string; displayName: string; email: string; jobTitle: string | null };
+  canManageCategories: boolean;
   note: string | null;
   addedBy: WorkspacePersonReference;
   createdAt: string;
@@ -236,6 +237,7 @@ export type WorkspaceProjectCategory = {
   id: string;
   name: string;
   description: string | null;
+  archivedAt: string | null;
   taskCount: number;
   completedTaskCount: number;
   completedTaskTimeMinutes: number;

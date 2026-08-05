@@ -1,6 +1,7 @@
 'use client';
 
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 
 /* eslint-disable @typescript-eslint/no-deprecated, @typescript-eslint/no-misused-promises -- Form submissions use the stable React form event shape and await workspace API requests. */
 
@@ -18,12 +19,12 @@ const primaryButton = 'btn-primary !rounded-xl !px-4 !py-2.5';
 const secondaryButton = 'btn-secondary !rounded-xl !px-4 !py-2.5';
 const textButton = 'text-sm font-semibold text-blue-700 hover:text-blue-900';
 
-async function send(url: string, method: 'POST' | 'PATCH', payload: Record<string, unknown>) {
+async function send(url: string, method: 'POST' | 'PATCH' | 'DELETE', payload?: Record<string, unknown>) {
   const response = await fetch(url, {
     method,
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
+    ...(payload ? { body: JSON.stringify(payload) } : {})
   });
   const result = await response.json().catch(() => null) as { error?: { message?: string } } | null;
   if (!response.ok) throw new Error(result?.error?.message ?? 'Request failed');
@@ -260,6 +261,46 @@ export function CategoryDrawerButton({ projectId, apiBase, category }: { project
   );
 }
 
+export function ArchiveCategoryButton({ projectId, apiBase, category }: { projectId: string; apiBase: string; category: WorkspaceProjectCategory }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const archive = async () => {
+    setPending(true);
+    setError(null);
+    try {
+      await send(`${apiBase}/projects/${projectId}/categories/${category.id}`, 'DELETE');
+      setOpen(false);
+      router.refresh();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Unable to archive category');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <>
+      <button type="button" className="text-sm font-semibold text-rose-600 hover:text-rose-800 disabled:cursor-not-allowed disabled:opacity-50" disabled={category.archivedAt !== null || category.taskCount > 0} onClick={() => { setError(null); setOpen(true); }} title={category.taskCount > 0 ? 'Categories with tasks cannot be archived' : undefined}>
+        Archive
+      </button>
+      <ConfirmModal
+        open={open}
+        title="Archive category?"
+        message={<>This will hide <strong>{category.name}</strong> from the active category list. Categories with tasks cannot be archived.</>}
+        confirmLabel="Archive category"
+        confirmButtonClassName="btn-danger"
+        pending={pending}
+        onConfirm={() => { void archive(); }}
+        onCancel={() => { if (!pending) setOpen(false); }}
+      />
+      {error ? <p className="mt-1 text-xs text-rose-600">{error}</p> : null}
+    </>
+  );
+}
+
 export function AddMemberDrawerButton({ projectId, apiBase, employees }: { projectId: string; apiBase: string; employees: Option[] }) {
   const router = useRouter();
   const drawer = useDrawerState();
@@ -274,7 +315,8 @@ export function AddMemberDrawerButton({ projectId, apiBase, employees }: { proje
     try {
       await send(`${apiBase}/projects/${projectId}/members`, 'POST', {
         employeeId: form.get('employeeId'),
-        note: form.get('note') || null
+        note: form.get('note') || null,
+        canManageCategories: form.get('canManageCategories') === 'on'
       });
       drawer.close();
       router.refresh();
@@ -304,6 +346,10 @@ export function AddMemberDrawerButton({ projectId, apiBase, employees }: { proje
               Note
               <textarea name="note" className="control-textarea" rows={5} />
             </label>
+            <label className="flex items-center gap-3 text-sm text-slate-700">
+              <input name="canManageCategories" type="checkbox" className="h-4 w-4" />
+              <span>Can manage project categories</span>
+            </label>
             {error ? <p className="feedback-error" role="alert">{error}</p> : null}
             <FormActions pending={pending} submitLabel="Add member" onCancel={drawer.close} />
           </form>
@@ -313,7 +359,7 @@ export function AddMemberDrawerButton({ projectId, apiBase, employees }: { proje
   );
 }
 
-export function EditMemberNoteDrawerButton({ projectId, apiBase, member }: { projectId: string; apiBase: string; member: WorkspaceProjectMember }) {
+export function EditMemberNoteDrawerButton({ projectId, apiBase, member, isProjectManager = false }: { projectId: string; apiBase: string; member: WorkspaceProjectMember; isProjectManager?: boolean }) {
   const router = useRouter();
   const drawer = useDrawerState();
   const [pending, setPending] = useState(false);
@@ -325,7 +371,10 @@ export function EditMemberNoteDrawerButton({ projectId, apiBase, member }: { pro
     setError(null);
     const form = new FormData(event.currentTarget);
     try {
-      await send(`${apiBase}/projects/${projectId}/members/${member.id}`, 'PATCH', { note: form.get('note') || null });
+      await send(`${apiBase}/projects/${projectId}/members/${member.id}`, 'PATCH', {
+        note: form.get('note') || null,
+        canManageCategories: form.get('canManageCategories') === 'on'
+      });
       drawer.close();
       router.refresh();
     } catch (caught) {
@@ -344,6 +393,10 @@ export function EditMemberNoteDrawerButton({ projectId, apiBase, member }: { pro
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Note
               <textarea name="note" defaultValue={member.note ?? ''} className="control-textarea" rows={6} autoFocus />
+            </label>
+            <label className="flex items-center gap-3 text-sm text-slate-700">
+              <input name="canManageCategories" type="checkbox" className="h-4 w-4" defaultChecked={isProjectManager || member.canManageCategories} disabled={isProjectManager} />
+              <span>Can manage project categories</span>
             </label>
             {error ? <p className="feedback-error" role="alert">{error}</p> : null}
             <FormActions pending={pending} submitLabel="Save note" onCancel={drawer.close} />

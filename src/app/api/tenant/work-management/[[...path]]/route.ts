@@ -1,4 +1,4 @@
-import { WorkTaskPriority, WorkTaskStatus } from '@prisma/client';
+import { WorkTaskPriority, WorkTaskStatus, WorkTaskType } from '@prisma/client';
 import { NextRequest, NextResponse } from 'next/server';
 import {
   assertTenantSession,
@@ -51,6 +51,50 @@ const parseOptionalPriority = (value: string | null) =>
     ? value
     : undefined;
 
+const parseCsv = (value: string | null) =>
+  value
+    ? value.split(',').map((item) => item.trim()).filter(Boolean)
+    : [];
+
+const parseStatusList = (value: string | null) =>
+  parseCsv(value).filter((item): item is WorkTaskStatus => Boolean(parseOptionalStatus(item)));
+
+const parsePriorityList = (value: string | null) =>
+  parseCsv(value).filter((item): item is WorkTaskPriority => Boolean(parseOptionalPriority(item)));
+
+const parseTaskTypeList = (value: string | null) =>
+  parseCsv(value).filter((item): item is WorkTaskType => item === WorkTaskType.normal || item === WorkTaskType.bucket);
+
+const parseEmptyFilterList = (value: string | null) =>
+  parseCsv(value).filter((item): item is 'assignee' | 'category' | 'project' | 'status' | 'priority' | 'taskType' =>
+    item === 'assignee' || item === 'category' || item === 'project' || item === 'status' || item === 'priority' || item === 'taskType'
+  );
+
+const parseQuickFilter = (value: string | null) =>
+  value === 'active' ||
+  value === 'overdue' ||
+  value === 'today' ||
+  value === 'awaiting_review' ||
+  value === 'completed' ||
+  value === 'time_logged_today'
+    ? value
+    : 'all';
+
+const parseTenantTaskFilters = (searchParams: URLSearchParams) => ({
+  search: searchParams.get('search') ?? undefined,
+  categoryIds: parseCsv(searchParams.get('categoryIds')),
+  projectIds: parseCsv(searchParams.get('projectIds')),
+  statuses: parseStatusList(searchParams.get('statuses')),
+  priorities: parsePriorityList(searchParams.get('priorities')),
+  assigneeEmployeeIds: parseCsv(searchParams.get('assigneeEmployeeIds')),
+  taskTypes: parseTaskTypeList(searchParams.get('taskTypes')),
+  emptyFilters: parseEmptyFilterList(searchParams.get('emptyFilters')),
+  startDate: searchParams.get('startDate') ?? undefined,
+  endDate: searchParams.get('endDate') ?? undefined,
+  workLogDate: searchParams.get('workLogDate') ?? undefined,
+  quickFilter: parseQuickFilter(searchParams.get('quickFilter'))
+});
+
 const getRequestContext = async (request: NextRequest) => {
   const session = assertTenantSession(await getCurrentSessionFromRequest(request));
   if (session.role !== 'tenant_admin') {
@@ -82,31 +126,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const { path = [] } = await params;
 
     if (path.length === 0 || path[0] === 'workspace') {
-      return NextResponse.json(await getWorkManagementTenantData(session));
+      return NextResponse.json(await getWorkManagementTenantData(session, parseTenantTaskFilters(request.nextUrl.searchParams)));
     }
 
     if (path[0] === 'tasks' && path.length === 1) {
       return NextResponse.json(
         await listWorkTasksForTenant(
-          {
-            search: request.nextUrl.searchParams.get('search') ?? undefined,
-            categoryId: request.nextUrl.searchParams.get('categoryId') ?? undefined,
-            status: parseOptionalStatus(request.nextUrl.searchParams.get('status')),
-            priority: parseOptionalPriority(request.nextUrl.searchParams.get('priority')),
-            assigneeEmployeeId:
-              request.nextUrl.searchParams.get('assigneeEmployeeId') ?? undefined,
-            dueState:
-              request.nextUrl.searchParams.get('dueState') === 'today' ||
-              request.nextUrl.searchParams.get('dueState') === 'overdue' ||
-              request.nextUrl.searchParams.get('dueState') === 'upcoming' ||
-              request.nextUrl.searchParams.get('dueState') === 'none'
-                ? (request.nextUrl.searchParams.get('dueState') as
-                    | 'today'
-                    | 'overdue'
-                    | 'upcoming'
-                    | 'none')
-                : 'all'
-          },
+          parseTenantTaskFilters(request.nextUrl.searchParams),
           session
         )
       );
