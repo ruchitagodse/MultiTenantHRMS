@@ -1125,9 +1125,10 @@ export function AssetsTab({
                   accept="image/jpeg,image/png,image/webp"
                   multiple
                   onChange={(event) => {
+                    const selectedFiles = Array.from(event.target.files ?? []);
                     setAcknowledgeEvidenceFiles((current) => [
                       ...current,
-                      ...Array.from(event.target.files ?? [])
+                      ...selectedFiles
                     ]);
                     event.target.value = '';
                   }}
