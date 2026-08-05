@@ -162,7 +162,7 @@ export function WorkspaceProjects({ projects }: { projects: WorkspaceProjectList
                   <tr>
                     <th className="px-5 py-3 font-semibold">Project</th>
                     <th className="px-5 py-3 font-semibold">Client</th>
-                    <th className="px-5 py-3 font-semibold">Assignee</th>
+                    <th className="px-5 py-3 font-semibold">Project Manager</th>
                     <th className="px-5 py-3 font-semibold">Team</th>
                     <th className="px-5 py-3 font-semibold">Target</th>
                     <th className="px-5 py-3 font-semibold">Status</th>
