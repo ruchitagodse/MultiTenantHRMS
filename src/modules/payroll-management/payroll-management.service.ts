@@ -1663,24 +1663,55 @@ export const createSalaryComponent = async (
   const parsed = createSalaryComponentSchema.parse(input);
   ensureTenantScope(parsed.tenantId, session);
 
+  const name = parsed.name.trim();
+  const code = normalizeCode(parsed.code);
+  const existingComponent = await prisma.salaryComponent.findFirst({
+    where: {
+      tenantId: parsed.tenantId,
+      OR: [{ code }, { name }]
+    },
+    select: {
+      name: true,
+      code: true
+    }
+  });
+
+  if (existingComponent?.code === code) {
+    throw new ConflictError('A payroll component with this code already exists');
+  }
+
+  if (existingComponent?.name === name) {
+    throw new ConflictError('A payroll component with this name already exists');
+  }
+
   const inputBehavior = resolveSalaryComponentInputBehavior({
     calculationMode: parsed.calculationMode,
     inputBehavior: parsed.inputBehavior
   });
 
-  const component = await prisma.salaryComponent.create({
-    data: {
-      tenantId: parsed.tenantId,
-      name: parsed.name.trim(),
-      code: normalizeCode(parsed.code),
-      componentType: parsed.componentType,
-      calculationMode: parsed.calculationMode,
-      inputBehavior,
-      isTaxable: parsed.isTaxable,
-      isProratable: parsed.isProratable,
-      isActive: parsed.isActive
+  let component;
+
+  try {
+    component = await prisma.salaryComponent.create({
+      data: {
+        tenantId: parsed.tenantId,
+        name,
+        code,
+        componentType: parsed.componentType,
+        calculationMode: parsed.calculationMode,
+        inputBehavior,
+        isTaxable: parsed.isTaxable,
+        isProratable: parsed.isProratable,
+        isActive: parsed.isActive
+      }
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      throw new ConflictError('A payroll component with this name or code already exists');
     }
-  });
+
+    throw error;
+  }
 
   logAuditEvent('salary component created', {
     tenantId: parsed.tenantId,

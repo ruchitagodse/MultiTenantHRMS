@@ -67,6 +67,15 @@ const formatNetPayAmount = (value: number) =>
     maximumFractionDigits: 0
   }).format(value);
 
+const formatRoundOffAmount = (value: number) => {
+  if (value === 0) {
+    return '0.00';
+  }
+
+  const absoluteValue = formatAmount(Math.abs(value));
+  return value > 0 ? `+${absoluteValue}` : `-${absoluteValue}`;
+};
+
 const smallNumbers = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
 const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
 
@@ -128,8 +137,10 @@ export function GeneratedPayslipDocument({
 }: GeneratedPayslipDocumentProps) {
   const earnings = lines.filter((line) => line.componentType === 'earning');
   const deductions = lines.filter((line) => line.componentType === 'deduction');
-  const plannedEarnings = earnings.reduce((sum, line) => sum + Math.max(0, line.monthlyAmount ?? line.plannedAmount), 0);
   const rowCount = Math.max(earnings.length, deductions.length, 1);
+  const netBeforeRoundOff = Number(netPay.toFixed(2));
+  const finalNetPay = Math.max(0, Math.round(netBeforeRoundOff));
+  const roundOffAmount = Number((finalNetPay - netBeforeRoundOff).toFixed(2));
   const gender = profile.gender
     ? profile.gender.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
     : 'NA';
@@ -187,44 +198,49 @@ export function GeneratedPayslipDocument({
         </section>
 
         <section>
-          <div className="grid grid-cols-[1.15fr_0.7fr_0.7fr_0.65fr_0.75fr_1.05fr_0.75fr] border-b border-slate-700 bg-slate-50 text-center font-bold">
-            {['Earnings', 'Monthly Rate', 'Current Month', 'Arrears', 'Total', 'Deductions', 'Total'].map((heading, index) => (
-              <span key={`${heading}-${String(index)}`} className={`${index < 6 ? 'border-r border-slate-700 ' : ''}px-2 py-1.5`}>{heading}</span>
+          <div className="grid grid-cols-[1.35fr_0.8fr_0.8fr_1.15fr_0.7fr] border-b border-slate-700 bg-slate-50 text-center font-bold">
+            {['Earnings', 'Monthly Rate', 'Current Month', 'Deductions', 'Total'].map((heading, index) => (
+              <span key={`${heading}-${String(index)}`} className={`${index < 4 ? 'border-r border-slate-700 ' : ''}px-2 py-1.5`}>
+                {heading}
+              </span>
             ))}
           </div>
           {Array.from({ length: rowCount }, (_, index) => {
             const earning = earnings.at(index);
             const deduction = deductions.at(index);
             const earningMonthlyAmount = earning?.monthlyAmount ?? earning?.plannedAmount ?? 0;
-            const earningLopDeduction = earning?.lopDeduction ?? 0;
-            const earningCurrentMonth = earning?.creditedAmount ?? '';
-            const earningTotal = earning?.creditedAmount ?? '';
             return (
-              <div key={index} className="grid min-h-7 grid-cols-[1.15fr_0.7fr_0.7fr_0.65fr_0.75fr_1.05fr_0.75fr] border-b border-slate-700">
+              <div key={index} className="grid min-h-7 grid-cols-[1.35fr_0.8fr_0.8fr_1.15fr_0.7fr] border-b border-slate-700">
                 <span className="border-r border-slate-700 px-2 py-1">{earning?.componentName ?? ''}</span>
                 <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(earningMonthlyAmount) : ''}</span>
-                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(Number(earningCurrentMonth)) : ''}</span>
-                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(earningLopDeduction) : ''}</span>
-                <span className="border-r border-slate-700 px-2 py-1 text-right">{earning ? formatAmount(Number(earningTotal)) : ''}</span>
+                <span className="border-r border-slate-700 px-2 py-1 text-right">
+                  {earning ? formatAmount(earning.creditedAmount) : ''}
+                </span>
                 <span className="border-r border-slate-700 px-2 py-1">{deduction?.componentName ?? ''}</span>
                 <span className="px-2 py-1 text-right">{deduction ? formatAmount(Math.abs(deduction.creditedAmount)) : ''}</span>
               </div>
             );
           })}
-          <div className="grid grid-cols-[1.15fr_0.7fr_0.7fr_0.65fr_0.75fr_1.05fr_0.75fr] border-b border-slate-700 font-bold">
-            <span className="border-r border-slate-700 px-2 py-1">Gross Total Salary</span>
-            <span className="border-r border-slate-700 px-2 py-1 text-right">{formatAmount(plannedEarnings)}</span>
-            <span className="border-r border-slate-700 px-2 py-1 text-right">{formatAmount(grossEarnings)}</span>
-            <span className="border-r border-slate-700 px-2 py-1 text-right">0.00</span>
+          <div className="grid grid-cols-[1.35fr_0.8fr_0.8fr_1.15fr_0.7fr] border-b border-slate-700 font-bold">
+            <span className="border-r border-slate-700 px-2 py-1">Gross Earnings</span>
+            <span className="border-r border-slate-700 px-2 py-1 text-right" />
             <span className="border-r border-slate-700 px-2 py-1 text-right">{formatAmount(grossEarnings)}</span>
             <span className="border-r border-slate-700 px-2 py-1">Total Deductions</span>
             <span className="px-2 py-1 text-right">{formatAmount(totalDeductions)}</span>
           </div>
           <div className="grid grid-cols-[4fr_1fr] border-b border-slate-700 font-bold">
-            <span className="border-r border-slate-700 px-2 py-1">Net Salary Payable</span>
-            <span className="px-2 py-1 text-right">{formatNetPayAmount(netPay)}</span>
+            <span className="border-r border-slate-700 px-2 py-1">Net Before Round-Off</span>
+            <span className="px-2 py-1 text-right">{formatAmount(netBeforeRoundOff)}</span>
           </div>
-          <p className="px-2 py-1 font-bold">Net Salary Payable (In Words): {amountInWords(netPay)}</p>
+          <div className="grid grid-cols-[4fr_1fr] border-b border-slate-700 font-bold">
+            <span className="border-r border-slate-700 px-2 py-1">Round Off</span>
+            <span className="px-2 py-1 text-right">{formatRoundOffAmount(roundOffAmount)}</span>
+          </div>
+          <div className="grid grid-cols-[4fr_1fr] border-b border-slate-700 font-bold">
+            <span className="border-r border-slate-700 px-2 py-1">Net Salary Payable</span>
+            <span className="px-2 py-1 text-right">{formatNetPayAmount(finalNetPay)}</span>
+          </div>
+          <p className="px-2 py-1 font-bold">Net Salary Payable (In Words): {amountInWords(finalNetPay)}</p>
         </section>
       </div>
       {attendance?.notes ? <p className="px-1 pt-3 text-[11px]"><span className="font-semibold">Note:</span> {attendance.notes}</p> : null}

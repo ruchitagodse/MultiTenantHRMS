@@ -181,6 +181,7 @@ export function FormattedDateInput({
         mode="date"
         value={value}
         settings={settings}
+        showValue={false}
         className="mt-2 space-y-1 text-xs leading-5 text-[color:var(--text-muted)]"
       />
     </div>
