@@ -1,12 +1,15 @@
 'use client';
 
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { WorkspaceProjectFilterControls } from '@/components/workspaces/workspace-project-filter-controls';
 
 /* eslint-disable @typescript-eslint/no-misused-promises -- form submissions await API requests. */
 
-import { useEffect, useMemo, useRef, useState, type SyntheticEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition, type ChangeEvent, type SyntheticEvent } from 'react';
 import type {
   WorkspaceProjectCategory,
+  WorkspaceProjectMember,
   WorkspaceProjectPageResponse,
   WorkspaceProjectTask
 } from '@/modules/workspaces';
@@ -253,6 +256,7 @@ type ProjectTasksProps = {
   canManage: boolean;
   workspaceApiBase: string;
   taskApiBase: string;
+  filterMembers: WorkspaceProjectMember[];
   employeeId?: string;
   startDate?: string;
   endDate?: string;
@@ -266,10 +270,15 @@ export function WorkspaceProjectTasks({
   canManage,
   workspaceApiBase,
   taskApiBase,
+  filterMembers,
   employeeId,
   startDate,
   endDate
 }: ProjectTasksProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [filterPending, startFilterTransition] = useTransition();
   const [data, setData] = useState(initialData);
   const [view, setView] = useState<TaskView>('assigned');
   const [page, setPage] = useState(initialData.data.pagination.page);
@@ -297,6 +306,7 @@ export function WorkspaceProjectTasks({
   const detailRequestIdRef = useRef(0);
   const listErrorRef = useRef<HTMLParagraphElement | null>(null);
   const taskErrorRef = useRef<HTMLParagraphElement | null>(null);
+  const controlsDisabled = filterPending || listLoading;
 
   useEffect(() => {
     setData(initialData);
@@ -316,6 +326,61 @@ export function WorkspaceProjectTasks({
       taskErrorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
   }, [taskError]);
+
+  const pushFilterParams = (params: URLSearchParams) => {
+    const query = params.toString();
+    startFilterTransition(() => {
+      router.push(query ? `${pathname}?${query}#tasks` : `${pathname}#tasks`);
+    });
+  };
+
+  const updateTaskFilters = (updates: { employeeId?: string; startDate?: string; endDate?: string; clear?: boolean }) => {
+    const params = new URLSearchParams(searchParams.toString());
+
+    if (updates.clear) {
+      params.delete('taskEmployeeId');
+      params.delete('taskStartDate');
+      params.delete('taskEndDate');
+    } else {
+      if (updates.employeeId !== undefined) {
+        if (updates.employeeId) {
+          params.set('taskEmployeeId', updates.employeeId);
+        } else {
+          params.delete('taskEmployeeId');
+        }
+      }
+
+      if (updates.startDate !== undefined) {
+        if (updates.startDate) {
+          params.set('taskStartDate', updates.startDate);
+        } else {
+          params.delete('taskStartDate');
+        }
+      }
+
+      if (updates.endDate !== undefined) {
+        if (updates.endDate) {
+          params.set('taskEndDate', updates.endDate);
+        } else {
+          params.delete('taskEndDate');
+        }
+      }
+    }
+
+    pushFilterParams(params);
+  };
+
+  const handleTaskMemberChange = (event: ChangeEvent<HTMLSelectElement>) => {
+    updateTaskFilters({ employeeId: event.target.value });
+  };
+
+  const handleTaskStartDateChange = (event: ChangeEvent<HTMLInputElement>) => {
+    updateTaskFilters({ startDate: event.target.value });
+  };
+
+  const handleTaskEndDateChange = (event: ChangeEvent<HTMLInputElement>) => {
+    updateTaskFilters({ endDate: event.target.value });
+  };
 
   useEffect(() => {
     if (!createOpen && !editingTask && !drawerOpen) {
@@ -564,6 +629,20 @@ export function WorkspaceProjectTasks({
 
   return (
     <div className="space-y-5">
+      <WorkspaceProjectFilterControls
+        currentEmployeeId={employeeId}
+        currentEndDate={endDate}
+        currentStartDate={startDate}
+        disabled={controlsDisabled}
+        idPrefix="task"
+        loadingLabel="Loading..."
+        members={filterMembers}
+        onClear={() => { updateTaskFilters({ clear: true }); }}
+        onEndDateChange={handleTaskEndDateChange}
+        onMemberChange={handleTaskMemberChange}
+        onStartDateChange={handleTaskStartDateChange}
+      />
+
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex gap-1 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Task status">
           {([
@@ -583,7 +662,7 @@ export function WorkspaceProjectTasks({
                 }
                 void loadTaskPage(key, 1, pageSize, true);
               }}
-              disabled={listLoading}
+              disabled={controlsDisabled}
               className={
                 view === key
                   ? 'rounded-lg bg-white px-3 py-2 text-sm font-semibold text-slate-900 shadow-sm'
@@ -644,7 +723,7 @@ export function WorkspaceProjectTasks({
             </tr>
           </thead>
           <tbody>
-            {listLoading ? (
+            {controlsDisabled ? (
               <tr>
                 <td colSpan={9} className="px-5 py-16">
                   <div className="flex min-h-44 flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-blue-200 bg-blue-50/70 px-6 py-10 text-center text-blue-700">
@@ -652,7 +731,7 @@ export function WorkspaceProjectTasks({
                     <div>
                       <p className="text-base font-semibold">Loading task rows...</p>
                       <p className="mt-1 text-sm text-blue-700/80">
-                        Fetching the next page before updating the table.
+                        Refreshing the task view with the latest filters.
                       </p>
                     </div>
                   </div>
@@ -745,7 +824,7 @@ export function WorkspaceProjectTasks({
           <button
             type="button"
             className="btn-secondary"
-            disabled={listLoading || pagination.page <= 1}
+            disabled={controlsDisabled || pagination.page <= 1}
             onClick={() => {
               void loadTaskPage(view, Math.max(1, page - 1), pageSize, true);
             }}
@@ -755,7 +834,7 @@ export function WorkspaceProjectTasks({
           <button
             type="button"
             className="btn-secondary"
-            disabled={listLoading || pagination.page >= pagination.totalPages}
+            disabled={controlsDisabled || pagination.page >= pagination.totalPages}
             onClick={() => {
               void loadTaskPage(view, Math.min(pagination.totalPages, page + 1), pageSize, true);
             }}

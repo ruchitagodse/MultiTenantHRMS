@@ -59,7 +59,8 @@ const updateTaskSchema = z.object({
 const taskStatusSchema = z.object({
   status: z.nativeEnum(WorkTaskStatus),
   reason: z.string().trim().max(1000).optional().nullable(),
-  dueDate: z.string().trim().optional().nullable()
+  dueDate: z.string().trim().optional().nullable(),
+  categoryId: z.string().min(1).optional().nullable()
 });
 
 const completeTaskSchema = z.object({
@@ -2447,6 +2448,22 @@ export const updateWorkTaskStatus = async (
     task.taskType === WorkTaskType.bucket &&
     parsedInput.status === WorkTaskStatus.in_progress &&
     Boolean(actorEmployee);
+  let nextCategoryId = task.categoryId;
+  if (isBucketStart) {
+    nextCategoryId = parsedInput.categoryId ?? task.categoryId;
+    if (!nextCategoryId) {
+      throw new ValidationError('A category is required when starting a bucket item');
+    }
+    if (nextCategoryId !== task.categoryId) {
+      const category = await ensureCategoryBelongsToTenant(nextCategoryId, ctx.tenantId);
+      if (category.archivedAt) {
+        throw new ConflictError('Archived categories cannot receive new tasks');
+      }
+      if (category.workspaceProjectId !== task.workspaceProjectId) {
+        throw new ValidationError('The selected category does not belong to this project');
+      }
+    }
+  }
   const timeZone = isBucketStart
     ? (await getTenantSettings(ctx.tenantId, ctx)).defaultTimezone
     : null;
@@ -2478,6 +2495,7 @@ export const updateWorkTaskStatus = async (
       },
       data: {
         status: parsedInput.status,
+        categoryId: nextCategoryId,
         completedAt: nextCompletedAt,
         dueDate: nextDueDate,
         ...(isBucketStart
@@ -2495,7 +2513,7 @@ export const updateWorkTaskStatus = async (
 
     await createActivityEvent({
       tenantId: ctx.tenantId,
-      categoryId: task.categoryId,
+      categoryId: nextTask.categoryId,
       taskId: task.id,
       actorMembershipId: ctx.membershipId,
       actorEmployeeId: actorEmployee?.id ?? null,

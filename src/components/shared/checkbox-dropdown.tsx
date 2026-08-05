@@ -8,6 +8,8 @@ type CheckboxDropdownProps = {
   selectedValues: string[];
   onChange: (values: string[]) => void;
   placeholder?: string;
+  clearable?: boolean;
+  disabled?: boolean;
 };
 
 export function CheckboxDropdown({
@@ -15,7 +17,9 @@ export function CheckboxDropdown({
   options,
   selectedValues,
   onChange,
-  placeholder = 'Select options'
+  placeholder = 'Select options',
+  clearable = false,
+  disabled = false
 }: CheckboxDropdownProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -37,12 +41,27 @@ export function CheckboxDropdown({
 
   return (
     <div ref={containerRef} className="relative">
-      <button type="button" className="input-field flex min-h-12 w-full items-center justify-between text-left" onClick={() => setOpen((current) => !current)} aria-expanded={open}>
+      <button type="button" className="input-field flex min-h-12 w-full items-center justify-between text-left disabled:cursor-not-allowed disabled:opacity-60" onClick={() => setOpen((current) => !current)} aria-expanded={open} disabled={disabled}>
         <span className={`min-w-0 truncate ${selectedValues.length ? 'text-slate-800' : 'text-slate-400'}`}>
           {allSelected ? 'All' : selectedLabels.length ? selectedLabels.join(', ') : placeholder}
         </span>
         <span className="text-slate-400">⌄</span>
       </button>
+      {clearable && selectedValues.length ? (
+        <button
+          type="button"
+          className="absolute right-8 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+          aria-label={`Clear ${label}`}
+          disabled={disabled}
+          onClick={(event) => {
+            event.stopPropagation();
+            onChange([]);
+            setOpen(false);
+          }}
+        >
+          ×
+        </button>
+      ) : null}
       {open ? (
         <div className="absolute z-30 mt-2 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
           <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">{label}</p>

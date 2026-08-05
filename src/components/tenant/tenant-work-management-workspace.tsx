@@ -5,11 +5,10 @@ import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FormLabel,
+  InfoPopover,
   PageHeader
 } from '@/components/ui/workspace-primitives';
-import { TenantDateFilterInput } from '@/components/shared/tenant-date-filter-input';
 import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
-import { DateFilterHelp } from '@/components/shared/date-filter-help';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import {
   formatDisplayDateTime
@@ -339,23 +338,17 @@ function Modal({
 
 export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagementWorkspaceProps) {
   const [workspace, setWorkspace] = useState(initialData);
-  const { settings: dateDisplaySettings, dateHint } = useTenantDateTimeFormat();
-  const [activeView, setActiveView] = useState<'all' | 'category' | 'compliance'>('all');
+  const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
+  const [activeView, setActiveView] = useState<'all' | 'compliance'>('all');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [search, setSearch] = useState('');
-  const [assigneeFilter, setAssigneeFilter] = useState('');
-  const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
+  const [assigneeFilter, setAssigneeFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
-  const [statusFilter, setStatusFilter] = useState('');
-  const [workDate, setWorkDate] = useState('');
-  const [workDateInput, setWorkDateInput] = useState('');
-  const [startFrom, setStartFrom] = useState('');
-  const [startTo, setStartTo] = useState('');
-  const [dueFrom, setDueFrom] = useState('');
-  const [dueTo, setDueTo] = useState('');
+  const [dateFilterType, setDateFilterType] = useState<'work_log' | 'work_date'>('work_log');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
   const [timeLogModalOpen, setTimeLogModalOpen] = useState(false);
@@ -420,33 +413,27 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     }
   }, []);
 
-  const isCategoryView = activeView === 'category';
   const activeTasks = workspace.tasks;
+  const hasDateRange = Boolean(dateFrom || dateTo);
+
+  const isDateInSelectedRange = (date: string) => {
+    const dateKey = date.slice(0, 10);
+    return (!dateFrom || dateKey >= dateFrom) && (!dateTo || dateKey <= dateTo);
+  };
+
+  const matchingWorkLogEntries = (task: TaskSummary) =>
+    dateFilterType === 'work_log' && hasDateRange
+      ? task.workLogEntries.filter((entry) => isDateInSelectedRange(entry.logDate))
+      : task.workLogEntries;
+
+  const displayedLoggedMinutes = (task: TaskSummary) =>
+    dateFilterType === 'work_log' && hasDateRange
+      ? matchingWorkLogEntries(task).reduce((total, entry) => total + entry.minutesSpent, 0)
+      : task.totalTimeLoggedMinutes;
 
   const filteredTasks = useMemo(() => {
-    const query = search.trim().toLowerCase();
     return activeTasks.filter((task) => {
-      if (query) {
-        const haystack = [
-          task.title,
-          task.category?.name ?? '',
-          task.assignedBy.displayName,
-          task.assignee.displayName,
-          task.priority,
-          task.status
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(query)) {
-          return false;
-        }
-      }
-
-      if (assigneeFilter && task.assignee.employeeId !== assigneeFilter) {
-        return false;
-      }
-
-      if (categoryFilter.length > 0 && (!task.category?.id || !categoryFilter.includes(task.category.id))) {
+      if (assigneeFilter.length > 0 && !assigneeFilter.includes(task.assignee.employeeId)) {
         return false;
       }
 
@@ -454,81 +441,37 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         return false;
       }
 
-      if (statusFilter && task.status !== statusFilter) {
-        return false;
-      }
-
-      if (workDate) {
-        const workedOnSelectedDate = task.workLogEntries.some(
-          (entry) => entry.logDate.slice(0, 10) === workDate
-        );
-        if (!workedOnSelectedDate) {
+      if (hasDateRange && dateFilterType === 'work_log') {
+        if (!task.workLogEntries.some((entry) => isDateInSelectedRange(entry.logDate))) {
           return false;
         }
       }
 
-      if (dueFrom || dueTo) {
-        const dueDateKey = task.dueDate ? task.dueDate.slice(0, 10) : null;
-        if (!dueDateKey) {
+      if (hasDateRange && dateFilterType === 'work_date') {
+        const taskStartDate = (task.startDate ?? task.dueDate)?.slice(0, 10);
+        const taskEndDate = (task.dueDate ?? task.startDate)?.slice(0, 10);
+        if (!taskStartDate || !taskEndDate) {
           return false;
         }
-        if (dueFrom && dueDateKey < dueFrom) {
+        if (dateFrom && taskEndDate < dateFrom) {
           return false;
         }
-        if (dueTo && dueDateKey > dueTo) {
-          return false;
-        }
-      }
-
-      if (startFrom || startTo) {
-        const startDateKey = task.startDate ? task.startDate.slice(0, 10) : null;
-        if (!startDateKey) {
-          return false;
-        }
-        if (startFrom && startDateKey < startFrom) {
-          return false;
-        }
-        if (startTo && startDateKey > startTo) {
+        if (dateTo && taskStartDate > dateTo) {
           return false;
         }
       }
 
       return true;
     });
-  }, [activeTasks, assigneeFilter, categoryFilter, dueFrom, dueTo, projectFilter, search, startFrom, startTo, statusFilter, workDate]);
-
-  const workedMinutesForSelectedDate = (task: TaskSummary) =>
-    task.workLogEntries.reduce(
-      (total, entry) =>
-        workDate && entry.logDate.slice(0, 10) === workDate ? total + entry.minutesSpent : total,
-      0
-    );
+  }, [activeTasks, assigneeFilter, dateFilterType, dateFrom, dateTo, hasDateRange, projectFilter]);
 
   const workedOnDateLabel = (task: TaskSummary) => {
-    const matchingEntries = workDate
-      ? task.workLogEntries.filter((entry) => entry.logDate.slice(0, 10) === workDate)
-      : task.workLogEntries;
+    const matchingEntries = matchingWorkLogEntries(task);
     const latestEntry = matchingEntries
       .slice()
       .sort((left, right) => right.logDate.localeCompare(left.logDate))[0];
     return latestEntry ? formatDate(latestEntry.logDate) : 'No work date';
   };
-
-  const filteredCategories = useMemo(() => {
-    const query = search.trim().toLowerCase();
-
-    return workspace.categories.filter((category) => {
-      if (projectFilter.length > 0 && (!category.workspaceProjectId || !projectFilter.includes(category.workspaceProjectId))) return false;
-      if (!query) {
-        return true;
-      }
-
-      return [category.name, category.description ?? '', category.createdBy.displayName]
-        .join(' ')
-        .toLowerCase()
-        .includes(query);
-    });
-  }, [projectFilter, search, workspace.categories]);
 
   const taskStats = useMemo(() => {
     const filteredAssignees = new Set(filteredTasks.map((task) => task.assignee.employeeId));
@@ -538,23 +481,18 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
       allCompleted: filteredTasks.filter((task) => task.status === 'completed').length,
       employees: filteredAssignees.size,
       filteredTimeLoggedMinutes: filteredTasks.reduce(
-        (total, task) => total + task.totalTimeLoggedMinutes,
+        (total, task) => total + displayedLoggedMinutes(task),
         0
-      ),
-      totalCategories: filteredCategories.length
+      )
     };
-  }, [filteredCategories.length, filteredTasks]);
+  }, [displayedLoggedMinutes, filteredTasks]);
 
   const resetView = () => {
-    setSearch('');
-    setAssigneeFilter('');
-    setCategoryFilter([]);
+    setAssigneeFilter([]);
     setProjectFilter([]);
-    setStatusFilter('');
-    setStartFrom('');
-    setStartTo('');
-    setDueFrom('');
-    setDueTo('');
+    setDateFilterType('work_log');
+    setDateFrom('');
+    setDateTo('');
   };
 
   const openReassignModal = (task: TaskSummary) => {
@@ -738,20 +676,6 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
             <button
               type="button"
               className={
-                activeView === 'category'
-                  ? 'btn-primary !rounded-full !px-5 !py-2'
-                  : 'btn-secondary !rounded-full !px-5 !py-2'
-              }
-              onClick={() => {
-                setActiveView('category');
-                resetView();
-              }}
-            >
-              Categories
-            </button>
-            <button
-              type="button"
-              className={
                 activeView === 'compliance'
                   ? 'btn-primary !rounded-full !px-5 !py-2'
                   : 'btn-secondary !rounded-full !px-5 !py-2'
@@ -776,30 +700,6 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         ) : (
           <div className="surface-card p-5 md:p-6">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              {isCategoryView ? (
-              <>
-                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
-                  <p className="text-sm font-semibold text-slate-700">Total Categories</p>
-                  <p className="mt-4 text-3xl font-bold text-slate-950">{taskStats.totalCategories}</p>
-                </div>
-                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
-                  <p className="text-sm font-semibold text-slate-700">Shared To Reports</p>
-                  <p className="mt-4 text-3xl font-bold text-slate-950">
-                    {workspace.categories.filter((category) => category.shareWithDirectReports).length}
-                  </p>
-                </div>
-                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
-                  <p className="text-sm font-semibold text-slate-700">Active</p>
-                  <p className="mt-4 text-3xl font-bold text-slate-950">
-                    {workspace.categories.filter((category) => category.status === 'active').length}
-                  </p>
-                </div>
-                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
-                  <p className="text-sm font-semibold text-slate-700">Total Employees</p>
-                  <p className="mt-4 text-3xl font-bold text-slate-950">{workspace.employees.length}</p>
-                </div>
-              </>
-            ) : (
               <>
                 <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
                   <p className="text-sm font-semibold text-slate-700">Open</p>
@@ -820,249 +720,183 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                   </p>
                 </div>
               </>
-            )}
-          </div>
-
-          <div className="mt-6">
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-              <input
-                className="input-field min-h-14 xl:col-span-2"
-                value={search}
-                onChange={(event) => {
-                  setSearch(event.target.value);
-                }}
-                placeholder={isCategoryView ? 'Search categories' : 'Search tasks'}
-              />
-              <select
-                className="input-field min-h-14"
-                value={assigneeFilter}
-                onChange={(event) => {
-                  setAssigneeFilter(event.target.value);
-                }}
-                disabled={isCategoryView}
-              >
-                <option value="">All employees</option>
-                {workspace.employees.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.displayName}
-                  </option>
-                ))}
-              </select>
-              <CheckboxDropdown label="Project" placeholder="Select projects" selectedValues={projectFilter} onChange={setProjectFilter} options={workspace.workspaceProjects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} />
-              {/* Project options are rendered by the checkbox dropdown. */}
-              <select
-                className="hidden"
-                value={projectFilter[0] ?? ''}
-                onChange={() => {}}
-              >
-                <option value="">All projects</option>
-                {workspace.workspaceProjects.map((project) => (
-                  <option key={project.id} value={project.id}>{project.projectCode} · {project.name}</option>
-                ))}
-              </select>
-              <CheckboxDropdown label="Category" placeholder="Select categories" selectedValues={categoryFilter} onChange={setCategoryFilter} options={workspace.categories.filter((category) => projectFilter.length === 0 || (category.workspaceProjectId ? projectFilter.includes(category.workspaceProjectId) : false)).map((category) => ({ value: category.id, label: category.name }))} />
-              <select
-                className="hidden"
-                value={categoryFilter[0] ?? ''}
-                onChange={() => {}}
-              >
-                <option value="">All categories</option>
-                {workspace.categories.filter((category) => projectFilter.length === 0 || (category.workspaceProjectId ? projectFilter.includes(category.workspaceProjectId) : false)).map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-              </select>
-              <select
-                className="input-field min-h-14"
-                value={statusFilter}
-                onChange={(event) => {
-                  setStatusFilter(event.target.value);
-                }}
-                disabled={isCategoryView}
-              >
-                <option value="">{isCategoryView ? 'Category view' : 'All statuses'}</option>
-                {['pending', 'in_progress', 'completed', 'on_hold', 'cancelled'].map((status) => (
-                  <option key={status} value={status}>
-                    {labelize(status)}
-                  </option>
-                ))}
-              </select>
-              <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                <span className="flex items-center gap-2">Start date (from) <DateFilterHelp kind="startFrom" /></span>
-                <FormattedDateInput
-                  className="input-field min-h-14"value={startFrom}
-                  max={startTo || undefined}
-                  onChange={(event) => {
-                    setStartFrom(event.target.value);
-                  }}
-                  disabled={isCategoryView}
-                  aria-label="Start date from"
-                  title="Start date from"
-                />
-              </label>
-              <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                <span className="flex items-center gap-2">Start date (to) <DateFilterHelp kind="startTo" /></span>
-                <FormattedDateInput
-                  className="input-field min-h-14"value={startTo}
-                  min={startFrom || undefined}
-                  onChange={(event) => {
-                    setStartTo(event.target.value);
-                  }}
-                  disabled={isCategoryView}
-                  aria-label="Start date to"
-                  title="Start date to"
-                />
-              </label>
-              <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                <span className="flex items-center gap-2">End date (from) <DateFilterHelp kind="endFrom" /></span>
-                <FormattedDateInput
-                  className="input-field min-h-14"value={dueFrom}
-                  max={dueTo || undefined}
-                  onChange={(event) => {
-                    setDueFrom(event.target.value);
-                  }}
-                  disabled={isCategoryView}
-                  aria-label="End date from"
-                  title="End date from"
-                />
-              </label>
-              <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                <span className="flex items-center gap-2">End date (to) <DateFilterHelp kind="endTo" /></span>
-                <FormattedDateInput
-                  className="input-field min-h-14"value={dueTo}
-                  min={dueFrom || undefined}
-                  onChange={(event) => {
-                    setDueTo(event.target.value);
-                  }}
-                  disabled={isCategoryView}
-                  aria-label="End date to"
-                  title="End date to"
-                />
-              </label>
             </div>
-          </div>
 
-          <div className="mt-4 rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-white p-4 md:p-5">
-            {isCategoryView ? (
-              filteredCategories.length === 0 ? (
+            <div className="mt-6">
+              <div className="space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <div className="min-w-0">
+                    <CheckboxDropdown
+                      label="Employee"
+                      placeholder="All employees"
+                      selectedValues={assigneeFilter}
+                      onChange={setAssigneeFilter}
+                      clearable
+                      options={workspace.employees.map((employee) => ({
+                        value: employee.id,
+                        label: employee.displayName
+                      }))}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <CheckboxDropdown label="Project" placeholder="Select projects" selectedValues={projectFilter} onChange={setProjectFilter} clearable options={workspace.workspaceProjects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} />
+                  </div>
+                </div>
+                <div className="grid items-start gap-4 sm:grid-cols-3">
+                  <fieldset className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                    <span>Date type</span>
+                    <div className="flex min-h-14 items-center gap-6 rounded-2xl border border-[color:var(--border)] px-4 text-sm normal-case tracking-normal text-slate-700">
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="task-date-filter-type"
+                          checked={dateFilterType === 'work_log'}
+                          onChange={() => {
+                            setDateFilterType('work_log');
+                          }}
+                          className="h-4 w-4 border-slate-300 text-[color:var(--brand)] focus:ring-[color:var(--brand)] rounded-full cursor-pointer"
+                        />
+                        <span>Work log</span>
+                      </label>
+                      <div className="inline-flex items-center">
+                        <InfoPopover
+                          content="Matches time-log entries recorded on the selected date or date range."
+                          label="About Work log date filtering"
+                        />
+                      </div>
+                      <label className="inline-flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="task-date-filter-type"
+                          checked={dateFilterType === 'work_date'}
+                          onChange={() => {
+                            setDateFilterType('work_date');
+                          }}
+                          className="h-4 w-4 border-slate-300 text-[color:var(--brand)] focus:ring-[color:var(--brand)] rounded-full cursor-pointer"
+                        />
+                        <span>Task active date</span>
+                      </label>
+                      <div className="inline-flex items-center">
+                        <InfoPopover
+                          content="Matches tasks whose start and due date range overlaps the selected date or date range."
+                          label="About Task active date filtering"
+                        />
+                      </div>
+                    </div>
+                  </fieldset>
+                  <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                    <span>From</span>
+                    <FormattedDateInput
+                      className="input-field min-h-14"
+                      value={dateFrom}
+                      max={dateTo || undefined}
+                      onChange={(event) => {
+                        setDateFrom(event.target.value);
+                      }}
+                      aria-label="Date range from"
+                      title="Date range from"
+                    />
+                  </label>
+                  <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                    <span>To</span>
+                    <FormattedDateInput
+                      className="input-field min-h-14"
+                      value={dateTo}
+                      min={dateFrom || undefined}
+                      onChange={(event) => {
+                        setDateTo(event.target.value);
+                      }}
+                      aria-label="Date range to"
+                      title="Date range to"
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-4 rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-white p-4 md:p-5">
+              {filteredTasks.length === 0 ? (
                 <p className="py-16 text-center text-sm text-slate-500">
-                  No categories matched this view.
+                  No tasks matched this view.
                 </p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-slate-200 text-sm">
                     <thead>
                       <tr className="text-left text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                        <th className="px-3 py-3">Category Name</th>
-                        <th className="px-3 py-3">Description</th>
-                        <th className="px-3 py-3">Created By</th>
-                        <th className="px-3 py-3">Visibility</th>
+                        <th className="px-3 py-3">Task Name</th>
+                        <th className="px-3 py-3">Category</th>
+                        <th className="px-3 py-3">Assigned By</th>
+                        <th className="px-3 py-3">Start Date</th>
+                        <th className="px-3 py-3">Due Date</th>
+                        <th className="px-3 py-3">Worked On Date</th>
+
                         <th className="px-3 py-3">Status</th>
+                        <th className="px-3 py-3">Priority</th>
+                        <th className="px-3 py-3">
+                          {dateFilterType === 'work_log' && hasDateRange ? 'Time Logged (Range)' : 'Time Logged'}
+                        </th>
+                        <th className="px-3 py-3">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredCategories.map((category) => (
-                        <tr key={category.id}>
+                      {filteredTasks.map((task) => (
+                        <tr key={task.id}>
                           <td className="px-3 py-4">
-                            <p className="font-semibold text-slate-900">{category.name}</p>
+                            <div>
+                              <p className="font-semibold text-slate-900">{task.title}</p>
+                              <p className="mt-1 text-xs text-[color:var(--text-muted)]">
+                                {task.assignee.displayName}
+                              </p>
+                            </div>
                           </td>
-                          <td className="px-3 py-4 text-[color:var(--text-muted)]">
-                            {category.description || 'No description'}
-                          </td>
-                          <td className="px-3 py-4">{category.createdBy.displayName}</td>
+                          <td className="px-3 py-4">{task.category?.name ?? 'No activity'}</td>
+                          <td className="px-3 py-4">{task.assignedBy.displayName}</td>
+                          <td className="px-3 py-4">{formatDate(task.startDate)}</td>
+                          <td className="px-3 py-4">{formatDate(task.dueDate)}</td>
                           <td className="px-3 py-4">
-                            {category.shareWithDirectReports ? (
-                              <span className="status-pill-success">Shared to reports</span>
-                            ) : (
-                              <span className="status-pill-neutral">Private history only</span>
-                            )}
+                            {workedOnDateLabel(task)}
                           </td>
                           <td className="px-3 py-4">
-                            <span className="status-pill-neutral">{labelize(category.status)}</span>
+                            <span className="status-pill-neutral">{labelize(task.status)}</span>
+                          </td>
+                          <td className="px-3 py-4">
+                            <span className={priorityTone(task.priority)}>{labelize(task.priority)}</span>
+                          </td>
+                          <td className="px-3 py-4">{formatMinutes(displayedLoggedMinutes(task))}</td>
+
+                          <td className="px-3 py-4">
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => {
+                                  void loadTaskDetail(task.id);
+                                }}
+                              >
+                                View
+                              </button>
+                              {task.permissions.canReassign ? (
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  onClick={() => {
+                                    openReassignModal(task);
+                                  }}
+                                >
+                                  Reassign
+                                </button>
+                              ) : null}
+                            </div>
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              )
-            ) : filteredTasks.length === 0 ? (
-              <p className="py-16 text-center text-sm text-slate-500">
-                No tasks matched this view.
-              </p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-slate-200 text-sm">
-                  <thead>
-                    <tr className="text-left text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                      <th className="px-3 py-3">Task Name</th>
-                      <th className="px-3 py-3">Category</th>
-                      <th className="px-3 py-3">Assigned By</th>
-                      <th className="px-3 py-3">Due Date</th>
-                      <th className="px-3 py-3">Status</th>
-                      <th className="px-3 py-3">Priority</th>
-                      <th className="px-3 py-3">Time Logged</th>
-                      <th className="px-3 py-3">Worked On Date</th>
-                      <th className="px-3 py-3">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredTasks.map((task) => (
-                      <tr key={task.id}>
-                        <td className="px-3 py-4">
-                          <div>
-                            <p className="font-semibold text-slate-900">{task.title}</p>
-                            <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                              {task.assignee.displayName}
-                            </p>
-                          </div>
-                        </td>
-                        <td className="px-3 py-4">{task.category?.name ?? 'No activity'}</td>
-                        <td className="px-3 py-4">{task.assignedBy.displayName}</td>
-                        <td className="px-3 py-4">{formatDate(task.dueDate)}</td>
-                        <td className="px-3 py-4">
-                          <span className="status-pill-neutral">{labelize(task.status)}</span>
-                        </td>
-                        <td className="px-3 py-4">
-                          <span className={priorityTone(task.priority)}>{labelize(task.priority)}</span>
-                        </td>
-                        <td className="px-3 py-4">{formatMinutes(task.totalTimeLoggedMinutes)}</td>
-                        <td className="px-3 py-4">
-                          {workedOnDateLabel(task)}
-                        </td>
-                        <td className="px-3 py-4">
-                          <div className="flex flex-wrap gap-2">
-                            <button
-                              type="button"
-                              className="btn-secondary"
-                              onClick={() => {
-                                void loadTaskDetail(task.id);
-                              }}
-                            >
-                              View
-                            </button>
-                            {task.permissions.canReassign ? (
-                              <button
-                                type="button"
-                                className="btn-secondary"
-                                onClick={() => {
-                                  openReassignModal(task);
-                                }}
-                              >
-                                Reassign
-                              </button>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+              )}
+            </div>
           </div>
-        </div>
         )}
       </section>
 
@@ -1132,7 +966,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
               <label className="space-y-2 text-sm font-medium">
                 <FormLabel required>Log date</FormLabel>
                 <FormattedDateInput
-                  className="input-field"value={timeLogForm.logDate}
+                  className="input-field" value={timeLogForm.logDate}
                   onChange={(event) => {
                     setTimeLogForm((current) => ({ ...current, logDate: event.target.value }));
                   }}
@@ -1388,7 +1222,7 @@ function TeamComplianceView({
     if (!selectedDate) return [];
     const base = new Date(selectedDate);
     if (Number.isNaN(base.getTime())) return [];
-    
+
     const dates = [];
     for (let i = -2; i <= 2; i++) {
       const d = new Date(base);
@@ -1454,7 +1288,7 @@ function TeamComplianceView({
                 }))}
               />
             </div>
-            
+
             {/* Carousel Date Picker */}
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 flex items-center">
@@ -1484,11 +1318,10 @@ function TeamComplianceView({
                         type="button"
                         onClick={() => selectDate(dateStr)}
                         disabled={isPending}
-                        className={`px-3 py-1.5 text-xs font-bold rounded-xl transition shrink-0 ${
-                          isActive
-                            ? 'bg-[color:var(--brand)] text-white shadow-sm'
-                            : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
-                        }`}
+                        className={`px-3 py-1.5 text-xs font-bold rounded-xl transition shrink-0 ${isActive
+                          ? 'bg-[color:var(--brand)] text-white shadow-sm'
+                          : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
+                          }`}
                       >
                         {formatDatePill(dateStr)}
                       </button>
@@ -1673,7 +1506,7 @@ function TeamComplianceView({
                   <div className="min-w-0 flex-1">
                     <h4 className="font-bold text-slate-900 truncate">{emp.displayName}</h4>
                     <p className="text-xs text-slate-500 mt-0.5 truncate">{emp.email}</p>
-                    
+
                     {/* Due & Overdue task badges */}
                     <div className="flex flex-wrap gap-1.5 mt-2.5">
                       <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">

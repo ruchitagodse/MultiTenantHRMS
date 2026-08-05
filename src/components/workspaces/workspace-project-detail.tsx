@@ -1,16 +1,12 @@
 import Link from 'next/link';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
-import { WorkspaceMemberActions } from '@/components/workspaces/workspace-member-actions';
+import { WorkspaceProjectCategoriesSection } from '@/components/workspaces/workspace-project-categories-section';
+import { WorkspaceProjectMembersSection } from '@/components/workspaces/workspace-project-members-section';
 import { WorkspaceProjectTasks } from '@/components/workspaces/workspace-project-tasks';
-import { WorkspaceArchivedCategoryToggle } from '@/components/workspaces/workspace-archived-category-toggle';
 import {
   AddMemberDrawerButton,
-  ArchiveCategoryButton,
-  CategoryDrawerButton,
-  EditMemberNoteDrawerButton,
   EditProjectDrawerButton
 } from '@/components/workspaces/workspace-project-drawers';
-import { WorkspaceProjectFilterBar } from '@/components/workspaces/workspace-project-filter';
 import type { WorkspaceProjectPageResponse } from '@/modules/workspaces';
 
 const formatDate = (value: string | null) =>
@@ -34,25 +30,43 @@ const formatMinutes = (minutes: number) => {
 
 export function WorkspaceProjectDetail({
   response,
+  categoriesResponse,
+  tasksResponse,
+  membersResponse,
   basePath = '/app/workspaces',
   canManage = true,
   canManageCategories = canManage,
   employees = [],
   taskEmployees = [],
-  employeeId,
-  startDate,
-  endDate,
+  categoryEmployeeId,
+  categoryStartDate,
+  categoryEndDate,
+  taskEmployeeId,
+  taskStartDate,
+  taskEndDate,
+  memberEmployeeId,
+  memberStartDate,
+  memberEndDate,
   includeArchivedCategories = false
 }: {
   response: WorkspaceProjectPageResponse;
+  categoriesResponse: WorkspaceProjectPageResponse;
+  tasksResponse: WorkspaceProjectPageResponse;
+  membersResponse: WorkspaceProjectPageResponse;
   basePath?: string;
   canManage?: boolean;
   canManageCategories?: boolean;
   employees?: Array<{ id: string; label: string }>;
   taskEmployees?: Array<{ id: string; label: string }>;
-  employeeId?: string;
-  startDate?: string;
-  endDate?: string;
+  categoryEmployeeId?: string;
+  categoryStartDate?: string;
+  categoryEndDate?: string;
+  taskEmployeeId?: string;
+  taskStartDate?: string;
+  taskEndDate?: string;
+  memberEmployeeId?: string;
+  memberStartDate?: string;
+  memberEndDate?: string;
   includeArchivedCategories?: boolean;
 }) {
   const project = response.data;
@@ -133,73 +147,17 @@ export function WorkspaceProjectDetail({
       </section>
 
       <section id="categories" className="scroll-mt-6">
-        <SectionCard
-          label="Project work classification"
-          title="Work categories"
-          description="Categories are the project activities used to classify work-management tasks."
-          actions={(
-            <div className="flex flex-wrap items-center justify-end gap-4">
-              <WorkspaceArchivedCategoryToggle checked={includeArchivedCategories} />
-              {canManageCategories ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} /> : null}
-            </div>
-          )}
-        >
-          <WorkspaceProjectFilterBar
-            members={project.members}
-            currentEmployeeId={employeeId}
-            currentStartDate={startDate}
-            currentEndDate={endDate}
-          />
-
-          <div className="table-shell mt-4">
-            <table className="w-full min-w-[1100px] text-left text-sm">
-              <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                <tr>
-                  <th className="px-5 py-3 font-semibold">Category</th>
-                  <th className="px-5 py-3 text-center font-semibold">Members</th>
-                  <th className="px-5 py-3 font-semibold">Tasks</th>
-                  <th className="px-5 py-3 font-semibold">Completed tasks</th>
-                  <th className="px-5 py-3 font-semibold">Logged time</th>
-                  <th className="px-5 py-3 text-center font-semibold">Open issues</th>
-                  <th className="px-5 py-3 font-semibold">Latest update</th>
-                  <th className="px-5 py-3 text-right font-semibold">Action</th>
-                </tr>
-              </thead>
-              <tbody>
-                {project.categories.map((category) => (
-                  <tr key={category.id} className="border-t border-[color:var(--border)]">
-                    <td className="max-w-64 px-5 py-4">
-                      <div className="flex items-center gap-2">
-                        <p className="font-semibold text-slate-900">{category.name}</p>
-                        {category.archivedAt ? <span className="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Archived</span> : null}
-                      </div>
-                      <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{category.description}</p>
-                    </td>
-                    <td className="px-5 py-4 text-center font-semibold text-slate-700">{category.memberCount}</td>
-                    <td className="px-5 py-4 font-semibold text-slate-700">{category.taskCount}</td>
-                    <td className="px-5 py-4 font-semibold text-slate-700">{category.completedTaskCount}</td>
-                    <td className="px-5 py-4 font-semibold text-slate-700">{formatMinutes(category.completedTaskTimeMinutes)}</td>
-                    <td className="px-5 py-4 text-center">
-                      <span className="text-slate-500">-</span>
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-4 text-slate-600">{formatDate(category.latestWorkUpdateAt)}</td>
-                    <td className="px-5 py-4 text-right">
-                      {canManageCategories ? (
-                        <div className="flex flex-wrap items-center justify-end gap-3">
-                          {!category.archivedAt ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} category={category} /> : null}
-                          <ArchiveCategoryButton projectId={project.id} apiBase={apiBase} category={category} />
-                        </div>
-                      ) : '-'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {project.categories.length === 0 ? (
-              <p className="py-8 text-sm text-slate-500">No work categories have been linked to this project.</p>
-            ) : null}
-          </div>
-        </SectionCard>
+        <WorkspaceProjectCategoriesSection
+          apiBase={apiBase}
+          canManageCategories={canManageCategories}
+          categories={categoriesResponse.data.categories}
+          currentEmployeeId={categoryEmployeeId}
+          currentEndDate={categoryEndDate}
+          currentStartDate={categoryStartDate}
+          includeArchivedCategories={includeArchivedCategories}
+          members={project.members}
+          projectId={project.id}
+        />
       </section>
 
       <section id="tasks" className="scroll-mt-6">
@@ -210,88 +168,37 @@ export function WorkspaceProjectDetail({
         >
           <WorkspaceProjectTasks
             projectId={project.id}
-            initialData={response}
-            categories={project.categories}
+            initialData={tasksResponse}
+            categories={response.data.categories}
             employees={taskEmployees}
             canManage={canManage}
             workspaceApiBase={apiBase}
             taskApiBase={taskApiBase}
-            employeeId={employeeId}
-            startDate={startDate}
-            endDate={endDate}
+            filterMembers={project.members}
+            employeeId={taskEmployeeId}
+            startDate={taskStartDate}
+            endDate={taskEndDate}
           />
         </SectionCard>
       </section>
 
       <section id="team" className="scroll-mt-6">
-        <SectionCard
-          title="Members"
-          description="Add employees involved in this project with an optional note. Roles and allocation are intentionally excluded."
-          actions={canManage ? <AddMemberDrawerButton projectId={project.id} apiBase={apiBase} employees={availableEmployees} /> : undefined}
-        >
-          <div className="table-shell">
-            <table className="w-full min-w-[1100px] text-left text-sm">
-              <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-                <tr>
-                  <th className="px-5 py-3 font-semibold">Member</th>
-                  <th className="px-5 py-3 font-semibold">Job title</th>
-                  <th className="px-5 py-3 font-semibold">Email</th>
-                  <th className="px-5 py-3 font-semibold">Hours</th>
-                  <th className="px-5 py-3 font-semibold">Note</th>
-                  <th className="px-5 py-3 text-right font-semibold">Details{canManage ? ' / Action' : ''}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {project.members.map((member) => (
-                  <tr key={member.id} className="border-t border-[color:var(--border)]">
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-50 font-semibold text-blue-700">
-                          {member.employee.displayName
-                            .split(' ')
-                            .map((part) => part[0])
-                            .join('')
-                            .slice(0, 2)}
-                        </div>
-                        <p className="font-semibold text-slate-900">{member.employee.displayName}</p>
-                      </div>
-                    </td>
-                    <td className="whitespace-nowrap px-5 py-4 text-slate-600">{member.employee.jobTitle ?? 'Not set'}</td>
-                    <td className="px-5 py-4 text-slate-600">{member.employee.email}</td>
-                    <td className="whitespace-nowrap px-5 py-4 font-semibold text-slate-700">
-                      {formatMinutes(member.totalTimeLoggedMinutes ?? 0)}
-                    </td>
-                    <td className="max-w-80 px-5 py-4 leading-6 text-slate-600">{member.note ?? 'No note added.'}</td>
-                    <td className="px-5 py-4 text-right">
-                      <div className="flex items-start justify-end gap-4">
-                        <Link
-                          href={`${basePath}/projects/${project.id}/members/${member.employee.id}`}
-                          className="text-sm font-semibold text-blue-700 hover:underline"
-                        >
-                          View details
-                        </Link>
-                        {canManage ? (
-                          <>
-                            <EditMemberNoteDrawerButton projectId={project.id} apiBase={apiBase} member={member} isProjectManager={member.employee.id === project.manager.id} />
-                            <WorkspaceMemberActions
-                              apiBase={apiBase}
-                              projectId={project.id}
-                              memberId={member.id}
-                              memberName={member.employee.displayName}
-                            />
-                          </>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            {project.members.length === 0 ? (
-              <p className="py-8 text-sm text-slate-500">No members have been added to this project.</p>
-            ) : null}
+        <WorkspaceProjectMembersSection
+          apiBase={apiBase}
+          basePath={basePath}
+          canManage={canManage}
+          currentEmployeeId={memberEmployeeId}
+          currentEndDate={memberEndDate}
+          currentStartDate={memberStartDate}
+          managerEmployeeId={project.manager.id}
+          members={membersResponse.data.members}
+          projectId={project.id}
+        />
+        {canManage ? (
+          <div className="flex justify-end">
+            <AddMemberDrawerButton projectId={project.id} apiBase={apiBase} employees={availableEmployees} />
           </div>
-        </SectionCard>
+        ) : null}
       </section>
 
       <details className="surface-card p-6">

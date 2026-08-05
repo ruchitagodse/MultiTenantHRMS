@@ -683,6 +683,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [completionNotes, setCompletionNotes] = useState('');
   const [completionTask, setCompletionTask] = useState<TaskBase | null>(null);
   const [bucketStartTask, setBucketStartTask] = useState<TaskBase | null>(null);
+  const [bucketStartCategoryId, setBucketStartCategoryId] = useState('');
 
   const [editingCategory, setEditingCategory] = useState<CategorySummary | null>(null);
   const [editingTask, setEditingTask] = useState<TaskBase | null>(null);
@@ -997,7 +998,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         }
       }
 
-      const selectedTimeLogDate = isTimeView ? timeLogDate : workDate;
+      // Bucket items are a separate queue and should not be filtered by the
+      // normal task work-date filter. They are not required to have a time log
+      // for today, so applying `workDate` here makes the bucket count disagree
+      // with the rendered list.
+      const selectedTimeLogDate = isTimeView ? timeLogDate : isBucketView ? '' : workDate;
       if (selectedTimeLogDate && (!isTimeView || !timeLogRangeEnabled)) {
         const workedOnSelectedDate = task.workLogEntries.some(
           (entry) => dateKeyInTimeZone(entry.logDate, workspace.timeZone) === selectedTimeLogDate
@@ -1050,7 +1055,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
         if (!dueDateKey || dueDateKey < todayStr || dueDateKey > tomorrowStr) return false;
       } else if (isMyView && priorityFilterPill === 'today') {
-        if (!task.dueDate || dateKeyInTimeZone(task.dueDate, workspace.timeZone) !== todayStr) return false;
+        const taskStartDate = task.startDate
+          ? dateKeyInTimeZone(task.startDate, workspace.timeZone)
+          : task.dueDate
+            ? dateKeyInTimeZone(task.dueDate, workspace.timeZone)
+            : null;
+        const taskEndDate = task.dueDate
+          ? dateKeyInTimeZone(task.dueDate, workspace.timeZone)
+          : task.startDate
+            ? dateKeyInTimeZone(task.startDate, workspace.timeZone)
+            : null;
+        if (!taskStartDate || !taskEndDate || taskStartDate > todayStr || taskEndDate < todayStr) return false;
       } else if (isMyView && priorityFilterPill === 'overdue') {
         if (!task.dueDate || dateKeyInTimeZone(task.dueDate, workspace.timeZone) >= todayStr) return false;
         if (task.status === 'completed' || task.status === 'cancelled') return false;
@@ -1220,6 +1235,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       .filter((category): category is CategorySummary => Boolean(category));
     return linked;
   }, [taskForm.workspaceProjectId, workspace.categories, workspace.workspaceProjects]);
+
+  const bucketStartCategories = useMemo(() => {
+    if (!bucketStartTask?.workspaceProjectId) return [];
+    const project = workspace.workspaceProjects.find((item) => item.id === bucketStartTask.workspaceProjectId);
+    if (!project) return [];
+    return project.workCategories
+      .map((option) => workspace.categories.find((category) => category.id === option.id))
+      .filter((category): category is CategorySummary => Boolean(category));
+  }, [bucketStartTask, workspace.categories, workspace.workspaceProjects]);
 
   const taskStats = useMemo(() => {
     // 1. Due today / Overdue
@@ -1517,9 +1541,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     }
   };
 
-  const updateTaskStatusInline = async (task: TaskBase, newStatus: string, confirmedBucketStart = false) => {
+  const updateTaskStatusInline = async (
+    task: TaskBase,
+    newStatus: string,
+    confirmedBucketStart = false,
+    categoryId?: string
+  ) => {
     if (newStatus === 'in_progress' && task.taskType === 'bucket' && !confirmedBucketStart) {
       setBucketStartTask(task);
+      setBucketStartCategoryId(task.category?.id ?? '');
       return;
     }
     if (newStatus === 'completed') {
@@ -1536,7 +1566,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       await requestJson(`/api/ess/work-management/tasks/${task.id}/status`, {
         method: 'POST',
         body: JSON.stringify({
-          status: newStatus
+          status: newStatus,
+          ...(categoryId ? { categoryId } : {})
         })
       });
       await loadWorkspace();
@@ -1969,7 +2000,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   Bucket items use the same task list and detail view as active work. They remain here until they are assigned.
                 </p>
               </div>
-                <span className="status-pill-warning">Bucket · Finalised</span>
+                <span className="status-pill-warning">Bucket</span>
             </div>
           ) : isReviewView ? (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -2566,7 +2597,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       )}
                     </div>
                     <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
-                      {priorityFilterPill === 'today' ? '📅 DUE TODAY' :
+                      {priorityFilterPill === 'today' ? '📅 ACTIVE TODAY' :
                        priorityFilterPill === 'overdue' ? '⏰ ALL OVERDUE TASKS' :
                        priorityFilterPill === 'today_overdue' ? '⏰ DUE TODAY / OVERDUE' :
                        priorityFilterPill === 'priority' ? '🔥 HIGH / URGENT DUE TODAY OR TOMORROW' :
@@ -2642,7 +2673,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           <div className="flex justify-between items-center text-xs mt-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className={`inline-flex items-center rounded-lg border px-1.5 py-0.5 text-[9px] font-semibold tracking-wide ${isBucketView ? 'border-amber-200 bg-amber-50 text-amber-700' : statusTone(task.status).replace('hover:', 'no-hover:')}`}>
-                                {isBucketView ? 'Bucket · Finalised' : labelize(task.status)}
+                                {isBucketView ? 'Bucket' : labelize(task.status)}
                               </span>
                               {(task.status === 'completed' || displayedTimeMinutes > 0) && (
                                 <>
@@ -3566,6 +3597,27 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 This will assign the item to you, mark it as Finalised, and start it as an active task. You cannot return it to the Bucket afterward.
               </p>
             </div>
+            {!bucketStartTask.category ? (
+              <label className="space-y-2 text-sm font-medium">
+                <FormLabel required>Category / Activity</FormLabel>
+                <select
+                  className="input-field"
+                  value={bucketStartCategoryId}
+                  onChange={(event) => setBucketStartCategoryId(event.target.value)}
+                  required
+                >
+                  <option value="">Choose category</option>
+                  {bucketStartCategories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+                {bucketStartCategories.length === 0 ? (
+                  <p className="text-xs font-normal text-red-600">No categories are available for this project.</p>
+                ) : null}
+              </label>
+            ) : null}
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-secondary" onClick={() => setBucketStartTask(null)}>
                 Keep in Bucket
@@ -3573,11 +3625,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <button
                 type="button"
                 className="btn-primary"
-                disabled={pending}
+                disabled={pending || (!bucketStartTask.category && !bucketStartCategoryId)}
                 onClick={() => {
                   const task = bucketStartTask;
                   setBucketStartTask(null);
-                  void updateTaskStatusInline(task, 'in_progress', true);
+                  const categoryId = task.category?.id ?? bucketStartCategoryId;
+                  setBucketStartCategoryId('');
+                  void updateTaskStatusInline(task, 'in_progress', true, categoryId || undefined);
                 }}
               >
                 {pending ? 'Starting...' : 'Start and assign to me'}
