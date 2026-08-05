@@ -5932,6 +5932,7 @@ model WorkspaceProjectMember {
   tenantId              String    @map("tenant_id")
   projectId             String    @map("project_id")
   employeeId            String    @map("employee_id")
+  canManageCategories   Boolean   @default(false) @map("can_manage_categories")
   note                  String?
   addedByMembershipId   String    @map("added_by_membership_id")
   removedByMembershipId String?   @map("removed_by_membership_id")

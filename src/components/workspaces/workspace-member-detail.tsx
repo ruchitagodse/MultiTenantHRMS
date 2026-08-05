@@ -9,6 +9,79 @@ import type {
   WorkspaceProjectMemberTaskSummary
 } from '@/modules/workspaces';
 
+const linkify = (text: string) => {
+  if (!text) return text;
+  const parts = text.split(/(https?:\/\/[^\s]+)/g);
+  return parts.map((part, index) => {
+    if (part.startsWith('http://') || part.startsWith('https://')) {
+      let cleanUrl = part;
+      let trailing = "";
+      if (/[.,;:?]$/.test(part)) {
+        cleanUrl = part.slice(0, -1);
+        trailing = part.slice(-1);
+      }
+      return (
+        <span key={index}>
+          <a
+            href={cleanUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[color:var(--brand)] hover:underline break-all"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {cleanUrl}
+          </a>
+          {trailing}
+        </span>
+      );
+    }
+    return part;
+  });
+};
+
+const renderFormattedContent = (text: string | null, fallback?: string, textClassName = 'text-sm') => {
+  if (!text) {
+    return fallback ? <p className={`${textClassName} text-slate-400 italic`}>{fallback}</p> : null;
+  }
+
+  const lines = text.split('\n');
+  const elements: React.ReactNode[] = [];
+  let currentListItems: React.ReactNode[] = [];
+
+  const pushCurrentList = (keyPrefix: string | number) => {
+    if (currentListItems.length > 0) {
+      elements.push(
+        <ul key={`list-${keyPrefix}`} className="list-disc pl-5 space-y-1 my-1.5">
+          {currentListItems}
+        </ul>
+      );
+      currentListItems = [];
+    }
+  };
+
+  lines.forEach((line, index) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('-') || trimmed.startsWith('*') || trimmed.startsWith('•')) {
+      const bulletContent = trimmed.substring(1).trim();
+      currentListItems.push(
+        <li key={`li-${index}`} className={`${textClassName} leading-relaxed whitespace-pre-wrap`}>
+          {linkify(bulletContent)}
+        </li>
+      );
+    } else {
+      pushCurrentList(index);
+      elements.push(
+        <p key={`p-${index}`} className={`${textClassName} leading-relaxed whitespace-pre-wrap min-h-[1em]`}>
+          {linkify(line)}
+        </p>
+      );
+    }
+  });
+
+  pushCurrentList('final');
+  return <div className="space-y-0.5">{elements}</div>;
+};
+
 const formatDate = (value: string | null) =>
   value
     ? new Intl.DateTimeFormat('en-GB', {
@@ -660,9 +733,9 @@ export function WorkspaceMemberDetail({
                             <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                               Notes
                             </p>
-                            <p className="mt-2 text-sm leading-6 text-[color:var(--text-muted)]">
-                              {entry.notes || 'No time-log note was added.'}
-                            </p>
+                            <div className="mt-2 text-sm leading-6 text-[color:var(--text-muted)]">
+                              {renderFormattedContent(entry.notes, 'No time-log note was added.')}
+                            </div>
                           </div>
                         </article>
                       ))
@@ -682,7 +755,10 @@ export function WorkspaceMemberDetail({
                             <div>
                               <p className="section-label">Review cycle {review.cycleNumber}</p>
                               <p className="mt-1 font-semibold text-slate-900">
-                                {labelize(review.status)} - {review.reviewer.displayName}
+                                {labelize(review.status)}
+                              </p>
+                              <p className="text-xs text-slate-500 mt-1">
+                                Reviewer: <span className="font-semibold text-slate-700">{review.reviewer.displayName}</span> · Submitted by: <span className="font-semibold text-slate-700">{review.submittedBy.displayName}</span>
                               </p>
                             </div>
                             <p className="text-xs text-[color:var(--text-muted)]">
@@ -690,23 +766,36 @@ export function WorkspaceMemberDetail({
                             </p>
                           </div>
                           {review.submissionNote ? (
-                            <p className="mt-3 text-sm text-slate-600">{review.submissionNote}</p>
+                            <div className="mt-3 text-sm text-slate-600">
+                              <span className="font-semibold text-slate-700 block mb-1">Submission Note from {review.submittedBy.displayName}:</span>
+                              {renderFormattedContent(review.submissionNote)}
+                            </div>
                           ) : null}
-                          {review.decisionNote ? (
-                            <p className="mt-2 text-sm text-slate-600">
-                              Decision: {review.decisionNote}
-                            </p>
-                          ) : null}
-                          <div className="mt-4 space-y-2">
-                            {review.comments.map((comment) => (
-                              <div key={comment.id} className="rounded-xl bg-slate-50 p-3 text-sm">
-                                <p className="font-semibold text-slate-800">
-                                  {comment.author.displayName}
-                                </p>
-                                <p className="mt-1 text-slate-600">{comment.body}</p>
-                              </div>
-                            ))}
-                          </div>
+                           <div className="mt-4 space-y-3">
+                             {review.comments.map((comment) => (
+                               <div key={comment.id} className="pl-3 border-l-2 border-slate-200 text-sm">
+                                 <div className="flex items-baseline gap-2">
+                                   <span className="font-bold text-slate-800">{comment.author.displayName}</span>
+                                   <span className="text-xs text-slate-400">
+                                     {formatDateTime(comment.createdAt)}
+                                   </span>
+                                 </div>
+                                 <div className="text-slate-600 mt-1">{renderFormattedContent(comment.body)}</div>
+                               </div>
+                             ))}
+                           </div>
+                           {review.decisionNote ? (
+                             <div className="mt-2 text-sm text-slate-600">
+                               <span className="font-semibold text-slate-700 block mb-1">
+                                 {review.status === 'approved' 
+                                   ? `Approved by ${review.reviewer.displayName}:` 
+                                   : review.status === 'changes_requested' 
+                                   ? `Changes Requested by ${review.reviewer.displayName}:` 
+                                   : `Decision Note from ${review.reviewer.displayName}:`}
+                               </span>
+                               {renderFormattedContent(review.decisionNote)}
+                             </div>
+                           ) : null}
                         </article>
                       ))
                     )}

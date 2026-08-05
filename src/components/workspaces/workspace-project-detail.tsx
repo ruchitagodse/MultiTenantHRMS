@@ -2,8 +2,10 @@ import Link from 'next/link';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import { WorkspaceMemberActions } from '@/components/workspaces/workspace-member-actions';
 import { WorkspaceProjectTasks } from '@/components/workspaces/workspace-project-tasks';
+import { WorkspaceArchivedCategoryToggle } from '@/components/workspaces/workspace-archived-category-toggle';
 import {
   AddMemberDrawerButton,
+  ArchiveCategoryButton,
   CategoryDrawerButton,
   EditMemberNoteDrawerButton,
   EditProjectDrawerButton
@@ -34,20 +36,24 @@ export function WorkspaceProjectDetail({
   response,
   basePath = '/app/workspaces',
   canManage = true,
+  canManageCategories = canManage,
   employees = [],
   taskEmployees = [],
   employeeId,
   startDate,
-  endDate
+  endDate,
+  includeArchivedCategories = false
 }: {
   response: WorkspaceProjectPageResponse;
   basePath?: string;
   canManage?: boolean;
+  canManageCategories?: boolean;
   employees?: Array<{ id: string; label: string }>;
   taskEmployees?: Array<{ id: string; label: string }>;
   employeeId?: string;
   startDate?: string;
   endDate?: string;
+  includeArchivedCategories?: boolean;
 }) {
   const project = response.data;
   const apiBase = basePath.startsWith('/ess') ? '/api/ess/workspaces' : '/api/tenant/workspaces';
@@ -131,7 +137,12 @@ export function WorkspaceProjectDetail({
           label="Project work classification"
           title="Work categories"
           description="Categories are the project activities used to classify work-management tasks."
-          actions={canManage ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} /> : undefined}
+          actions={(
+            <div className="flex flex-wrap items-center justify-end gap-4">
+              <WorkspaceArchivedCategoryToggle checked={includeArchivedCategories} />
+              {canManageCategories ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} /> : null}
+            </div>
+          )}
         >
           <WorkspaceProjectFilterBar
             members={project.members}
@@ -158,7 +169,10 @@ export function WorkspaceProjectDetail({
                 {project.categories.map((category) => (
                   <tr key={category.id} className="border-t border-[color:var(--border)]">
                     <td className="max-w-64 px-5 py-4">
-                      <p className="font-semibold text-slate-900">{category.name}</p>
+                      <div className="flex items-center gap-2">
+                        <p className="font-semibold text-slate-900">{category.name}</p>
+                        {category.archivedAt ? <span className="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">Archived</span> : null}
+                      </div>
                       <p className="mt-1 line-clamp-2 text-xs leading-5 text-slate-500">{category.description}</p>
                     </td>
                     <td className="px-5 py-4 text-center font-semibold text-slate-700">{category.memberCount}</td>
@@ -170,7 +184,12 @@ export function WorkspaceProjectDetail({
                     </td>
                     <td className="whitespace-nowrap px-5 py-4 text-slate-600">{formatDate(category.latestWorkUpdateAt)}</td>
                     <td className="px-5 py-4 text-right">
-                      {canManage ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} category={category} /> : '-'}
+                      {canManageCategories ? (
+                        <div className="flex flex-wrap items-center justify-end gap-3">
+                          {!category.archivedAt ? <CategoryDrawerButton projectId={project.id} apiBase={apiBase} category={category} /> : null}
+                          <ArchiveCategoryButton projectId={project.id} apiBase={apiBase} category={category} />
+                        </div>
+                      ) : '-'}
                     </td>
                   </tr>
                 ))}
@@ -253,7 +272,7 @@ export function WorkspaceProjectDetail({
                         </Link>
                         {canManage ? (
                           <>
-                            <EditMemberNoteDrawerButton projectId={project.id} apiBase={apiBase} member={member} />
+                            <EditMemberNoteDrawerButton projectId={project.id} apiBase={apiBase} member={member} isProjectManager={member.employee.id === project.manager.id} />
                             <WorkspaceMemberActions
                               apiBase={apiBase}
                               projectId={project.id}
