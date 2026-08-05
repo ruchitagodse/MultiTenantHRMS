@@ -656,6 +656,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [workDate, setWorkDate] = useState('');
   const [workDateInput, setWorkDateInput] = useState('');
+  const [timeLogDate, setTimeLogDate] = useState(todayStr);
   const [timeLogRangeEnabled, setTimeLogRangeEnabled] = useState(false);
   const [timeLogFrom, setTimeLogFrom] = useState('');
   const [timeLogTo, setTimeLogTo] = useState('');
@@ -902,8 +903,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     setTimeLogTo('');
     setTimeLogFromInput('');
     setTimeLogToInput('');
-    setWorkDate(nextDate);
-    setWorkDateInput(formatDisplayDate(nextDate, '', dateDisplaySettings));
+    setTimeLogDate(nextDate);
   };
   const timeLoggedTasks = useMemo(
     () => [...workspace.myTasks, ...workspace.bucketTasks]
@@ -997,9 +997,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         }
       }
 
-      if (workDate && (!isTimeView || !timeLogRangeEnabled)) {
+      const selectedTimeLogDate = isTimeView ? timeLogDate : workDate;
+      if (selectedTimeLogDate && (!isTimeView || !timeLogRangeEnabled)) {
         const workedOnSelectedDate = task.workLogEntries.some(
-          (entry) => dateKeyInTimeZone(entry.logDate, workspace.timeZone) === workDate
+          (entry) => dateKeyInTimeZone(entry.logDate, workspace.timeZone) === selectedTimeLogDate
         );
         if (!workedOnSelectedDate) {
           return false;
@@ -1097,7 +1098,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-  }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, timeLogRangeEnabled, timeLogFrom, timeLogTo, priorityFilterPill, todayStr, yesterdayStr, tomorrowStr, startFrom, startTo, workspace.timeZone, isBucketView, isTimeView, isMyView]);
+  }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, timeLogDate, timeLogRangeEnabled, timeLogFrom, timeLogTo, priorityFilterPill, todayStr, yesterdayStr, tomorrowStr, startFrom, startTo, workspace.timeZone, isBucketView, isTimeView, isMyView]);
 
   useEffect(() => {
     setVisibleTaskCount(10);
@@ -1119,8 +1120,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   // Auto-select on load is disabled to show a friendly placeholder instruction screen.
 
   const workedMinutesForSelectedDate = (task: TaskBase) => {
-    const rangeStart = isTimeView && timeLogRangeEnabled ? timeLogFrom : workDate;
-    const rangeEnd = isTimeView && timeLogRangeEnabled ? timeLogTo : workDate;
+    const selectedDate = isTimeView ? timeLogDate : workDate;
+    const rangeStart = isTimeView && timeLogRangeEnabled ? timeLogFrom : selectedDate;
+    const rangeEnd = isTimeView && timeLogRangeEnabled ? timeLogTo : selectedDate;
 
     return rangeStart || rangeEnd
       ? task.workLogEntries.reduce(
@@ -1885,8 +1887,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 setStartTo('');
                 setStartFromInput('');
                 setStartToInput('');
-                setWorkDate('');
-                setWorkDateInput('');
+                setTimeLogDate(todayStr);
                 setPriorityFilterPill('all');
                 setTimeLogRangeEnabled(false);
                 setTimeLogFrom('');
@@ -2145,9 +2146,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   type="button"
                   className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-lg font-semibold text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label="Show previous day"
-                  disabled={timeLogRangeEnabled || !workDate}
+                  disabled={timeLogRangeEnabled || !timeLogDate}
                   onClick={() => {
-                    if (workDate) setQuickTimeLogDate(shiftDateKey(workDate, -1));
+                    if (timeLogDate) setQuickTimeLogDate(shiftDateKey(timeLogDate, -1));
                   }}
                 >
                   ‹
@@ -2155,16 +2156,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 <div className="min-w-32 text-center">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Work date</p>
                   <p className="text-sm font-semibold text-slate-900">
-                    {workDate === todayStr ? 'Today' : workDate ? formatDisplayDate(workDate, '', dateDisplaySettings) : 'All dates'}
+                    {timeLogDate === todayStr ? 'Today' : formatDisplayDate(timeLogDate, '', dateDisplaySettings)}
                   </p>
                 </div>
                 <button
                   type="button"
                   className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-lg font-semibold text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
                   aria-label="Show next day"
-                  disabled={timeLogRangeEnabled || !workDate}
+                  disabled={timeLogRangeEnabled || !timeLogDate}
                   onClick={() => {
-                    if (workDate) setQuickTimeLogDate(shiftDateKey(workDate, 1));
+                    if (timeLogDate) setQuickTimeLogDate(shiftDateKey(timeLogDate, 1));
                   }}
                 >
                   ›
@@ -2293,7 +2294,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     </label>
                   </>
                 ) : null}
-                {isMyView || isTimeView ? (
+                {isMyView ? (
                   <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                     Work done date
                     <TenantDateFilterInput label="Work done date" displayValue={workDateInput} isoValue={workDate} settings={dateDisplaySettings} dateHint={dateHint} disabled={isTimeView && timeLogRangeEnabled} onChange={(displayValue, isoValue) => { setWorkDateInput(displayValue); setWorkDate(isoValue); }} />
@@ -2310,10 +2311,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         onChange={(event) => {
                           const enabled = event.target.checked;
                           setTimeLogRangeEnabled(enabled);
-                          if (enabled) {
-                            setWorkDate('');
-                            setWorkDateInput('');
-                          } else {
+                          if (!enabled) {
                             setTimeLogFrom('');
                             setTimeLogTo('');
                             setTimeLogFromInput('');
