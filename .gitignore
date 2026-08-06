@@ -10,6 +10,7 @@ dist
 *.log
 prisma/dev.db
 outputs/
+PMC/
 data
 db-sync
 tsconfig.tsbuildinfo
