@@ -178,6 +178,79 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return payload as T;
 };
 
+const linkify = (text: string) => {
+  if (!text) return text;
+  const parts = text.split(/(https?:\/\/[^\s]+)/g);
+  return parts.map((part, index) => {
+    if (part.startsWith('http://') || part.startsWith('https://')) {
+      let cleanUrl = part;
+      let trailing = "";
+      if (/[.,;:?]$/.test(part)) {
+        cleanUrl = part.slice(0, -1);
+        trailing = part.slice(-1);
+      }
+      return (
+        <span key={index}>
+          <a
+            href={cleanUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[color:var(--brand)] hover:underline break-all"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {cleanUrl}
+          </a>
+          {trailing}
+        </span>
+      );
+    }
+    return part;
+  });
+};
+
+const renderFormattedContent = (text: string | null, fallback?: string, textClassName = 'text-sm') => {
+  if (!text) {
+    return fallback ? <p className={`${textClassName} text-slate-400 italic`}>{fallback}</p> : null;
+  }
+
+  const lines = text.split('\n');
+  const elements: React.ReactNode[] = [];
+  let currentListItems: React.ReactNode[] = [];
+
+  const pushCurrentList = (keyPrefix: string | number) => {
+    if (currentListItems.length > 0) {
+      elements.push(
+        <ul key={`list-${keyPrefix}`} className="list-disc pl-5 space-y-1 my-1.5">
+          {currentListItems}
+        </ul>
+      );
+      currentListItems = [];
+    }
+  };
+
+  lines.forEach((line, index) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('-') || trimmed.startsWith('*') || trimmed.startsWith('•')) {
+      const bulletContent = trimmed.substring(1).trim();
+      currentListItems.push(
+        <li key={`li-${index}`} className={`${textClassName} leading-relaxed whitespace-pre-wrap`}>
+          {linkify(bulletContent)}
+        </li>
+      );
+    } else {
+      pushCurrentList(index);
+      elements.push(
+        <p key={`p-${index}`} className={`${textClassName} leading-relaxed whitespace-pre-wrap min-h-[1em]`}>
+          {linkify(line)}
+        </p>
+      );
+    }
+  });
+
+  pushCurrentList('final');
+  return <div className="space-y-0.5">{elements}</div>;
+};
+
 const formatDate = (value: string | null) => {
   if (!value) {
     return 'No due date';
@@ -1446,9 +1519,9 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
 
             <div>
               <p className="section-label">Description</p>
-              <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                {taskDetail.description || 'No description'}
-              </p>
+              <div className="mt-3">
+                {renderFormattedContent(taskDetail.description, 'No description')}
+              </div>
             </div>
 
             <div>
@@ -1459,7 +1532,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                 ) : (
                   taskDetail.timeLogs.map((entry) => (
                     <article key={entry.id} className="rounded-2xl border bg-white p-4">
-                      <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-start justify-between gap-3">
                         <div>
                           <p className="font-semibold text-slate-900">{formatMinutes(entry.minutesSpent)}</p>
                           <p className="mt-1 text-xs text-[color:var(--text-muted)]">
@@ -1495,9 +1568,9 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                           </div>
                         ) : null}
                       </div>
-                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                        {entry.notes || 'No notes'}
-                      </p>
+                      <div className="mt-2 text-sm text-[color:var(--text-muted)]">
+                        {renderFormattedContent(entry.notes, 'No notes')}
+                      </div>
                     </article>
                   ))
                 )}
@@ -1513,7 +1586,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
                   taskDetail.activity.map((entry) => (
                     <article key={entry.id} className="rounded-2xl border bg-white p-4">
                       <div className="flex items-center justify-between gap-3">
-                        <p className="font-semibold text-slate-900">{labelize(entry.eventType.replace('work_', ''))}</p>
+                        <p className="font-semibold text-slate-900">{entry.metadata.taskTypeChanged === true && typeof entry.metadata.previousTaskType === 'string' && typeof entry.metadata.newTaskType === 'string' ? `Changed Task Type: ${labelize(entry.metadata.previousTaskType)} and Added to ${labelize(entry.metadata.newTaskType)}` : labelize(entry.eventType.replace('work_', ''))}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
                           {formatDateTimeValue(entry.createdAt, dateDisplaySettings)}
                         </p>

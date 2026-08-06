@@ -20,6 +20,8 @@ next-env.d.ts
 !/prisma/migrations/20260723000000_add_performance_review_attachment_ids/migration.sql
 !/prisma/migrations/20260725000000_add_work_task_start_date/
 !/prisma/migrations/20260725000000_add_work_task_start_date/migration.sql
+!/prisma/migrations/20260806000000_remove_asset_serial_number_uniqueness/
+!/prisma/migrations/20260806000000_remove_asset_serial_number_uniqueness/migration.sql
 *.dump
 tmp_*.py
 .agents/
@@ -33,3 +35,4 @@ tsconfig.tsbuildinfo
 *.staging
 next-env.d.ts
 next-env.d.ts
+prisma/migrations/20260806000000_remove_asset_serial_number_uniqueness/migration.sql

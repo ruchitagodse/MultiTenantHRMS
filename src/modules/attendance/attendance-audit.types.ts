@@ -5,6 +5,10 @@ export type AttendanceAuditEntityType =
   | 'attendance_correction_request';
 
 export const TENANT_ATTENDANCE_AUDIT_ACTIONS = [
+  'check_in',
+  'check_out',
+  'break_start',
+  'break_end',
   'session_create',
   'session_update',
   'session_cancel',
@@ -19,6 +23,10 @@ export const TENANT_ATTENDANCE_AUDIT_ACTIONS = [
 export type TenantAttendanceAuditAction = (typeof TENANT_ATTENDANCE_AUDIT_ACTIONS)[number];
 
 export const tenantAttendanceAuditActionLabels: Record<TenantAttendanceAuditAction, string> = {
+  check_in: 'Employee checked in',
+  check_out: 'Employee checked out',
+  break_start: 'Employee break started',
+  break_end: 'Employee break ended',
   session_create: 'Session created',
   session_update: 'Session corrected',
   session_cancel: 'Attendance cancelled',

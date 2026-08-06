@@ -1023,7 +1023,7 @@ export function UnifiedShell({
                   onClick={() => {
                     setMobileOpen(true);
                   }}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50 md:hidden"
+                  className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50 xl:hidden"
                   aria-label="Open sidebar menu"
                 >
                   <ShellIcon icon="menu" />

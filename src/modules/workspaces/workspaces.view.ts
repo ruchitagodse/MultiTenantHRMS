@@ -13,6 +13,7 @@ import type {
   WorkspaceProjectMemberDetailResponse,
   WorkspaceProjectMemberTaskDetail,
   WorkspaceProjectMemberTaskSummary,
+  WorkspaceProjectListSummary,
   WorkspaceProjectPageResponse,
   WorkspaceProjectSummary,
   WorkspaceProjectTask
@@ -108,8 +109,63 @@ const projectSummary = (project: ProjectSummarySource): WorkspaceProjectSummary 
     updatedAt: project.updatedAt.toISOString()
   });
 
+type ProjectListSummarySource = ProjectSummarySource & {
+  managerEmployee: {
+    id: string;
+    displayName: string;
+    email: string;
+    profilePhotoUrl: string | null;
+  } | null;
+  members: Array<{
+    id: string;
+    canManageCategories: boolean;
+    note: string | null;
+    employee: {
+      id: string;
+      displayName: string;
+      email: string;
+      profilePhotoUrl: string | null;
+    };
+  }>;
+};
+
+const projectListSummary = (project: ProjectListSummarySource): WorkspaceProjectListSummary => ({
+  ...projectSummary(project),
+  manager: project.managerEmployee
+    ? {
+        id: project.managerEmployee.id,
+        displayName: project.managerEmployee.displayName,
+        email: project.managerEmployee.email,
+        profilePhotoUrl: project.managerEmployee.profilePhotoUrl
+      }
+    : null,
+  members: [...project.members]
+    .sort((left, right) => {
+      const leftIsManager = left.employee.id === project.managerEmployee?.id;
+      const rightIsManager = right.employee.id === project.managerEmployee?.id;
+
+      if (leftIsManager !== rightIsManager) {
+        return leftIsManager ? -1 : 1;
+      }
+
+      return left.employee.displayName.localeCompare(right.employee.displayName);
+    })
+    .map((item) => ({
+      id: item.id,
+      canManageCategories: item.canManageCategories,
+      note: item.note,
+      employee: {
+        id: item.employee.id,
+        displayName: item.employee.displayName,
+        email: item.employee.email,
+        profilePhotoUrl: item.employee.profilePhotoUrl
+      }
+    }))
+});
+
 type WorkspaceProjectMemberSource = {
   id: string;
+  canManageCategories: boolean;
   note: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -129,6 +185,7 @@ type WorkspaceProjectMemberSource = {
 
 const member = (item: WorkspaceProjectMemberSource): WorkspaceProjectMember => ({
   id: item.id,
+  canManageCategories: item.canManageCategories,
   employee: {
     id: item.employee.id,
     displayName: item.employee.displayName,
@@ -429,7 +486,7 @@ const summarizeMemberTaskDetail = (
 
 export const getWorkspaceProjectsView = async (ctx: TenantScopedSession) => {
   const rows = await listWorkspaceProjects(ctx);
-  return { data: rows.map(projectSummary), meta: { total: rows.length } };
+  return { data: rows.map(projectListSummary), meta: { total: rows.length } };
 };
 
 export const getWorkspaceClientsView = async (ctx: TenantScopedSession) => {
@@ -512,6 +569,7 @@ const category = (
     id: item.id,
     name: item.name,
     description: item.description,
+    archivedAt: item.archivedAt?.toISOString() ?? null,
     taskCount: tasks.length,
     completedTaskCount: completed.length,
     completedTaskTimeMinutes: completed.reduce(
@@ -627,6 +685,49 @@ const projectTaskViewWhere = (view: ProjectTaskView) =>
         }
       : {};
 
+const buildProjectTaskWhere = (
+  tenantId: string,
+  projectId: string,
+  view: ProjectTaskView,
+  filters?: { employeeId?: string; startDate?: string; endDate?: string }
+): Prisma.WorkTaskWhereInput => {
+  const where: Prisma.WorkTaskWhereInput = {
+    tenantId,
+    workspaceProjectId: projectId,
+    archivedAt: null,
+    ...projectTaskViewWhere(view)
+  };
+
+  if (filters?.employeeId) {
+    where.assigneeEmployeeId = filters.employeeId;
+  }
+
+  if (filters?.startDate && filters?.endDate) {
+    const start = new Date(filters.startDate);
+    const end = new Date(filters.endDate);
+    if (filters.endDate.length === 10) {
+      end.setUTCHours(23, 59, 59, 999);
+    }
+
+    where.OR = [
+      { startDate: { gte: start, lte: end } },
+      { dueDate: { gte: start, lte: end } }
+    ];
+  } else if (filters?.startDate) {
+    const start = new Date(filters.startDate);
+    where.OR = [{ startDate: { gte: start } }, { dueDate: { gte: start } }];
+  } else if (filters?.endDate) {
+    const end = new Date(filters.endDate);
+    if (filters.endDate.length === 10) {
+      end.setUTCHours(23, 59, 59, 999);
+    }
+
+    where.OR = [{ startDate: { lte: end } }, { dueDate: { lte: end } }];
+  }
+
+  return where;
+};
+
 const summarizeProjectTask = (
   task: {
     id: string;
@@ -706,7 +807,9 @@ const getWorkspaceProjectTaskSummary = async (
 
 const getWorkspaceProjectCategoryRows = async (
   tenantId: string,
-  projectId: string
+  projectId: string,
+  includeArchived = false,
+  filters?: { employeeId?: string; startDate?: string; endDate?: string }
 ): Promise<WorkspaceProjectCategory[]> => {
   const rows = await prisma.$queryRaw<
     Array<{
@@ -718,13 +821,15 @@ const getWorkspaceProjectCategoryRows = async (
       completed_task_time_minutes: bigint | number | string;
       member_count: bigint | number | string;
       latest_work_update_at: Date | string | null;
+      archived_at: Date | string | null;
     }>
   >(Prisma.sql`
-    ${projectTaskScope(tenantId, projectId)}
+    ${projectTaskScope(tenantId, projectId, filters)}
     SELECT
       c.id,
       c.name,
       c.description,
+      c.archived_at,
       COUNT(project_tasks.id)::bigint AS task_count,
       COUNT(*) FILTER (WHERE project_tasks.status = 'completed')::bigint AS completed_task_count,
       COALESCE(
@@ -738,8 +843,8 @@ const getWorkspaceProjectCategoryRows = async (
     LEFT JOIN task_minutes tm ON tm.task_id = project_tasks.id
     WHERE c.tenant_id = ${tenantId}
       AND c.workspace_project_id = ${projectId}
-      AND c.archived_at IS NULL
-    GROUP BY c.id, c.name, c.description
+      AND (${includeArchived} OR c.archived_at IS NULL)
+    GROUP BY c.id, c.name, c.description, c.archived_at
     ORDER BY c.name ASC
   `);
 
@@ -747,6 +852,9 @@ const getWorkspaceProjectCategoryRows = async (
     id: categoryRow.id,
     name: categoryRow.name,
     description: categoryRow.description,
+    archivedAt: categoryRow.archived_at
+      ? new Date(categoryRow.archived_at).toISOString()
+      : null,
     taskCount: toNumber(categoryRow.task_count),
     completedTaskCount: toNumber(categoryRow.completed_task_count),
     completedTaskTimeMinutes: toNumber(categoryRow.completed_task_time_minutes),
@@ -757,11 +865,15 @@ const getWorkspaceProjectCategoryRows = async (
   }));
 };
 
-const getWorkspaceProjectMemberHours = async (tenantId: string, projectId: string) => {
+const getWorkspaceProjectMemberHours = async (
+  tenantId: string,
+  projectId: string,
+  filters?: { employeeId?: string; startDate?: string; endDate?: string }
+) => {
   const rows = await prisma.$queryRaw<
     Array<{ employee_id: string; total_minutes: bigint | number | string }>
   >(Prisma.sql`
-    ${projectTaskScope(tenantId, projectId)}
+    ${projectTaskScope(tenantId, projectId, filters)}
     SELECT
       project_tasks.assignee_employee_id AS employee_id,
       COALESCE(SUM(COALESCE(tm.minutes_spent, 0)), 0)::bigint AS total_minutes
@@ -776,23 +888,27 @@ const getWorkspaceProjectMemberHours = async (tenantId: string, projectId: strin
 export const getWorkspaceProjectPageView = async (
   id: string,
   ctx: TenantScopedSession,
-  options: { page?: number; pageSize?: number; view?: ProjectTaskView; employeeId?: string; startDate?: string; endDate?: string } = {}
+  options: { page?: number; pageSize?: number; view?: ProjectTaskView; employeeId?: string; startDate?: string; endDate?: string; includeArchivedCategories?: boolean } = {}
 ): Promise<WorkspaceProjectPageResponse> => {
   const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
   const requestedPage = Math.max(1, options.page ?? 1);
   const view = options.view ?? 'assigned';
   const project = await getWorkspaceProjectBase(id, ctx);
-  const baseWhere = { tenantId: ctx.tenantId, workspaceProjectId: id, archivedAt: null };
-  const filteredWhere = { ...baseWhere, ...projectTaskViewWhere(view) };
+  const filters = {
+    employeeId: options.employeeId,
+    startDate: options.startDate,
+    endDate: options.endDate
+  };
+  const filteredWhere = buildProjectTaskWhere(ctx.tenantId, id, view, filters);
   const totalTasks = await prisma.workTask.count({ where: filteredWhere });
   const totalPages = Math.max(1, Math.ceil(totalTasks / pageSize));
   const page = Math.min(requestedPage, totalPages);
 
   const [history, taskSummary, categories, memberHours, tasks] = await Promise.all([
     historyForProject(id, ctx.tenantId),
-    getWorkspaceProjectTaskSummary(ctx.tenantId, id),
-    getWorkspaceProjectCategoryRows(ctx.tenantId, id),
-    getWorkspaceProjectMemberHours(ctx.tenantId, id),
+    getWorkspaceProjectTaskSummary(ctx.tenantId, id, filters),
+    getWorkspaceProjectCategoryRows(ctx.tenantId, id, options.includeArchivedCategories ?? false, filters),
+    getWorkspaceProjectMemberHours(ctx.tenantId, id, filters),
     prisma.workTask.findMany({
       where: filteredWhere,
       include: memberTaskInclude,
@@ -817,7 +933,10 @@ export const getWorkspaceProjectPageView = async (
       },
       members,
       categories,
-      taskSummary: { ...taskSummary, categoryCount: categories.length },
+      taskSummary: {
+        ...taskSummary,
+        categoryCount: categories.filter((item) => !item.archivedAt).length
+      },
       tasks: tasks.map((task) => summarizeProjectTask(task, {
         id: task.category?.id ?? '',
         name: task.category?.name ?? 'No activity'

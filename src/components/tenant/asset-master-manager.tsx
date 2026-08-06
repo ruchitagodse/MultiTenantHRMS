@@ -2072,6 +2072,9 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         resetForm();
         loadAssets({ page: editingAssetId ? page : 1 });
         loadSummary();
+        if (!editingAssetId) {
+          loadAssetCategories();
+        }
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to save asset');
       }

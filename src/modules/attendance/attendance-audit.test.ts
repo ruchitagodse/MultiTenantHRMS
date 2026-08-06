@@ -133,4 +133,29 @@ describe('listTenantAttendanceAuditEvents', () => {
       )
     ).rejects.toThrow('Tenant admin session required for attendance audit logs');
   });
+
+  it('includes employee self-service attendance actions in the tenant audit query', async () => {
+    mocks.prisma.auditEvent.findMany.mockResolvedValue([]);
+
+    await listTenantAttendanceAuditEvents(session);
+
+    expect(mocks.prisma.auditEvent.findMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        tenantId: 'tenant_1',
+        module: 'attendance',
+        action: {
+          in: expect.arrayContaining([
+            'check_in',
+            'check_out',
+            'break_start',
+            'break_end'
+          ])
+        }
+      }),
+      orderBy: {
+        createdAt: 'desc'
+      },
+      take: 100
+    });
+  });
 });

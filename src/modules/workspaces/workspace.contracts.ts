@@ -47,9 +47,25 @@ export type WorkspaceProjectSummary = {
   updatedAt: string;
 };
 
+export type WorkspaceProjectListSummary = WorkspaceProjectSummary & {
+  manager: { id: string; displayName: string; email: string; profilePhotoUrl: string | null } | null;
+  members: Array<{
+    id: string;
+    employee: {
+      id: string;
+      displayName: string;
+      email: string;
+      profilePhotoUrl: string | null;
+    };
+    canManageCategories: boolean;
+    note: string | null;
+  }>;
+};
+
 export type WorkspaceProjectMember = {
   id: string;
   employee: { id: string; displayName: string; email: string; jobTitle: string | null };
+  canManageCategories: boolean;
   note: string | null;
   addedBy: WorkspacePersonReference;
   createdAt: string;
@@ -79,7 +95,7 @@ export type WorkspaceDashboardResponse = {
 };
 
 export type WorkspaceClientsResponse = { data: WorkspaceClientSummary[]; meta: { total: number } };
-export type WorkspaceProjectsResponse = { data: WorkspaceProjectSummary[]; meta: { total: number } };
+export type WorkspaceProjectsResponse = { data: WorkspaceProjectListSummary[]; meta: { total: number } };
 export type WorkspaceActivityResponse = { data: WorkspaceActivityEvent[]; meta: { total: number } };
 
 export type WorkspaceClientDetailResponse = {
@@ -236,6 +252,7 @@ export type WorkspaceProjectCategory = {
   id: string;
   name: string;
   description: string | null;
+  archivedAt: string | null;
   taskCount: number;
   completedTaskCount: number;
   completedTaskTimeMinutes: number;

@@ -13,23 +13,56 @@ export default async function WorkspaceProjectDetailPage({
   const session = assertTenantSession(await getCurrentServerSession());
   const { projectId } = await params;
   const sp = await searchParams;
-  const employeeId = typeof sp.employeeId === 'string' ? sp.employeeId : undefined;
-  const startDate = typeof sp.startDate === 'string' ? sp.startDate : undefined;
-  const endDate = typeof sp.endDate === 'string' ? sp.endDate : undefined;
+  const categoryEmployeeId = typeof sp.categoryEmployeeId === 'string' ? sp.categoryEmployeeId : undefined;
+  const categoryStartDate = typeof sp.categoryStartDate === 'string' ? sp.categoryStartDate : undefined;
+  const categoryEndDate = typeof sp.categoryEndDate === 'string' ? sp.categoryEndDate : undefined;
+  const taskEmployeeId = typeof sp.taskEmployeeId === 'string' ? sp.taskEmployeeId : undefined;
+  const taskStartDate = typeof sp.taskStartDate === 'string' ? sp.taskStartDate : undefined;
+  const taskEndDate = typeof sp.taskEndDate === 'string' ? sp.taskEndDate : undefined;
+  const memberEmployeeId = typeof sp.memberEmployeeId === 'string' ? sp.memberEmployeeId : undefined;
+  const memberStartDate = typeof sp.memberStartDate === 'string' ? sp.memberStartDate : undefined;
+  const memberEndDate = typeof sp.memberEndDate === 'string' ? sp.memberEndDate : undefined;
+  const includeArchivedCategories = sp.includeArchivedCategories === '1';
 
-  const [response, employees, taskEmployees] = await Promise.all([
-    getWorkspaceProjectPageView(projectId, session, { employeeId, startDate, endDate }),
+  const [response, categoriesResponse, tasksResponse, membersResponse, employees, taskEmployees] = await Promise.all([
+    getWorkspaceProjectPageView(projectId, session),
+    getWorkspaceProjectPageView(projectId, session, {
+      employeeId: categoryEmployeeId,
+      startDate: categoryStartDate,
+      endDate: categoryEndDate,
+      includeArchivedCategories
+    }),
+    getWorkspaceProjectPageView(projectId, session, {
+      employeeId: taskEmployeeId,
+      startDate: taskStartDate,
+      endDate: taskEndDate
+    }),
+    getWorkspaceProjectPageView(projectId, session, {
+      employeeId: memberEmployeeId,
+      startDate: memberStartDate,
+      endDate: memberEndDate
+    }),
     listWorkspaceAssignableEmployees(session),
     listWorkspaceTaskAssignableEmployees(session, projectId)
   ]);
   return (
     <WorkspaceProjectDetail
       response={response}
+      categoriesResponse={categoriesResponse}
+      tasksResponse={tasksResponse}
+      membersResponse={membersResponse}
       employees={employees.map((employee) => ({ id: employee.id, label: employee.displayName }))}
       taskEmployees={taskEmployees.map((employee) => ({ id: employee.id, label: employee.displayName }))}
-      employeeId={employeeId}
-      startDate={startDate}
-      endDate={endDate}
+      categoryEmployeeId={categoryEmployeeId}
+      categoryStartDate={categoryStartDate}
+      categoryEndDate={categoryEndDate}
+      taskEmployeeId={taskEmployeeId}
+      taskStartDate={taskStartDate}
+      taskEndDate={taskEndDate}
+      memberEmployeeId={memberEmployeeId}
+      memberStartDate={memberStartDate}
+      memberEndDate={memberEndDate}
+      includeArchivedCategories={includeArchivedCategories}
     />
   );
 }

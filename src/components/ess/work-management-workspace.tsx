@@ -11,6 +11,7 @@ import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-tim
 import { TenantDateFilterInput } from '@/components/shared/tenant-date-filter-input';
 import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
 import {
+  formatDisplayDate,
   formatDisplayDateTime
 } from '@/shared/config/date-display';
 import { formatDateKeyInTimeZone } from '@/shared/config/timezone-date-time';
@@ -267,6 +268,79 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return payload as T;
 };
 
+const linkify = (text: string) => {
+  if (!text) return text;
+  const parts = text.split(/(https?:\/\/[^\s]+)/g);
+  return parts.map((part, index) => {
+    if (part.startsWith('http://') || part.startsWith('https://')) {
+      let cleanUrl = part;
+      let trailing = "";
+      if (/[.,;:?]$/.test(part)) {
+        cleanUrl = part.slice(0, -1);
+        trailing = part.slice(-1);
+      }
+      return (
+        <span key={index}>
+          <a
+            href={cleanUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[color:var(--brand)] hover:underline break-all"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {cleanUrl}
+          </a>
+          {trailing}
+        </span>
+      );
+    }
+    return part;
+  });
+};
+
+const renderFormattedContent = (text: string | null, fallback?: string, textClassName = 'text-sm') => {
+  if (!text) {
+    return fallback ? <p className={`${textClassName} text-slate-400 italic`}>{fallback}</p> : null;
+  }
+
+  const lines = text.split('\n');
+  const elements: React.ReactNode[] = [];
+  let currentListItems: React.ReactNode[] = [];
+
+  const pushCurrentList = (keyPrefix: string | number) => {
+    if (currentListItems.length > 0) {
+      elements.push(
+        <ul key={`list-${keyPrefix}`} className="list-disc pl-5 space-y-1 my-1.5">
+          {currentListItems}
+        </ul>
+      );
+      currentListItems = [];
+    }
+  };
+
+  lines.forEach((line, index) => {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('-') || trimmed.startsWith('*') || trimmed.startsWith('•')) {
+      const bulletContent = trimmed.substring(1).trim();
+      currentListItems.push(
+        <li key={`li-${index}`} className={`${textClassName} leading-relaxed whitespace-pre-wrap`}>
+          {linkify(bulletContent)}
+        </li>
+      );
+    } else {
+      pushCurrentList(index);
+      elements.push(
+        <p key={`p-${index}`} className={`${textClassName} leading-relaxed whitespace-pre-wrap min-h-[1em]`}>
+          {linkify(line)}
+        </p>
+      );
+    }
+  });
+
+  pushCurrentList('final');
+  return <div className="space-y-0.5">{elements}</div>;
+};
+
 const formatDate = (
   value: string | null,
 ) => {
@@ -304,6 +378,12 @@ const dateKeyInTimeZone = (value: string, timeZone: string) => {
   }
 
   return formatDateKeyInTimeZone(new Date(value), timeZone);
+};
+
+const shiftDateKey = (dateKey: string, amount: number) => {
+  const date = new Date(`${dateKey}T12:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + amount);
+  return date.toISOString().slice(0, 10);
 };
 
 const formatMinutes = (minutes: number) => {
@@ -454,6 +534,7 @@ type ModalProps = {
   panelClassName?: string;
   variant?: 'drawer' | 'popup';
   showHeaderClose?: boolean;
+  scrollToTopKey?: string | null;
 };
 
 function Modal({
@@ -463,7 +544,8 @@ function Modal({
   onClose,
   panelClassName,
   variant = 'drawer',
-  showHeaderClose = true
+  showHeaderClose = true,
+  scrollToTopKey = null
 }: ModalProps) {
   const dialogRef = useRef<HTMLElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -506,6 +588,12 @@ function Modal({
       previouslyFocusedRef.current?.focus();
     };
   }, []);
+
+  useEffect(() => {
+    if (scrollToTopKey !== null) {
+      dialogRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [scrollToTopKey]);
 
   if (variant === 'popup') {
     return (
@@ -576,6 +664,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [workDate, setWorkDate] = useState('');
   const [workDateInput, setWorkDateInput] = useState('');
+  const [timeLogDate, setTimeLogDate] = useState(todayStr);
   const [timeLogRangeEnabled, setTimeLogRangeEnabled] = useState(false);
   const [timeLogFrom, setTimeLogFrom] = useState('');
   const [timeLogTo, setTimeLogTo] = useState('');
@@ -602,6 +691,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [completionNotes, setCompletionNotes] = useState('');
   const [completionTask, setCompletionTask] = useState<TaskBase | null>(null);
   const [bucketStartTask, setBucketStartTask] = useState<TaskBase | null>(null);
+  const [bucketStartCategoryId, setBucketStartCategoryId] = useState('');
 
   const [editingCategory, setEditingCategory] = useState<CategorySummary | null>(null);
   const [editingTask, setEditingTask] = useState<TaskBase | null>(null);
@@ -643,6 +733,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     estimatedMinutes: '',
     priority: 'medium'
   });
+  const [taskTypeChangeReason, setTaskTypeChangeReason] = useState('');
   const [statusDraft, setStatusDraft] = useState('pending');
   const [statusReason, setStatusReason] = useState('');
   const [reopenDueDate, setReopenDueDate] = useState('');
@@ -816,6 +907,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const isMyView = activeView === 'my';
   const isCategoryView = activeView === 'category';
   const isReviewView = activeView === 'review';
+  const setQuickTimeLogDate = (nextDate: string) => {
+    setTimeLogRangeEnabled(false);
+    setTimeLogFrom('');
+    setTimeLogTo('');
+    setTimeLogFromInput('');
+    setTimeLogToInput('');
+    setTimeLogDate(nextDate);
+  };
   const timeLoggedTasks = useMemo(
     () => [...workspace.myTasks, ...workspace.bucketTasks]
       .filter((task, index, tasks) => task.totalTimeLoggedMinutes > 0 && tasks.findIndex((item) => item.id === task.id) === index),
@@ -908,9 +1007,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         }
       }
 
-      if (workDate && (!isTimeView || !timeLogRangeEnabled)) {
+      // Bucket items are a separate queue and should not be filtered by the
+      // normal task work-date filter. They are not required to have a time log
+      // for today, so applying `workDate` here makes the bucket count disagree
+      // with the rendered list.
+      const selectedTimeLogDate = isTimeView ? timeLogDate : isBucketView ? '' : workDate;
+      if (selectedTimeLogDate && (!isTimeView || !timeLogRangeEnabled)) {
         const workedOnSelectedDate = task.workLogEntries.some(
-          (entry) => dateKeyInTimeZone(entry.logDate, workspace.timeZone) === workDate
+          (entry) => dateKeyInTimeZone(entry.logDate, workspace.timeZone) === selectedTimeLogDate
         );
         if (!workedOnSelectedDate) {
           return false;
@@ -960,7 +1064,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
         if (!dueDateKey || dueDateKey < todayStr || dueDateKey > tomorrowStr) return false;
       } else if (isMyView && priorityFilterPill === 'today') {
-        if (!task.dueDate || dateKeyInTimeZone(task.dueDate, workspace.timeZone) !== todayStr) return false;
+        const taskStartDate = task.startDate
+          ? dateKeyInTimeZone(task.startDate, workspace.timeZone)
+          : task.dueDate
+            ? dateKeyInTimeZone(task.dueDate, workspace.timeZone)
+            : null;
+        const taskEndDate = task.dueDate
+          ? dateKeyInTimeZone(task.dueDate, workspace.timeZone)
+          : task.startDate
+            ? dateKeyInTimeZone(task.startDate, workspace.timeZone)
+            : null;
+        if (!taskStartDate || !taskEndDate || taskStartDate > todayStr || taskEndDate < todayStr) return false;
       } else if (isMyView && priorityFilterPill === 'overdue') {
         if (!task.dueDate || dateKeyInTimeZone(task.dueDate, workspace.timeZone) >= todayStr) return false;
         if (task.status === 'completed' || task.status === 'cancelled') return false;
@@ -1008,7 +1122,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-  }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, timeLogRangeEnabled, timeLogFrom, timeLogTo, priorityFilterPill, todayStr, yesterdayStr, tomorrowStr, startFrom, startTo, workspace.timeZone, isBucketView, isTimeView, isMyView]);
+  }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, timeLogDate, timeLogRangeEnabled, timeLogFrom, timeLogTo, priorityFilterPill, todayStr, yesterdayStr, tomorrowStr, startFrom, startTo, workspace.timeZone, isBucketView, isTimeView, isMyView]);
 
   useEffect(() => {
     setVisibleTaskCount(10);
@@ -1030,8 +1144,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   // Auto-select on load is disabled to show a friendly placeholder instruction screen.
 
   const workedMinutesForSelectedDate = (task: TaskBase) => {
-    const rangeStart = isTimeView && timeLogRangeEnabled ? timeLogFrom : workDate;
-    const rangeEnd = isTimeView && timeLogRangeEnabled ? timeLogTo : workDate;
+    const selectedDate = isTimeView ? timeLogDate : workDate;
+    const rangeStart = isTimeView && timeLogRangeEnabled ? timeLogFrom : selectedDate;
+    const rangeEnd = isTimeView && timeLogRangeEnabled ? timeLogTo : selectedDate;
 
     return rangeStart || rangeEnd
       ? task.workLogEntries.reduce(
@@ -1130,6 +1245,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     return linked;
   }, [taskForm.workspaceProjectId, workspace.categories, workspace.workspaceProjects]);
 
+  const bucketStartCategories = useMemo(() => {
+    if (!bucketStartTask?.workspaceProjectId) return [];
+    const project = workspace.workspaceProjects.find((item) => item.id === bucketStartTask.workspaceProjectId);
+    if (!project) return [];
+    return project.workCategories
+      .map((option) => workspace.categories.find((category) => category.id === option.id))
+      .filter((category): category is CategorySummary => Boolean(category));
+  }, [bucketStartTask, workspace.categories, workspace.workspaceProjects]);
+
   const taskStats = useMemo(() => {
     // 1. Due today / Overdue
     const dueTodayOrOverdue = activeTasks.filter((task) => {
@@ -1171,6 +1295,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const resetTaskForm = () => {
     setEditingTask(null);
+    setTaskTypeChangeReason('');
     const defaultAssigneeId = workspace.currentEmployee.directReportsCount > 0
       ? (workspace.assignableEmployees[0]?.id ?? workspace.currentEmployee.id)
       : workspace.currentEmployee.id;
@@ -1207,6 +1332,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     clearSurfaceFeedback('task');
     if (task) {
       setEditingTask(task);
+      setTaskTypeChangeReason('');
       setTaskForm({
         taskType: task.taskType,
         workspaceProjectId: task.workspaceProjectId ?? '',
@@ -1277,6 +1403,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         }
       }
 
+      const movingInProgressTaskToBucket = Boolean(
+        editingTask &&
+        editingTask.taskType !== 'bucket' &&
+        taskForm.taskType === 'bucket' &&
+        editingTask.status === 'in_progress'
+      );
+      if (movingInProgressTaskToBucket && !taskTypeChangeReason.trim()) {
+        throw new Error('Please provide a reason before moving an in-progress task to the bucket.');
+      }
+
       if (!editingTask && taskForm.taskType === 'bucket') {
         if (!taskForm.workspaceProjectId || !taskForm.title.trim()) {
           throw new Error('Bucket items require a title and project. Activity is optional.');
@@ -1302,7 +1438,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       if (editingTask) {
         await requestJson(`/api/ess/work-management/tasks/${editingTask.id}`, {
           method: 'PATCH',
-          body: JSON.stringify(taskPayload)
+          body: JSON.stringify({
+            ...taskPayload,
+            reason: taskTypeChangeReason.trim() || null
+          })
         });
         await loadWorkspace();
         if (selectedTaskId === editingTask.id) {
@@ -1426,9 +1565,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     }
   };
 
-  const updateTaskStatusInline = async (task: TaskBase, newStatus: string, confirmedBucketStart = false) => {
+  const updateTaskStatusInline = async (
+    task: TaskBase,
+    newStatus: string,
+    confirmedBucketStart = false,
+    categoryId?: string
+  ) => {
     if (newStatus === 'in_progress' && task.taskType === 'bucket' && !confirmedBucketStart) {
       setBucketStartTask(task);
+      setBucketStartCategoryId(task.category?.id ?? '');
       return;
     }
     if (newStatus === 'completed') {
@@ -1445,7 +1590,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       await requestJson(`/api/ess/work-management/tasks/${task.id}/status`, {
         method: 'POST',
         body: JSON.stringify({
-          status: newStatus
+          status: newStatus,
+          ...(categoryId ? { categoryId } : {})
         })
       });
       await loadWorkspace();
@@ -1767,8 +1913,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 setStartTo('');
                 setStartFromInput('');
                 setStartToInput('');
-                setWorkDate('');
-                setWorkDateInput('');
+                setWorkDate(todayStr);
+                setWorkDateInput(formatDisplayDate(todayStr, '', dateDisplaySettings));
                 setPriorityFilterPill('all');
                 setShowFilters(false);
               }}
@@ -1796,8 +1942,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 setStartTo('');
                 setStartFromInput('');
                 setStartToInput('');
-                setWorkDate('');
-                setWorkDateInput('');
+                setTimeLogDate(todayStr);
                 setPriorityFilterPill('all');
                 setTimeLogRangeEnabled(false);
                 setTimeLogFrom('');
@@ -1879,7 +2024,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   Bucket items use the same task list and detail view as active work. They remain here until they are assigned.
                 </p>
               </div>
-                <span className="status-pill-warning">Bucket · Finalised</span>
+                <span className="status-pill-warning">Bucket</span>
             </div>
           ) : isReviewView ? (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -2050,6 +2195,38 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 placeholder={isCategoryView ? 'Search categories...' : isReviewView ? 'Search reviews...' : isBucketView ? 'Search bucket items...' : isTimeView ? 'Search time-logged tasks...' : 'Search tasks...'}
               />
             </div>
+            {isTimeView && (
+              <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm" aria-label="Time log date filter">
+                <button
+                  type="button"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-lg font-semibold text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Show previous day"
+                  disabled={timeLogRangeEnabled || !timeLogDate}
+                  onClick={() => {
+                    if (timeLogDate) setQuickTimeLogDate(shiftDateKey(timeLogDate, -1));
+                  }}
+                >
+                  ‹
+                </button>
+                <div className="min-w-32 text-center">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Work date</p>
+                  <p className="text-sm font-semibold text-slate-900">
+                    {timeLogDate === todayStr ? 'Today' : formatDisplayDate(timeLogDate, '', dateDisplaySettings)}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl text-lg font-semibold text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Show next day"
+                  disabled={timeLogRangeEnabled || !timeLogDate}
+                  onClick={() => {
+                    if (timeLogDate) setQuickTimeLogDate(shiftDateKey(timeLogDate, 1));
+                  }}
+                >
+                  ›
+                </button>
+              </div>
+            )}
             {isMyView && (
               <div className="flex items-center gap-2">
                 <span className="text-xs font-semibold text-slate-500">Quick Filters:</span>
@@ -2172,7 +2349,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     </label>
                   </>
                 ) : null}
-                {isMyView || isTimeView ? (
+                {isMyView ? (
                   <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                     Work done date
                     <TenantDateFilterInput label="Work done date" displayValue={workDateInput} isoValue={workDate} settings={dateDisplaySettings} dateHint={dateHint} disabled={isTimeView && timeLogRangeEnabled} onChange={(displayValue, isoValue) => { setWorkDateInput(displayValue); setWorkDate(isoValue); }} />
@@ -2189,10 +2366,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         onChange={(event) => {
                           const enabled = event.target.checked;
                           setTimeLogRangeEnabled(enabled);
-                          if (enabled) {
-                            setWorkDate('');
-                            setWorkDateInput('');
-                          } else {
+                          if (!enabled) {
                             setTimeLogFrom('');
                             setTimeLogTo('');
                             setTimeLogFromInput('');
@@ -2447,7 +2621,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       )}
                     </div>
                     <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
-                      {priorityFilterPill === 'today' ? '📅 DUE TODAY' :
+                      {priorityFilterPill === 'today' ? '📅 ACTIVE TODAY' :
                        priorityFilterPill === 'overdue' ? '⏰ ALL OVERDUE TASKS' :
                        priorityFilterPill === 'today_overdue' ? '⏰ DUE TODAY / OVERDUE' :
                        priorityFilterPill === 'priority' ? '🔥 HIGH / URGENT DUE TODAY OR TOMORROW' :
@@ -2523,7 +2697,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           <div className="flex justify-between items-center text-xs mt-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className={`inline-flex items-center rounded-lg border px-1.5 py-0.5 text-[9px] font-semibold tracking-wide ${isBucketView ? 'border-amber-200 bg-amber-50 text-amber-700' : statusTone(task.status).replace('hover:', 'no-hover:')}`}>
-                                {isBucketView ? 'Bucket · Finalised' : labelize(task.status)}
+                                {isBucketView ? 'Bucket' : labelize(task.status)}
                               </span>
                               {(task.status === 'completed' || displayedTimeMinutes > 0) && (
                                 <>
@@ -2804,9 +2978,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         <div className="space-y-2">
                           <h3 className="text-sm font-bold text-slate-800">Description</h3>
                           {taskDetail.description ? (
-                            <p className="text-sm text-slate-655 leading-relaxed whitespace-pre-wrap">
-                              {taskDetail.description}
-                            </p>
+                            <div className="text-sm text-slate-600 leading-relaxed">
+                              {renderFormattedContent(taskDetail.description)}
+                            </div>
                           ) : (
                             <div className="flex flex-col items-start gap-2">
                               <p className="text-sm text-slate-400 italic">No description provided.</p>
@@ -2838,37 +3012,50 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                     <div className="flex justify-between items-start gap-3">
                                       <div>
                                         <span className="text-xs font-semibold text-slate-500">Review Cycle {rev.cycleNumber}</span>
-                                        <p className="text-sm font-bold text-slate-800 capitalize mt-0.5">
-                                          {labelize(rev.status)} · {rev.reviewer.displayName}
-                                        </p>
+                                        <div className="text-sm font-bold text-slate-800 capitalize mt-0.5">
+                                          {labelize(rev.status)}
+                                        </div>
+                                        <div className="text-xs text-slate-500 mt-1">
+                                          Reviewer: <span className="font-semibold text-slate-700">{rev.reviewer.displayName}</span> · Submitted by: <span className="font-semibold text-slate-700">{rev.submittedBy.displayName}</span>
+                                        </div>
                                       </div>
                                       <span className="text-[10px] text-slate-400">
                                         {formatDateTimeValue(rev.submittedAt, dateDisplaySettings)}
                                       </span>
                                     </div>
                                     {rev.submissionNote && (
-                                      <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100">
-                                        <span className="font-semibold text-slate-700">Note:</span> {rev.submissionNote}
-                                      </p>
+                                      <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                                        <span className="font-semibold text-slate-700 block mb-1">Submission Note from {rev.submittedBy.displayName}:</span>
+                                        {renderFormattedContent(rev.submissionNote)}
+                                      </div>
                                     )}
-                                    {rev.decisionNote && (
-                                      <p className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100">
-                                        <span className="font-semibold text-slate-700">Decision:</span> {rev.decisionNote}
-                                      </p>
-                                    )}
-                                    
                                     {/* Comments */}
                                     {rev.comments.length > 0 && (
-                                      <div className="space-y-2 pl-3 border-l-2 border-slate-150 mt-2">
+                                      <div className="space-y-3 mt-2">
                                         {rev.comments.map((comment) => (
-                                          <div key={comment.id} className="text-xs">
-                                            <span className="font-semibold text-slate-700">{comment.author.displayName}</span>
-                                            <span className="text-slate-400 text-[10px] ml-1.5">
-                                              {formatDateTimeValue(comment.createdAt, dateDisplaySettings)}
-                                            </span>
-                                            <p className="text-slate-600 mt-0.5">{comment.body}</p>
+                                          <div key={comment.id} className="pl-3 border-l-2 border-slate-200 text-sm">
+                                            <div className="flex items-baseline gap-2">
+                                              <span className="font-bold text-slate-800">{comment.author.displayName}</span>
+                                              <span className="text-xs text-slate-400">
+                                                {formatDateTimeValue(comment.createdAt, dateDisplaySettings)}
+                                              </span>
+                                            </div>
+                                            <div className="text-slate-600 mt-1">{renderFormattedContent(comment.body)}</div>
                                           </div>
                                         ))}
+                                      </div>
+                                    )}
+
+                                    {rev.decisionNote && (
+                                      <div className="text-xs text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-100">
+                                        <span className="font-semibold text-slate-700 block mb-1">
+                                          {rev.status === 'approved' 
+                                            ? `Approved by ${rev.reviewer.displayName}:` 
+                                            : rev.status === 'changes_requested' 
+                                            ? `Changes Requested by ${rev.reviewer.displayName}:` 
+                                            : `Decision Note from ${rev.reviewer.displayName}:`}
+                                        </span>
+                                        {renderFormattedContent(rev.decisionNote)}
                                       </div>
                                     )}
 
@@ -2943,15 +3130,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                 <p className="text-xs text-slate-400 italic">No logged hours yet.</p>
                               ) : (
                                 taskDetail.timeLogs.map((entry) => (
-                                  <div key={entry.id} className="p-3 rounded-xl border border-slate-150 bg-slate-50/50 flex justify-between items-center gap-2">
+                                  <div key={entry.id} className="p-3 rounded-xl border border-slate-150 bg-slate-50/50 flex justify-between items-start gap-2">
                                     <div className="min-w-0">
                                       <span className="text-xs font-semibold text-slate-800">{formatMinutes(entry.minutesSpent)}</span>
                                       <p className="text-[10px] text-slate-500 mt-0.5">
                                         Logged on {formatDate(entry.logDate)}
                                       </p>
-                                      <p className="text-[10px] text-slate-500 mt-0.5 whitespace-pre-wrap break-words">
-                                        {entry.notes || 'No description'}
-                                      </p>
+                                      <div className="mt-0.5 text-[10px] text-slate-500 break-words">
+                                        {renderFormattedContent(entry.notes, 'No description', 'text-[10px]')}
+                                      </div>
                                     </div>
                                     {entry.permissions?.canEdit || entry.permissions?.canDelete ? (
                                       <div className="flex items-center gap-2">
@@ -3004,6 +3191,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                   const estimateChanged = act.metadata.estimatedMinutesChanged === true;
                                   const previousEstimate = typeof act.metadata.previousEstimatedMinutes === 'number' ? act.metadata.previousEstimatedMinutes : null;
                                   const newEstimate = typeof act.metadata.newEstimatedMinutes === 'number' ? act.metadata.newEstimatedMinutes : null;
+                                  const previousTaskType = typeof act.metadata.previousTaskType === 'string' ? act.metadata.previousTaskType : null;
+                                  const newTaskType = typeof act.metadata.newTaskType === 'string' ? act.metadata.newTaskType : null;
+                                  const taskTypeChanged = act.metadata.taskTypeChanged === true && previousTaskType && newTaskType;
 
                                   const detailText =
                                     act.eventType === 'work_task_review_approved'
@@ -3014,11 +3204,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                         ? fromStatus && toStatus
                                           ? `${actorName} Changed Status from ${labelize(fromStatus)} to ${labelize(toStatus)} on ${createdAtLabel} on ${taskDescription}`
                                           : `${actorName} Updated Status on ${createdAtLabel} on ${taskDescription}`
+                                          : taskTypeChanged
+                                            ? `${actorName} Changed Task Type from ${labelize(previousTaskType)} and Added to ${labelize(newTaskType)} on ${createdAtLabel} on ${taskDescription}`
                                           : act.eventType === 'work_task_created'
                                             ? `${actorName} Created Task on ${createdAtLabel} on ${taskDescription}`
                                             : `${actorName} ${label} on ${createdAtLabel} on ${taskDescription}`;
 
-                                  const displayParts = detailText.split(/(Approved Review|Submitted Review|Changed Status|Updated Status|Created Task|\b\w+\b)/);
+                                  const displayParts = detailText.split(/(Approved Review|Submitted Review|Changed Status|Updated Status|Changed Task Type|Added to|Created Task|\b\w+\b)/);
                                   const formattedDisplay = displayParts.map((part, index) => {
                                     if (part === actorName) {
                                       return <span key={`${act.id}-${index}`} className="italic text-slate-700">{part}</span>;
@@ -3029,6 +3221,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                       part === 'Submitted Review' ||
                                       part === 'Changed Status' ||
                                       part === 'Updated Status' ||
+                                      part === 'Changed Task Type' ||
+                                      part === 'Added to' ||
                                       part === 'Created Task'
                                     ) {
                                       return <span key={`${act.id}-${index}`} className="font-semibold text-slate-900">{part}</span>;
@@ -3232,6 +3426,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         <Modal
           title={editingTask ? 'Edit task' : 'Add task'}
           description=""
+          scrollToTopKey={surfaceFeedback.task?.tone === 'error' ? surfaceFeedback.task.message : null}
           onClose={() => {
             setTaskModalOpen(false);
             resetTaskForm();
@@ -3278,6 +3473,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   </button>
                 ))}
               </div>
+              {editingTask && editingTask.taskType !== 'bucket' && taskForm.taskType === 'bucket' && editingTask.status === 'in_progress' ? (
+                <label className="mt-4 block space-y-2 text-sm font-medium">
+                  <FormLabel required>Reason for moving in-progress task to bucket</FormLabel>
+                  <textarea
+                    className="input-field min-h-24"
+                    value={taskTypeChangeReason}
+                    onChange={(event) => setTaskTypeChangeReason(event.target.value)}
+                    placeholder="Explain why this active task is being paused and returned to the bucket."
+                  />
+                </label>
+              ) : null}
             </div>
             <div className="order-4 md:col-span-2">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Other details</p>
@@ -3434,6 +3640,27 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 This will assign the item to you, mark it as Finalised, and start it as an active task. You cannot return it to the Bucket afterward.
               </p>
             </div>
+            {!bucketStartTask.category ? (
+              <label className="space-y-2 text-sm font-medium">
+                <FormLabel required>Category / Activity</FormLabel>
+                <select
+                  className="input-field"
+                  value={bucketStartCategoryId}
+                  onChange={(event) => setBucketStartCategoryId(event.target.value)}
+                  required
+                >
+                  <option value="">Choose category</option>
+                  {bucketStartCategories.map((category) => (
+                    <option key={category.id} value={category.id}>
+                      {category.name}
+                    </option>
+                  ))}
+                </select>
+                {bucketStartCategories.length === 0 ? (
+                  <p className="text-xs font-normal text-red-600">No categories are available for this project.</p>
+                ) : null}
+              </label>
+            ) : null}
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-secondary" onClick={() => setBucketStartTask(null)}>
                 Keep in Bucket
@@ -3441,11 +3668,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <button
                 type="button"
                 className="btn-primary"
-                disabled={pending}
+                disabled={pending || (!bucketStartTask.category && !bucketStartCategoryId)}
                 onClick={() => {
                   const task = bucketStartTask;
                   setBucketStartTask(null);
-                  void updateTaskStatusInline(task, 'in_progress', true);
+                  const categoryId = task.category?.id ?? bucketStartCategoryId;
+                  setBucketStartCategoryId('');
+                  void updateTaskStatusInline(task, 'in_progress', true, categoryId || undefined);
                 }}
               >
                 {pending ? 'Starting...' : 'Start and assign to me'}
@@ -3863,15 +4092,44 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <p className="section-label">Review cycle {review.cycleNumber}</p>
-                      <p className="mt-1 font-semibold text-slate-900">{labelize(review.status)} · {review.reviewer.displayName}</p>
+                      <p className="mt-1 font-semibold text-slate-900">{labelize(review.status)}</p>
+                      <p className="text-xs text-slate-500 mt-1">
+                        Reviewer: <span className="font-semibold text-slate-700">{review.reviewer.displayName}</span> · Submitted by: <span className="font-semibold text-slate-700">{review.submittedBy.displayName}</span>
+                      </p>
                     </div>
                     <p className="text-xs text-slate-500">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</p>
                   </div>
-                  {review.submissionNote ? <p className="mt-3 text-sm text-slate-600">{review.submissionNote}</p> : null}
-                  {review.decisionNote ? <p className="mt-3 text-sm text-slate-600">Decision: {review.decisionNote}</p> : null}
-                  <div className="mt-4 space-y-2">
-                    {review.comments.map((comment) => <div key={comment.id} className="rounded-xl bg-slate-50 p-3 text-sm"><p className="font-semibold text-slate-800">{comment.author.displayName}</p><p className="mt-1 text-slate-600">{comment.body}</p></div>)}
+                  {review.submissionNote ? (
+                    <div className="mt-3 text-sm text-slate-600">
+                      <span className="font-semibold text-slate-700 block mb-1">Submission Note from {review.submittedBy.displayName}:</span>
+                      {renderFormattedContent(review.submissionNote)}
+                    </div>
+                  ) : null}
+                  <div className="mt-4 space-y-3">
+                    {review.comments.map((comment) => (
+                      <div key={comment.id} className="pl-3 border-l-2 border-slate-200 text-sm">
+                        <div className="flex items-baseline gap-2">
+                          <span className="font-bold text-slate-800">{comment.author.displayName}</span>
+                          <span className="text-xs text-slate-400">
+                            {formatDateTimeValue(comment.createdAt, dateDisplaySettings)}
+                          </span>
+                        </div>
+                        <div className="text-slate-600 mt-1">{renderFormattedContent(comment.body)}</div>
+                      </div>
+                    ))}
                   </div>
+                  {review.decisionNote ? (
+                    <div className="mt-3 text-sm text-slate-600">
+                      <span className="font-semibold text-slate-700 block mb-1">
+                        {review.status === 'approved' 
+                          ? `Approved by ${review.reviewer.displayName}:` 
+                          : review.status === 'changes_requested' 
+                          ? `Changes Requested by ${review.reviewer.displayName}:` 
+                          : `Decision Note from ${review.reviewer.displayName}:`}
+                      </span>
+                      {renderFormattedContent(review.decisionNote)}
+                    </div>
+                  ) : null}
                   {isOpen ? (
                     <div className="mt-4 space-y-3">
                       <textarea className="input-field min-h-20" value={reviewComment} onChange={(event) => { setReviewComment(event.target.value); }} placeholder="Write a review comment" />
@@ -3893,7 +4151,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 ) : (
                   taskDetail.timeLogs.map((entry) => (
                     <article key={entry.id} className="rounded-2xl border bg-white p-4">
-                      <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-start justify-between gap-3">
                         <div>
                           <p className="font-semibold text-slate-900">{formatMinutes(entry.minutesSpent)}</p>
                           <p className="mt-1 text-xs text-[color:var(--text-muted)]">
@@ -3929,9 +4187,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           </div>
                         ) : null}
                       </div>
-                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                        {entry.notes || 'No notes'}
-                      </p>
+                      <div className="mt-2 text-sm text-[color:var(--text-muted)]">
+                        {renderFormattedContent(entry.notes, 'No notes')}
+                      </div>
                     </article>
                   ))
                 )}
@@ -3956,10 +4214,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         const estimateChanged = entry.metadata.estimatedMinutesChanged === true;
                         const previousEstimate = typeof entry.metadata.previousEstimatedMinutes === 'number' ? entry.metadata.previousEstimatedMinutes : null;
                         const newEstimate = typeof entry.metadata.newEstimatedMinutes === 'number' ? entry.metadata.newEstimatedMinutes : null;
+                        const previousTaskType = typeof entry.metadata.previousTaskType === 'string' ? entry.metadata.previousTaskType : null;
+                        const newTaskType = typeof entry.metadata.newTaskType === 'string' ? entry.metadata.newTaskType : null;
+                        const taskTypeChanged = entry.metadata.taskTypeChanged === true && previousTaskType && newTaskType;
                         return (
                           <>
                       <div className="flex items-center justify-between gap-3">
-                        <p className="font-semibold text-slate-900">{entry.eventType === 'work_task_status_updated' && fromStatus && toStatus ? `Changed Status: ${labelize(fromStatus)} → ${labelize(toStatus)}` : labelize(entry.eventType.replace('work_', ''))}</p>
+                        <p className="font-semibold text-slate-900">{taskTypeChanged ? `Changed Task Type: ${labelize(previousTaskType)} and Added to ${labelize(newTaskType)}` : entry.eventType === 'work_task_status_updated' && fromStatus && toStatus ? `Changed Status: ${labelize(fromStatus)} → ${labelize(toStatus)}` : labelize(entry.eventType.replace('work_', ''))}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
                           {formatDateTimeValue(entry.createdAt, dateDisplaySettings)}
                         </p>
