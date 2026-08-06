@@ -3054,13 +3054,10 @@ export const createAsset = async (
           archivedAt: null,
           OR: [
             { assetTag: { equals: resolvedAssetTag, mode: 'insensitive' } },
-            { assetCode: { equals: resolvedAssetCode, mode: 'insensitive' } },
-            ...(serialNumber
-              ? [{ serialNumber: { equals: serialNumber, mode: 'insensitive' as const } }]
-              : [])
+            { assetCode: { equals: resolvedAssetCode, mode: 'insensitive' } }
           ]
         },
-        select: { id: true, assetTag: true, assetCode: true, serialNumber: true }
+        select: { id: true, assetTag: true, assetCode: true }
       });
 
       if (duplicate) {
@@ -3070,7 +3067,7 @@ export const createAsset = async (
         if (duplicate.assetCode.toLowerCase() === resolvedAssetCode.toLowerCase()) {
           throw new ConflictError('Asset tag already exists for this tenant');
         }
-        throw new ConflictError('Asset serial number already exists for this tenant');
+        throw new ConflictError('Generated asset tag already exists for this tenant');
       }
     }
 
@@ -3476,10 +3473,7 @@ export const updateAsset = async (
         ...(nextAssetTag
           ? [{ assetTag: { equals: nextAssetTag, mode: 'insensitive' as const } }]
           : []),
-        { assetCode: { equals: nextAssetCode, mode: 'insensitive' } },
-        ...(nextSerialNumber
-          ? [{ serialNumber: { equals: nextSerialNumber, mode: 'insensitive' as const } }]
-          : [])
+        { assetCode: { equals: nextAssetCode, mode: 'insensitive' } }
       ]
     }
   });
@@ -3491,7 +3485,7 @@ export const updateAsset = async (
     if (duplicate.assetCode.toLowerCase() === nextAssetCode.toLowerCase()) {
       throw new ConflictError('Asset tag already exists for this tenant');
     }
-    throw new ConflictError('Asset serial number already exists for this tenant');
+    throw new ConflictError('Generated asset tag already exists for this tenant');
   }
 
   const activeAllocation = await prisma.employeeAssetAllocation.findFirst({

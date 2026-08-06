@@ -4762,7 +4762,6 @@ model Asset {
 
   @@unique([tenantId, assetTag])
   @@unique([tenantId, assetCode])
-  @@unique([tenantId, serialNumber])
   @@index([tenantId, status, updatedAt])
   @@index([tenantId, itemType, assetCategory])
   @@index([tenantId, assetCategoryId, updatedAt])
