@@ -10,6 +10,7 @@ import {
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { TenantDateFilterInput } from '@/components/shared/tenant-date-filter-input';
 import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
+import { DateNavigator } from '@/components/shared/date-navigator';
 import {
   formatDisplayDate,
   formatDisplayDateTime
@@ -320,7 +321,7 @@ const renderFormattedContent = (text: string | null, fallback?: string, textClas
 
   lines.forEach((line, index) => {
     const trimmed = line.trim();
-    if (trimmed.startsWith('-') || trimmed.startsWith('*') || trimmed.startsWith('•')) {
+    if (trimmed.startsWith('-') || trimmed.startsWith('*') || trimmed.startsWith('â€¢')) {
       const bulletContent = trimmed.substring(1).trim();
       currentListItems.push(
         <li key={`li-${index}`} className={`${textClassName} leading-relaxed whitespace-pre-wrap`}>
@@ -378,12 +379,6 @@ const dateKeyInTimeZone = (value: string, timeZone: string) => {
   }
 
   return formatDateKeyInTimeZone(new Date(value), timeZone);
-};
-
-const shiftDateKey = (dateKey: string, amount: number) => {
-  const date = new Date(`${dateKey}T12:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + amount);
-  return date.toISOString().slice(0, 10);
 };
 
 const formatMinutes = (minutes: number) => {
@@ -728,8 +723,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     title: '',
     description: '',
     assigneeEmployeeId: '',
-    startDate: '',
-    dueDate: '',
+    startDate: todayStr,
+    dueDate: todayStr,
     estimatedMinutes: '',
     priority: 'medium'
   });
@@ -1180,7 +1175,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const completedDateLabel = (task: TaskBase) => {
     const latestLogDate = latestWorkLogDate(task);
-    return latestLogDate ? formatDate(latestLogDate) : '—';
+    return latestLogDate ? formatDate(latestLogDate) : 'â€”';
   };
 
   const filteredCategories = useMemo(() => {
@@ -1262,7 +1257,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       return Boolean(dueKey && dueKey <= todayStr);
     }).length;
 
-    // 2. 🔥 Urgent & High
+    // 2. ðŸ”¥ Urgent & High
     const urgentAndHigh = activeTasks.filter((task) => {
       if (task.status === 'completed' || task.status === 'cancelled') return false;
       const dueKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
@@ -1306,8 +1301,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       title: '',
       description: '',
       assigneeEmployeeId: defaultAssigneeId,
-      startDate: '',
-      dueDate: '',
+       startDate: todayStr,
+       dueDate: todayStr,
       estimatedMinutes: '',
       priority: 'medium'
     });
@@ -1848,7 +1843,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <button key={review.id} type="button" className="flex w-full flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-left" onClick={() => { setReviewScope('received'); setPendingReviewTaskId(review.taskId); setActiveView('review'); }}>
                 <span>
                   <span className="block font-semibold text-slate-900">Review: {review.title}</span>
-                  <span className="mt-1 block text-xs text-slate-600">{review.categoryName} · {review.assigneeName} · submitted {formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</span>
+                  <span className="mt-1 block text-xs text-slate-600">{review.categoryName} Â· {review.assigneeName} Â· submitted {formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</span>
                 </span>
                 <span className="flex items-center gap-2">
                   {review.hasUnreadConversation ? <span className="status-pill-brand">New comment</span> : null}
@@ -2091,7 +2086,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   </p>
                   <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'today_overdue' ? 'text-white' : 'text-slate-900'}`}>{taskStats.dueTodayOrOverdue}</p>
                 </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'today_overdue' ? 'text-white/90' : 'text-blue-600'}`}>📅 Priority Action Needed</span>
+                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'today_overdue' ? 'text-white/90' : 'text-blue-600'}`}>ðŸ“… Priority Action Needed</span>
               </button>
 
               <button
@@ -2118,7 +2113,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 <span className={`${summaryCardOverlayClass} bg-red-600 ${priorityFilterPill === 'priority' ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
                   <p className={`text-xs font-semibold uppercase tracking-wider flex items-center gap-1 ${priorityFilterPill === 'priority' ? 'text-white/85' : 'text-red-700'}`}>
-                    <span>🔥 PRIORITY NEXT 2 DAYS</span>
+                    <span>ðŸ”¥ PRIORITY NEXT 2 DAYS</span>
                   </p>
                   <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'priority' ? 'text-white' : 'text-red-950'}`}>{taskStats.urgentAndHigh}</p>
                 </div>
@@ -2196,6 +2191,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               />
             </div>
             {isTimeView && (
+              <div className="flex w-full justify-center sm:w-auto sm:justify-start">
+                <DateNavigator
+                  value={timeLogDate}
+                  todayValue={todayStr}
+                  disabled={timeLogRangeEnabled}
+                  formatHint={dateHint}
+                  formatValue={(value) => formatDisplayDate(value, '', dateDisplaySettings)}
+                  onChange={setQuickTimeLogDate}
+                  onClear={() => setQuickTimeLogDate('')}
+                />
+              {/* Legacy inline date navigator retained temporarily for reference during the component rollout.
               <div className="flex items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm" aria-label="Time log date filter">
                 <button
                   type="button"
@@ -2206,7 +2212,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     if (timeLogDate) setQuickTimeLogDate(shiftDateKey(timeLogDate, -1));
                   }}
                 >
-                  ‹
+                  â€¹
                 </button>
                 <div className="min-w-32 text-center">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Work date</p>
@@ -2223,8 +2229,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     if (timeLogDate) setQuickTimeLogDate(shiftDateKey(timeLogDate, 1));
                   }}
                 >
-                  ›
+                  â€º
                 </button>
+                </div> */}
               </div>
             )}
             {isMyView && (
@@ -2318,7 +2325,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                   Project
-                  <CheckboxDropdown label="Project" placeholder="Select projects" selectedValues={projectFilter} onChange={setProjectFilter} options={workspace.workspaceProjects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} />
+                  <CheckboxDropdown label="Project" placeholder="Select projects" selectedValues={projectFilter} onChange={setProjectFilter} options={workspace.workspaceProjects.map((project) => ({ value: project.id, label: `${project.projectCode} Â· ${project.name}` }))} />
                 </label>
                 <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                   Category
@@ -2621,12 +2628,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       )}
                     </div>
                     <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
-                      {priorityFilterPill === 'today' ? '📅 ACTIVE TODAY' :
-                       priorityFilterPill === 'overdue' ? '⏰ ALL OVERDUE TASKS' :
-                       priorityFilterPill === 'today_overdue' ? '⏰ DUE TODAY / OVERDUE' :
-                       priorityFilterPill === 'priority' ? '🔥 HIGH / URGENT DUE TODAY OR TOMORROW' :
-                       priorityFilterPill === 'active' ? '▶ PENDING AND IN PROGRESS' :
-                       '✨ MY TO-DO: OVERDUE → TODAY → TOMORROW → UPCOMING'}
+                      {priorityFilterPill === 'today' ? 'ðŸ“… ACTIVE TODAY' :
+                       priorityFilterPill === 'overdue' ? 'â° ALL OVERDUE TASKS' :
+                       priorityFilterPill === 'today_overdue' ? 'â° DUE TODAY / OVERDUE' :
+                       priorityFilterPill === 'priority' ? 'ðŸ”¥ HIGH / URGENT DUE TODAY OR TOMORROW' :
+                       priorityFilterPill === 'active' ? 'â–¶ PENDING AND IN PROGRESS' :
+                       'âœ¨ MY TO-DO: OVERDUE â†’ TODAY â†’ TOMORROW â†’ UPCOMING'}
                     </span>
                   </div>
                   
@@ -2687,8 +2694,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           </p>
                           {!isBucketView ? (
                             <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-medium text-slate-500">
-                            <span>Start: {task.startDate ? formatDate(task.startDate) : '—'}</span>
-                            <span>End: {task.dueDate ? formatDate(task.dueDate) : '—'}</span>
+                            <span>Start: {task.startDate ? formatDate(task.startDate) : 'â€”'}</span>
+                            <span>End: {task.dueDate ? formatDate(task.dueDate) : 'â€”'}</span>
                             <span>Completed: {completedDate}</span>
                             <span>Estimated: {formatEstimatedMinutes(task.estimatedMinutes)}</span>
                             </div>
@@ -2702,11 +2709,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                               {(task.status === 'completed' || displayedTimeMinutes > 0) && (
                                 <>
                                   <span className="text-[9px] font-bold text-slate-600 bg-slate-100 rounded px-1 py-0.5">
-                                    ⏱️ {formatMinutes(displayedTimeMinutes)}
+                                    â±ï¸ {formatMinutes(displayedTimeMinutes)}
                                   </span>
                                   {task.totalTimeLoggedMinutes === 0 && (
                                     <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 rounded px-1 py-0.5">
-                                      ⚠️ Missing Time Log!
+                                      âš ï¸ Missing Time Log!
                                     </span>
                                   )}
                                 </>
@@ -2716,7 +2723,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                   {estimateVariance}
                                 </span>
                               ) : null}
-                              <span className="text-[color:var(--text-muted)]">{taskProject ? `${taskProject.projectCode} · ${taskProject.name}` : 'No project'}</span>
+                              <span className="text-[color:var(--text-muted)]">{taskProject ? `${taskProject.projectCode} Â· ${taskProject.name}` : 'No project'}</span>
                               <span className="text-[color:var(--text-muted)]">{task.category?.name ?? 'No activity'}</span>
                             </div>
                             <span className={`text-[color:var(--text-muted)] ${isOverdue ? 'text-red-500 font-semibold' : ''}`}>
@@ -2728,7 +2735,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     })}
                     {visibleTaskCount < filteredTasks.length && (
                       <div className="py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        Showing {visibleTasks.length} of {filteredTasks.length} tasks — scroll for more
+                        Showing {visibleTasks.length} of {filteredTasks.length} tasks â€” scroll for more
                       </div>
                     )}
                   </div>
@@ -2772,11 +2779,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           <div className="space-y-1 min-w-0">
                              <div className="flex flex-wrap items-center gap-2 text-xs text-[color:var(--text-muted)] font-medium">
                                {taskDetail.workspaceProjectId ? (
-                                 <span>{workspace.workspaceProjects.find((project) => project.id === taskDetail.workspaceProjectId)?.projectCode ?? 'Project'} · {workspace.workspaceProjects.find((project) => project.id === taskDetail.workspaceProjectId)?.name ?? 'Unknown project'}</span>
+                                 <span>{workspace.workspaceProjects.find((project) => project.id === taskDetail.workspaceProjectId)?.projectCode ?? 'Project'} Â· {workspace.workspaceProjects.find((project) => project.id === taskDetail.workspaceProjectId)?.name ?? 'Unknown project'}</span>
                                ) : null}
-                               {taskDetail.workspaceProjectId ? <span>•</span> : null}
+                               {taskDetail.workspaceProjectId ? <span>â€¢</span> : null}
                                <span>{taskDetail.category?.name ?? 'No activity'}</span>
-                              <span>•</span>
+                              <span>â€¢</span>
                               <span>Assignee: {taskDetail.assignee.displayName}</span>
                             </div>
                             <h2 className="text-xl md:text-2xl font-bold text-[#1E293B] leading-tight">
@@ -2816,7 +2823,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                 onClick={() => void archiveTask(taskDetail)}
                                 className="btn-secondary !py-1.5 !px-3 text-xs font-semibold flex items-center gap-1 shadow-sm text-red-650 border-red-200 hover:bg-red-50 hover:border-red-300"
                               >
-                                <span>🗑 Remove</span>
+                                <span>ðŸ—‘ Remove</span>
                               </button>
                             )}
                           </div>
@@ -2932,11 +2939,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                     Task Completed!
                                   </div>
                                   <div className="flex items-center gap-1.5 text-slate-700 font-bold text-xs bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 shadow-sm">
-                                    ⏱️ Time taken: {formatMinutes(totalMinutes)}
+                                    â±ï¸ Time taken: {formatMinutes(totalMinutes)}
                                   </div>
                                   {totalMinutes === 0 && (
                                     <div className="flex items-center gap-1.5 text-amber-700 font-bold text-xs bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 animate-pulse shadow-sm">
-                                      <span>⚠️ Missing Time Log!</span>
+                                      <span>âš ï¸ Missing Time Log!</span>
                                     </div>
                                   )}
                                 </div>
@@ -2969,7 +2976,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                               taskDetail.priority === 'medium' ? 'bg-slate-100 text-slate-700' :
                               'bg-emerald-100 text-emerald-800'
                             }`}>
-                              {taskDetail.priority === 'urgent' ? '🔥 URGENT' : taskDetail.priority.toUpperCase()}
+                              {taskDetail.priority === 'urgent' ? 'ðŸ”¥ URGENT' : taskDetail.priority.toUpperCase()}
                             </span>
                           </div>
                         </div>
@@ -3016,7 +3023,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                           {labelize(rev.status)}
                                         </div>
                                         <div className="text-xs text-slate-500 mt-1">
-                                          Reviewer: <span className="font-semibold text-slate-700">{rev.reviewer.displayName}</span> · Submitted by: <span className="font-semibold text-slate-700">{rev.submittedBy.displayName}</span>
+                                          Reviewer: <span className="font-semibold text-slate-700">{rev.reviewer.displayName}</span> Â· Submitted by: <span className="font-semibold text-slate-700">{rev.submittedBy.displayName}</span>
                                         </div>
                                       </div>
                                       <span className="text-[10px] text-slate-400">
@@ -3235,8 +3242,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                     <div key={act.id} className="rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-sm">
                                       <p className="text-[11px] leading-6 text-slate-700">{formattedDisplay}</p>
                                       {statusReason ? <p className="mt-2 rounded-lg bg-slate-50 p-2 text-[10px] text-slate-600"><span className="font-semibold text-slate-700">Reason:</span> {statusReason}</p> : null}
-                                      {dueDateChanged ? <p className="mt-2 rounded-lg bg-amber-50 p-2 text-[10px] text-amber-800"><span className="font-semibold">End date:</span> {previousDueDate ? formatDate(previousDueDate) : 'No end date'} → {newDueDate ? formatDate(newDueDate) : 'No end date'}</p> : null}
-                                      {estimateChanged ? <p className="mt-2 rounded-lg bg-blue-50 p-2 text-[10px] text-blue-800"><span className="font-semibold">Estimated time:</span> {formatEstimatedMinutes(previousEstimate)} → {formatEstimatedMinutes(newEstimate)}</p> : null}
+                                      {dueDateChanged ? <p className="mt-2 rounded-lg bg-amber-50 p-2 text-[10px] text-amber-800"><span className="font-semibold">End date:</span> {previousDueDate ? formatDate(previousDueDate) : 'No end date'} â†’ {newDueDate ? formatDate(newDueDate) : 'No end date'}</p> : null}
+                                      {estimateChanged ? <p className="mt-2 rounded-lg bg-blue-50 p-2 text-[10px] text-blue-800"><span className="font-semibold">Estimated time:</span> {formatEstimatedMinutes(previousEstimate)} â†’ {formatEstimatedMinutes(newEstimate)}</p> : null}
                                     </div>
                                   );
                                 })
@@ -3496,7 +3503,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 setTaskForm((current) => ({ ...current, workspaceProjectId: event.target.value, categoryId: project?.workCategories[0]?.id ?? '' }));
               }}>
                 <option value="">Choose project</option>
-                {workspace.workspaceProjects.map((project) => <option key={project.id} value={project.id}>{project.projectCode} · {project.name}</option>)}
+                {workspace.workspaceProjects.map((project) => <option key={project.id} value={project.id}>{project.projectCode} Â· {project.name}</option>)}
               </select>
             </label>
             <label className="order-2 space-y-2 text-sm font-medium">
@@ -3566,19 +3573,31 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <>
                 <label className="order-4 space-y-2 text-sm font-medium">
                   <FormLabel>Start date</FormLabel>
-                  <FormattedDateInput
-                    className="input-field"value={taskForm.startDate}
-                    onChange={(event) => {
-                      setTaskForm((current) => ({ ...current, startDate: event.target.value }));
+                  <DateNavigator
+                    value={taskForm.startDate}
+                    todayValue={todayStr}
+                    formatHint={dateHint}
+                    formatValue={(value) => formatDisplayDate(value, '', dateDisplaySettings)}
+                    onChange={(value) => {
+                      setTaskForm((current) => ({ ...current, startDate: value }));
+                    }}
+                    onClear={() => {
+                      setTaskForm((current) => ({ ...current, startDate: '' }));
                     }}
                   />
                 </label>
                 <label className="order-4 space-y-2 text-sm font-medium">
                   <FormLabel required>Due date</FormLabel>
-                  <FormattedDateInput
-                    className="input-field"value={taskForm.dueDate}
-                    onChange={(event) => {
-                      setTaskForm((current) => ({ ...current, dueDate: event.target.value }));
+                  <DateNavigator
+                    value={taskForm.dueDate}
+                    todayValue={todayStr}
+                    formatHint={dateHint}
+                    formatValue={(value) => formatDisplayDate(value, '', dateDisplaySettings)}
+                    onChange={(value) => {
+                      setTaskForm((current) => ({ ...current, dueDate: value }));
+                    }}
+                    onClear={() => {
+                      setTaskForm((current) => ({ ...current, dueDate: '' }));
                     }}
                   />
                 </label>
@@ -3713,7 +3732,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             {editingTask?.status === 'completed' ? (
               <div className="space-y-4">
                 <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-slate-700">
-                  <span className="font-semibold">Completed</span> → <span className="font-semibold">In progress</span>
+                  <span className="font-semibold">Completed</span> â†’ <span className="font-semibold">In progress</span>
                 </div>
                 <label className="space-y-2 text-sm font-medium">
                   <FormLabel required>Reason for reopening</FormLabel>
@@ -3985,7 +4004,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       {taskDetailOpen && taskDetail ? (
         <Modal
           title={taskDetail.title}
-          description={`${taskDetail.category?.name ?? 'No activity'} • ${taskDetail.assignee?.displayName ?? 'Unassigned'}`}
+          description={`${taskDetail.category?.name ?? 'No activity'} â€¢ ${taskDetail.assignee?.displayName ?? 'Unassigned'}`}
           onClose={() => {
             setTaskDetailOpen(false);
           }}
@@ -4094,7 +4113,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       <p className="section-label">Review cycle {review.cycleNumber}</p>
                       <p className="mt-1 font-semibold text-slate-900">{labelize(review.status)}</p>
                       <p className="text-xs text-slate-500 mt-1">
-                        Reviewer: <span className="font-semibold text-slate-700">{review.reviewer.displayName}</span> · Submitted by: <span className="font-semibold text-slate-700">{review.submittedBy.displayName}</span>
+                        Reviewer: <span className="font-semibold text-slate-700">{review.reviewer.displayName}</span> Â· Submitted by: <span className="font-semibold text-slate-700">{review.submittedBy.displayName}</span>
                       </p>
                     </div>
                     <p className="text-xs text-slate-500">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</p>
@@ -4220,7 +4239,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         return (
                           <>
                       <div className="flex items-center justify-between gap-3">
-                        <p className="font-semibold text-slate-900">{taskTypeChanged ? `Changed Task Type: ${labelize(previousTaskType)} and Added to ${labelize(newTaskType)}` : entry.eventType === 'work_task_status_updated' && fromStatus && toStatus ? `Changed Status: ${labelize(fromStatus)} → ${labelize(toStatus)}` : labelize(entry.eventType.replace('work_', ''))}</p>
+                        <p className="font-semibold text-slate-900">{taskTypeChanged ? `Changed Task Type: ${labelize(previousTaskType)} and Added to ${labelize(newTaskType)}` : entry.eventType === 'work_task_status_updated' && fromStatus && toStatus ? `Changed Status: ${labelize(fromStatus)} â†’ ${labelize(toStatus)}` : labelize(entry.eventType.replace('work_', ''))}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
                           {formatDateTimeValue(entry.createdAt, dateDisplaySettings)}
                         </p>
@@ -4229,8 +4248,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         {entry.actor.displayName}
                       </p>
                       {statusReason ? <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-700"><span className="font-semibold text-slate-900">Reason:</span> {statusReason}</p> : null}
-                      {dueDateChanged ? <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800"><span className="font-semibold">End date:</span> {previousDueDate ? formatDate(previousDueDate) : 'No end date'} → {newDueDate ? formatDate(newDueDate) : 'No end date'}</p> : null}
-                      {estimateChanged ? <p className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-800"><span className="font-semibold">Estimated time:</span> {formatEstimatedMinutes(previousEstimate)} → {formatEstimatedMinutes(newEstimate)}</p> : null}
+                      {dueDateChanged ? <p className="mt-3 rounded-xl bg-amber-50 p-3 text-sm text-amber-800"><span className="font-semibold">End date:</span> {previousDueDate ? formatDate(previousDueDate) : 'No end date'} â†’ {newDueDate ? formatDate(newDueDate) : 'No end date'}</p> : null}
+                      {estimateChanged ? <p className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-800"><span className="font-semibold">Estimated time:</span> {formatEstimatedMinutes(previousEstimate)} â†’ {formatEstimatedMinutes(newEstimate)}</p> : null}
                           </>
                         );
                       })()}
