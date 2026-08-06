@@ -1,5 +1,5 @@
 # SSOT - work-management Module
-## Status: Approved for date-range, estimated-time, backlog, filtering, and client revalidation behavior
+## Status: Approved for date-range, estimated-time, bucket-transition, filtering, and client revalidation behavior
 
 **Module:** `work-management`  
 **Primary UI:** `/ess/work-management`, `/app/work-management`
@@ -12,21 +12,39 @@ Work Management owns employee-facing operational tasks, task assignment, task st
 
 It does not own employee identity, tenant membership, project/category master ownership, attendance, payroll timesheets, Scrum stories, or sprints.
 
-## 2. Backlog contract
+## 2. Bucket contract
 
-Backlog items use the existing `WorkTask` record; no separate backlog table is created.
+Bucket items use the existing `WorkTask` record; no separate bucket table is created.
 
-- `taskType` distinguishes `normal` and `backlog` tasks.
-- `backlogStatus` is either `pending` or `finalised` for backlog tasks.
-- Backlog creation requires a project. Category/activity and assignee are optional.
-- Backlog items are created from the same Add Task flow using the task-type toggle.
-- Backlog items are shown in the dedicated Backlog view using the same task-list and task-detail UI.
-- Backlog items remain visible in the Backlog view whether assigned or unassigned.
-- Assignment preserves the task’s backlog origin through `originatedFromBacklog`.
-- A team member may change a backlog item between Pending and Finalised.
-- A team member selecting Start Work must confirm the action. The item is assigned to that member, promoted to a normal active task, set to In Progress, marked Finalised, and receives today’s start date in the tenant timezone. It cannot return to Backlog after this promotion.
-- A project manager may view, edit, assign, and change the backlog status of managed-project backlog items.
-- Assigning a backlog item to a member promotes it to a normal active task, marks it Finalised, and preserves its backlog origin.
+- `taskType` distinguishes `normal` and `bucket` tasks.
+- `bucketStatus` is either `pending` or `finalised` for bucket tasks.
+- Bucket creation requires a project. Category/activity and assignee are optional.
+- Bucket items are created from the same Add Task flow using the task-type toggle.
+- Bucket items are shown in the dedicated Bucket view using the same task-list and task-detail UI.
+- Bucket items remain visible in the Bucket view whether assigned or unassigned.
+- Assignment preserves the task’s bucket origin through `originatedFromBucket`.
+- A team member may change a bucket item between Pending and Finalised.
+- A team member selecting Start Work must confirm the action. The item is assigned to that member, promoted to a normal active task, set to In Progress, marked Finalised, and receives today’s start date in the tenant timezone. It cannot return to the Bucket after this promotion.
+- A project manager may view, edit, assign, and change the bucket status of managed-project bucket items.
+- Assigning a bucket item to a member promotes it to a normal active task, marks it Finalised, and preserves its bucket origin.
+
+### 2.1 Normal-task to bucket transition
+
+Changing an existing normal task to a bucket item is a controlled lifecycle transition, not a free-form type edit:
+
+- `pending` normal tasks may move to the Bucket.
+- `in_progress` normal tasks may move to the Bucket only when the user provides a reason. The task is unassigned and reset to `pending`; existing activity and time logs are retained.
+- `awaiting_review` tasks cannot move to the Bucket. They must be approved or returned for changes first.
+- `completed`, `cancelled`, and `on_hold` tasks cannot move to the Bucket.
+- Moving a task to the Bucket clears its assignee, sets `taskType = bucket`, sets `bucketStatus = finalised`, and records the type/status transition and reason in `WorkActivityEvent`.
+- The server is the source of truth for these restrictions; client-side checks are only for immediate user feedback.
+
+Bucket transition UI requirements:
+
+- The edit task drawer shows a reason field when an in-progress task is changed to Bucket.
+- Validation and conflict errors render inside the task drawer next to the form controls; errors are not shown only as a page-level message.
+- When an error is rendered, the task drawer scrolls to its top so the message is immediately visible.
+- Successful transitions refresh the task list and activity timeline.
 
 ## 3. Task date contract
 
@@ -55,8 +73,8 @@ The tenant timezone is the source of truth for date-only comparisons and display
 - Tenant and employee context comes from the verified server session, never the request body.
 - Existing task visibility, assignment, status, review, archive, and time-log permissions remain unchanged.
 - Date fields must not alter task visibility or mutation authorization.
-- Backlog status changes are available to permitted project members, project managers, and tenant administrators according to the backlog rules above.
-- Project managers retain edit and assignment access for backlog and team tasks within their managed projects.
+- Bucket status changes are available to permitted project members, project managers, and tenant administrators according to the bucket rules above.
+- Project managers retain edit and assignment access for bucket and team tasks within their managed projects.
 - Cross-tenant task access continues to resolve as not found.
 
 ## 5. Interface contract
@@ -81,11 +99,11 @@ UI requirements:
 - date filters expose a Start date and End date range without changing the meaning of quick due/overdue filters
 - End date remains disabled until Start date is selected; clearing Start date clears End date
 
-Backlog UI requirements:
+Bucket UI requirements:
 
-- backlog creation displays Pending and Finalised controls
-- backlog creation hides Start date and End date inputs
-- activity/category is optional for backlog items
+- bucket creation displays Pending and Finalised controls
+- bucket creation hides Start date and End date inputs
+- activity/category is optional for bucket items
 - status changes and Start Work use confirmation popups where the action changes the task lifecycle
 
 ## 6. Filtering, ordering, and pagination
@@ -126,8 +144,8 @@ Add nullable `start_date` and `estimated_minutes` to `WorkTask`.
 - No destructive rename of `due_date` is required.
 - Existing tasks retain their current due dates and receive no inferred start date by default.
 - A future approved backfill may use task creation date, but that is outside this update.
-- Backlog fields are part of the existing `WorkTask` model; no separate backlog table is required.
-- Existing tasks default to `taskType = normal`; existing backlog fields default to their normal-task/null values.
+- Bucket fields are part of the existing `WorkTask` model; no separate bucket table is required.
+- Existing tasks default to `taskType = normal`; existing bucket fields default to their normal-task/null values.
 - Existing tasks retain `estimated_minutes = null` and are displayed as Not estimated.
 
 ## 9. Verification requirements
@@ -146,10 +164,13 @@ Tests must cover:
 - visibility/focus revalidation
 - duplicate refresh suppression
 - selected task detail synchronization after refresh
-- backlog creation with required project and optional category/assignee
-- backlog Pending/Finalised changes by team members and managers
+- bucket creation with required project and optional category/assignee
+- bucket Pending/Finalised changes by team members and managers
 - Start Work assignment, promotion, confirmation, and automatic start date
-- manager backlog view, edit, and assignment access
+- manager bucket view, edit, and assignment access
+- normal-task to Bucket transition rules for pending, in-progress, awaiting-review, completed, cancelled, and on-hold tasks
+- required in-progress transition reason, pending reset, assignee clearing, and activity-log metadata
+- task drawer error placement and automatic scroll-to-top behavior
 - Today, Overdue, and Today / Overdue count/list parity
 - checkbox All selection and filter clearing behavior
 - recent-first task ordering and 10-item incremental scrolling

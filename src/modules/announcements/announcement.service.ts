@@ -120,6 +120,7 @@ const essListSchema = z.object({
   tenantId: z.string().min(1),
   search: z.string().trim().optional(),
   announcementType: z.nativeEnum(AnnouncementType).optional(),
+  status: z.enum(['active', 'expired']).default('active'),
   unreadOnly: z.boolean().optional().default(false),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(MAX_PAGE_SIZE).default(DEFAULT_PAGE_SIZE)
@@ -618,18 +619,9 @@ const resolveAudienceMembershipIds = async (
         tenantId: input.tenantId,
         id: { in: jobTitleIds }
       },
-      select: {
-        id: true,
-        title: true
-      }
+      select: { id: true }
     });
     if (jobTitles.length > 0) {
-      const titleFilters = jobTitles.map((item) => ({
-        designation: {
-          equals: item.title,
-          mode: 'insensitive' as const
-        }
-      }));
       const employees = await tx.employee.findMany({
         where: {
           tenantId: input.tenantId,
@@ -637,14 +629,9 @@ const resolveAudienceMembershipIds = async (
           employmentStatus: {
             not: 'terminated'
           },
-          OR: [
-            {
-              jobTitleId: {
-                in: jobTitles.map((item) => item.id)
-              }
-            },
-            ...titleFilters
-          ]
+          jobTitleId: {
+            in: jobTitles.map((item) => item.id)
+          }
         },
         select: {
           membershipId: true
@@ -660,18 +647,9 @@ const resolveAudienceMembershipIds = async (
         tenantId: input.tenantId,
         id: { in: officeIds }
       },
-      select: {
-        id: true,
-        name: true
-      }
+      select: { id: true }
     });
     if (offices.length > 0) {
-      const officeFilters = offices.map((item) => ({
-        office: {
-          equals: item.name,
-          mode: 'insensitive' as const
-        }
-      }));
       const employees = await tx.employee.findMany({
         where: {
           tenantId: input.tenantId,
@@ -679,14 +657,9 @@ const resolveAudienceMembershipIds = async (
           employmentStatus: {
             not: 'terminated'
           },
-          OR: [
-            {
-              officeId: {
-                in: offices.map((item) => item.id)
-              }
-            },
-            ...officeFilters
-          ]
+          officeId: {
+            in: offices.map((item) => item.id)
+          }
         },
         select: {
           membershipId: true
@@ -1970,8 +1943,8 @@ export const listEssAnnouncements = async (
     announcement: {
       tenantId: parsed.tenantId,
       deletedAt: null,
-      status: AnnouncementStatus.published,
-      isActive: true,
+      status: parsed.status === 'expired' ? AnnouncementStatus.expired : AnnouncementStatus.published,
+      ...(parsed.status === 'active' ? { isActive: true } : {}),
       ...(parsed.announcementType
         ? {
             announcementType: parsed.announcementType
@@ -2055,8 +2028,10 @@ export const getEssAnnouncementById = async (
       announcementId: parsed.announcementId,
       announcement: {
         deletedAt: null,
-        status: AnnouncementStatus.published,
-        isActive: true
+        OR: [
+          { status: AnnouncementStatus.expired },
+          { status: AnnouncementStatus.published, isActive: true }
+        ]
       }
     },
     include: {

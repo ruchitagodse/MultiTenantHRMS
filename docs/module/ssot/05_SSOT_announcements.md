@@ -202,7 +202,10 @@ Required UI surfaces:
 - department/designation/location audience resolution uses employee-linked membership records
 - team audience in v1 is resolved by `manager_employee_id` (direct-report grouping)
 - selected employee audience resolves through employee-to-membership linkage; unresolved employees are skipped and logged
-- announcements with `status=published` and `is_active=true` are visible to recipients until expired/archived/deleted
+- designation audiences resolve only through `Employee.jobTitleId` and location audiences resolve only through `Employee.officeId`; legacy free-text `designation` and `office` values are not used for recipient matching
+- employees missing a canonical job-title or office mapping are excluded from those targeted audiences until their employee master data is corrected
+- announcements with `status=published` and `is_active=true` are visible in the default ESS Active view to recipients until expired/archived/deleted
+- expired announcements remain available in the ESS Expired view to their original recipients as read-only historical records; drafts, scheduled, archived, deleted, and inactive announcements remain hidden
 - scheduled announcement must have `publish_at` in the future
 - publish operation can be immediate (`published_at=now`) or from scheduler when `publish_at <= now`
 - expiry operation moves `published` records to `expired` when `expires_at <= now`
@@ -273,6 +276,7 @@ The current implementation emits these structured records through application lo
 - expired announcement is hidden from ESS active list and emits expiry notification
 - ESS user sees only tenant-scoped announcements matching audience
 - ESS list defaults to latest first
+- ESS provides separate Active and Expired views; expired items cannot be marked as read or generate new notifications
 - read status is isolated per membership
 - unread count reflects mark-read changes correctly
 - rich-text content is sanitized before persistence and rendered consistently in ESS/admin details

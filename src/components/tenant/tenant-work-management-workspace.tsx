@@ -1132,7 +1132,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                   taskDetail.activity.map((entry) => (
                     <article key={entry.id} className="rounded-2xl border bg-white p-4">
                       <div className="flex items-center justify-between gap-3">
-                        <p className="font-semibold text-slate-900">{labelize(entry.eventType.replace('work_', ''))}</p>
+                        <p className="font-semibold text-slate-900">{entry.metadata.taskTypeChanged === true && typeof entry.metadata.previousTaskType === 'string' && typeof entry.metadata.newTaskType === 'string' ? `Changed Task Type: ${labelize(entry.metadata.previousTaskType)} and Added to ${labelize(entry.metadata.newTaskType)}` : labelize(entry.eventType.replace('work_', ''))}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
                           {formatDateTimeValue(entry.createdAt, dateDisplaySettings)}
                         </p>

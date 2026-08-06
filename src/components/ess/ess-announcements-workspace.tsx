@@ -77,6 +77,15 @@ const typeLabels: Record<AnnouncementType, string> = {
   custom: 'Custom'
 };
 
+function AnnouncementSpinner({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-2 text-sm text-[color:var(--text-muted)]" role="status" aria-live="polite">
+      <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-current border-r-transparent" aria-hidden="true" />
+      <span>{label}</span>
+    </div>
+  );
+}
+
 export function EssAnnouncementsWorkspace({
   initialData,
   initialAnnouncementId
@@ -95,6 +104,7 @@ export function EssAnnouncementsWorkspace({
   const [filters, setFilters] = useState({
     search: '',
     announcementType: '',
+    status: 'active' as 'active' | 'expired',
     unreadOnly: false
   });
   const [pageSize, setPageSize] = useState(initialPageSize);
@@ -106,6 +116,8 @@ export function EssAnnouncementsWorkspace({
   const [drawerOpen, setDrawerOpen] = useState(Boolean(initialAnnouncementId));
   const [detail, setDetail] = useState<DetailResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [listLoading, setListLoading] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const selectedAnnouncementFromList = useMemo(
@@ -114,7 +126,13 @@ export function EssAnnouncementsWorkspace({
   );
   const activeDetail = selectedId ? detail : null;
 
-  const loadList = (targetId?: string | null, nextPage = page, nextPageSize = pageSize) => {
+  const loadList = (
+    targetId?: string | null,
+    nextPage = page,
+    nextPageSize = pageSize,
+    nextStatus = filters.status
+  ) => {
+    setListLoading(true);
     startTransition(() => {
       void (async () => {
         try {
@@ -126,6 +144,7 @@ export function EssAnnouncementsWorkspace({
         if (filters.announcementType) {
           query.set('announcementType', filters.announcementType);
         }
+        query.set('status', nextStatus);
         if (filters.unreadOnly) {
           query.set('unreadOnly', 'true');
         }
@@ -145,12 +164,15 @@ export function EssAnnouncementsWorkspace({
         setSelectedId(exists ? nextId : response.announcements[0]?.id ?? null);
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load announcements');
+      } finally {
+        setListLoading(false);
       }
       })();
     });
   };
 
   const loadDetail = (announcementId: string) => {
+    setDetailLoading(true);
     startTransition(() => {
       void (async () => {
         try {
@@ -164,6 +186,8 @@ export function EssAnnouncementsWorkspace({
         setError(
           detailError instanceof Error ? detailError.message : 'Unable to load announcement detail'
         );
+      } finally {
+        setDetailLoading(false);
       }
       })();
     });
@@ -224,7 +248,7 @@ export function EssAnnouncementsWorkspace({
   return (
     <div className="space-y-6">
       <SectionCard title="Announcements" description="Review employee announcements in a table and open details in a side drawer.">
-        <div className="grid gap-3 md:grid-cols-3">
+        <div className="grid gap-3 md:grid-cols-4">
           <input
             className="control-input"
             placeholder="Search announcements"
@@ -246,6 +270,19 @@ export function EssAnnouncementsWorkspace({
                 {typeLabels[type]}
               </option>
             ))}
+          </select>
+          <select
+            className="control-input"
+            value={filters.status}
+            onChange={(event) => {
+              const status = event.target.value === 'expired' ? 'expired' : 'active';
+              setFilters((current) => ({ ...current, status }));
+              setPage(1);
+              loadList(undefined, 1, pageSize, status);
+            }}
+          >
+            <option value="active">Active announcements</option>
+            <option value="expired">Expired announcements</option>
           </select>
           <label className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--border)] px-3">
             <input
@@ -320,7 +357,12 @@ export function EssAnnouncementsWorkspace({
           ) : null}
         </div>
 
-        <div className="table-shell mt-6 overflow-x-auto">
+        <div className="relative table-shell mt-6 overflow-x-auto">
+          {listLoading ? (
+            <div className="absolute inset-0 z-10 flex items-start justify-center bg-white/75 pt-8 backdrop-blur-[1px]">
+              <AnnouncementSpinner label="Loading announcements..." />
+            </div>
+          ) : null}
           <table className="min-w-full text-sm">
             <thead className="sticky top-0 z-10 bg-slate-50 text-left text-slate-600">
               <tr>
@@ -361,7 +403,9 @@ export function EssAnnouncementsWorkspace({
                     </td>
                     <td className="px-4 py-4">{formatDateTime(item.publishedAt)}</td>
                     <td className="px-4 py-4">
-                      {item.readAt ? (
+                      {filters.status === 'expired' ? (
+                        <span className="status-pill-neutral">Expired</span>
+                      ) : item.readAt ? (
                         <span className="status-pill-neutral">Read</span>
                       ) : (
                         <span className="status-pill-warning">Unread</span>
@@ -455,7 +499,9 @@ export function EssAnnouncementsWorkspace({
                   Open Direct Link
                 </Link>
               ) : null}
-              {activeDetail && !activeDetail.announcement.readAt ? (
+              {activeDetail && activeDetail.announcement.status === 'expired' ? (
+                <span className="status-pill-neutral">Expired · Read-only</span>
+              ) : activeDetail && !activeDetail.announcement.readAt ? (
                 <button
                   type="button"
                   className="btn-primary"
@@ -471,16 +517,23 @@ export function EssAnnouncementsWorkspace({
               )}
             </div>
 
-            {!activeDetail ? (
-              <p className="mt-6 text-sm text-[color:var(--text-muted)]">
-                {pending ? 'Loading announcement...' : 'Select an announcement from the table.'}
-              </p>
+            {detailLoading || !activeDetail ? (
+              <div className="mt-6">
+                {detailLoading ? (
+                  <AnnouncementSpinner label="Loading announcement details..." />
+                ) : (
+                  <p className="text-sm text-[color:var(--text-muted)]">Select an announcement from the table.</p>
+                )}
+              </div>
             ) : (
               <div className="mt-6 rounded-2xl border border-[color:var(--border)] p-4">
                 <div className="flex items-center gap-2">
                   <span className="status-pill-brand">
                     {typeLabels[activeDetail.announcement.announcementType]}
                   </span>
+                  {activeDetail.announcement.status === 'expired' ? (
+                    <span className="status-pill-neutral">Expired</span>
+                  ) : null}
                   {!activeDetail.announcement.readAt ? (
                     <span className="status-pill-warning">Unread</span>
                   ) : null}

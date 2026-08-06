@@ -52,8 +52,10 @@ const updateTaskSchema = z.object({
   startDate: z.string().trim().optional().nullable(),
   dueDate: z.string().trim().optional().nullable(),
   estimatedMinutes: z.coerce.number().int().min(1).max(100000).optional().nullable(),
-  priority: z.nativeEnum(WorkTaskPriority).optional()
-  ,workspaceProjectId: z.string().min(1).optional().nullable()
+  priority: z.nativeEnum(WorkTaskPriority).optional(),
+  taskType: z.nativeEnum(WorkTaskType).optional(),
+  reason: z.string().trim().max(1000).optional().nullable(),
+  workspaceProjectId: z.string().min(1).optional().nullable()
 });
 
 const taskStatusSchema = z.object({
@@ -2325,6 +2327,23 @@ export const updateWorkTask = async (
   const workspaceLinks = await resolveWorkspaceLinks(ctx.tenantId, {
     workspaceProjectId: parsedInput.workspaceProjectId === undefined ? task.workspaceProjectId : parsedInput.workspaceProjectId,
   });
+  const nextTaskType = parsedInput.taskType ?? task.taskType;
+  const isConvertingToBucket = nextTaskType === WorkTaskType.bucket && task.taskType !== WorkTaskType.bucket;
+  const bucketMoveReason = parsedInput.reason?.trim() || null;
+  if (isConvertingToBucket) {
+    if (task.status === WorkTaskStatus.completed || task.status === WorkTaskStatus.cancelled) {
+      throw new ConflictError('Completed or cancelled tasks cannot be moved to the bucket.');
+    }
+    if (task.status === WorkTaskStatus.awaiting_review) {
+      throw new ConflictError('Tasks awaiting review cannot be moved to the bucket. Complete or return the task first.');
+    }
+    if (task.status !== WorkTaskStatus.pending && task.status !== WorkTaskStatus.in_progress) {
+      throw new ConflictError('Only pending or in-progress tasks can be moved to the bucket.');
+    }
+    if (task.status === WorkTaskStatus.in_progress && !bucketMoveReason) {
+      throw new ValidationError('Please provide a reason before moving an in-progress task to the bucket.');
+    }
+  }
   const nextStartDate =
     parsedInput.startDate === undefined
       ? task.startDate
@@ -2342,6 +2361,14 @@ export const updateWorkTask = async (
       },
       data: {
         categoryId: nextCategoryId,
+        taskType: nextTaskType,
+        ...(isConvertingToBucket
+          ? {
+              assigneeEmployeeId: null,
+              assigneeMembershipId: null,
+              originatedFromBucket: true
+            }
+          : {}),
         title: parsedInput.title?.trim() ?? task.title,
         description:
           parsedInput.description === undefined
@@ -2354,10 +2381,13 @@ export const updateWorkTask = async (
             ? task.estimatedMinutes
             : parsedInput.estimatedMinutes ?? null,
         priority: parsedInput.priority ?? task.priority,
-        bucketStatus: task.taskType === WorkTaskType.bucket
+        bucketStatus: nextTaskType === WorkTaskType.bucket
           ? WorkTaskBucketStatus.finalised
           : null,
-        workspaceProjectId: workspaceLinks.workspaceProjectId
+        workspaceProjectId: workspaceLinks.workspaceProjectId,
+        status: isConvertingToBucket && task.status === WorkTaskStatus.in_progress
+          ? WorkTaskStatus.pending
+          : task.status
       },
       include: workTaskInclude
     });
@@ -2382,7 +2412,11 @@ export const updateWorkTask = async (
         newEstimatedMinutes:
           parsedInput.estimatedMinutes === undefined
             ? task.estimatedMinutes
-            : parsedInput.estimatedMinutes ?? null
+            : parsedInput.estimatedMinutes ?? null,
+        previousTaskType: task.taskType,
+        newTaskType: nextTaskType,
+        taskTypeChanged: task.taskType !== nextTaskType,
+        reason: bucketMoveReason
       }
     }, tx);
 

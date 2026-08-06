@@ -534,6 +534,7 @@ type ModalProps = {
   panelClassName?: string;
   variant?: 'drawer' | 'popup';
   showHeaderClose?: boolean;
+  scrollToTopKey?: string | null;
 };
 
 function Modal({
@@ -543,7 +544,8 @@ function Modal({
   onClose,
   panelClassName,
   variant = 'drawer',
-  showHeaderClose = true
+  showHeaderClose = true,
+  scrollToTopKey = null
 }: ModalProps) {
   const dialogRef = useRef<HTMLElement | null>(null);
   const previouslyFocusedRef = useRef<HTMLElement | null>(null);
@@ -586,6 +588,12 @@ function Modal({
       previouslyFocusedRef.current?.focus();
     };
   }, []);
+
+  useEffect(() => {
+    if (scrollToTopKey !== null) {
+      dialogRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [scrollToTopKey]);
 
   if (variant === 'popup') {
     return (
@@ -725,6 +733,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     estimatedMinutes: '',
     priority: 'medium'
   });
+  const [taskTypeChangeReason, setTaskTypeChangeReason] = useState('');
   const [statusDraft, setStatusDraft] = useState('pending');
   const [statusReason, setStatusReason] = useState('');
   const [reopenDueDate, setReopenDueDate] = useState('');
@@ -1286,6 +1295,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const resetTaskForm = () => {
     setEditingTask(null);
+    setTaskTypeChangeReason('');
     const defaultAssigneeId = workspace.currentEmployee.directReportsCount > 0
       ? (workspace.assignableEmployees[0]?.id ?? workspace.currentEmployee.id)
       : workspace.currentEmployee.id;
@@ -1322,6 +1332,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     clearSurfaceFeedback('task');
     if (task) {
       setEditingTask(task);
+      setTaskTypeChangeReason('');
       setTaskForm({
         taskType: task.taskType,
         workspaceProjectId: task.workspaceProjectId ?? '',
@@ -1392,6 +1403,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         }
       }
 
+      const movingInProgressTaskToBucket = Boolean(
+        editingTask &&
+        editingTask.taskType !== 'bucket' &&
+        taskForm.taskType === 'bucket' &&
+        editingTask.status === 'in_progress'
+      );
+      if (movingInProgressTaskToBucket && !taskTypeChangeReason.trim()) {
+        throw new Error('Please provide a reason before moving an in-progress task to the bucket.');
+      }
+
       if (!editingTask && taskForm.taskType === 'bucket') {
         if (!taskForm.workspaceProjectId || !taskForm.title.trim()) {
           throw new Error('Bucket items require a title and project. Activity is optional.');
@@ -1417,7 +1438,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       if (editingTask) {
         await requestJson(`/api/ess/work-management/tasks/${editingTask.id}`, {
           method: 'PATCH',
-          body: JSON.stringify(taskPayload)
+          body: JSON.stringify({
+            ...taskPayload,
+            reason: taskTypeChangeReason.trim() || null
+          })
         });
         await loadWorkspace();
         if (selectedTaskId === editingTask.id) {
@@ -3167,6 +3191,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                   const estimateChanged = act.metadata.estimatedMinutesChanged === true;
                                   const previousEstimate = typeof act.metadata.previousEstimatedMinutes === 'number' ? act.metadata.previousEstimatedMinutes : null;
                                   const newEstimate = typeof act.metadata.newEstimatedMinutes === 'number' ? act.metadata.newEstimatedMinutes : null;
+                                  const previousTaskType = typeof act.metadata.previousTaskType === 'string' ? act.metadata.previousTaskType : null;
+                                  const newTaskType = typeof act.metadata.newTaskType === 'string' ? act.metadata.newTaskType : null;
+                                  const taskTypeChanged = act.metadata.taskTypeChanged === true && previousTaskType && newTaskType;
 
                                   const detailText =
                                     act.eventType === 'work_task_review_approved'
@@ -3177,11 +3204,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                         ? fromStatus && toStatus
                                           ? `${actorName} Changed Status from ${labelize(fromStatus)} to ${labelize(toStatus)} on ${createdAtLabel} on ${taskDescription}`
                                           : `${actorName} Updated Status on ${createdAtLabel} on ${taskDescription}`
+                                          : taskTypeChanged
+                                            ? `${actorName} Changed Task Type from ${labelize(previousTaskType)} and Added to ${labelize(newTaskType)} on ${createdAtLabel} on ${taskDescription}`
                                           : act.eventType === 'work_task_created'
                                             ? `${actorName} Created Task on ${createdAtLabel} on ${taskDescription}`
                                             : `${actorName} ${label} on ${createdAtLabel} on ${taskDescription}`;
 
-                                  const displayParts = detailText.split(/(Approved Review|Submitted Review|Changed Status|Updated Status|Created Task|\b\w+\b)/);
+                                  const displayParts = detailText.split(/(Approved Review|Submitted Review|Changed Status|Updated Status|Changed Task Type|Added to|Created Task|\b\w+\b)/);
                                   const formattedDisplay = displayParts.map((part, index) => {
                                     if (part === actorName) {
                                       return <span key={`${act.id}-${index}`} className="italic text-slate-700">{part}</span>;
@@ -3192,6 +3221,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                       part === 'Submitted Review' ||
                                       part === 'Changed Status' ||
                                       part === 'Updated Status' ||
+                                      part === 'Changed Task Type' ||
+                                      part === 'Added to' ||
                                       part === 'Created Task'
                                     ) {
                                       return <span key={`${act.id}-${index}`} className="font-semibold text-slate-900">{part}</span>;
@@ -3395,6 +3426,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         <Modal
           title={editingTask ? 'Edit task' : 'Add task'}
           description=""
+          scrollToTopKey={surfaceFeedback.task?.tone === 'error' ? surfaceFeedback.task.message : null}
           onClose={() => {
             setTaskModalOpen(false);
             resetTaskForm();
@@ -3441,6 +3473,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   </button>
                 ))}
               </div>
+              {editingTask && editingTask.taskType !== 'bucket' && taskForm.taskType === 'bucket' && editingTask.status === 'in_progress' ? (
+                <label className="mt-4 block space-y-2 text-sm font-medium">
+                  <FormLabel required>Reason for moving in-progress task to bucket</FormLabel>
+                  <textarea
+                    className="input-field min-h-24"
+                    value={taskTypeChangeReason}
+                    onChange={(event) => setTaskTypeChangeReason(event.target.value)}
+                    placeholder="Explain why this active task is being paused and returned to the bucket."
+                  />
+                </label>
+              ) : null}
             </div>
             <div className="order-4 md:col-span-2">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Other details</p>
@@ -4171,10 +4214,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         const estimateChanged = entry.metadata.estimatedMinutesChanged === true;
                         const previousEstimate = typeof entry.metadata.previousEstimatedMinutes === 'number' ? entry.metadata.previousEstimatedMinutes : null;
                         const newEstimate = typeof entry.metadata.newEstimatedMinutes === 'number' ? entry.metadata.newEstimatedMinutes : null;
+                        const previousTaskType = typeof entry.metadata.previousTaskType === 'string' ? entry.metadata.previousTaskType : null;
+                        const newTaskType = typeof entry.metadata.newTaskType === 'string' ? entry.metadata.newTaskType : null;
+                        const taskTypeChanged = entry.metadata.taskTypeChanged === true && previousTaskType && newTaskType;
                         return (
                           <>
                       <div className="flex items-center justify-between gap-3">
-                        <p className="font-semibold text-slate-900">{entry.eventType === 'work_task_status_updated' && fromStatus && toStatus ? `Changed Status: ${labelize(fromStatus)} → ${labelize(toStatus)}` : labelize(entry.eventType.replace('work_', ''))}</p>
+                        <p className="font-semibold text-slate-900">{taskTypeChanged ? `Changed Task Type: ${labelize(previousTaskType)} and Added to ${labelize(newTaskType)}` : entry.eventType === 'work_task_status_updated' && fromStatus && toStatus ? `Changed Status: ${labelize(fromStatus)} → ${labelize(toStatus)}` : labelize(entry.eventType.replace('work_', ''))}</p>
                         <p className="text-xs text-[color:var(--text-muted)]">
                           {formatDateTimeValue(entry.createdAt, dateDisplaySettings)}
                         </p>

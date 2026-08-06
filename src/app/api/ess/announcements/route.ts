@@ -33,6 +33,7 @@ export async function GET(request: NextRequest) {
         tenantId: tenant.tenantId,
         search: searchParams.get('search') ?? undefined,
         announcementType: parseType(searchParams.get('announcementType')),
+        status: searchParams.get('status') === 'expired' ? 'expired' : 'active',
         unreadOnly: searchParams.get('unreadOnly') === 'true',
         page: Number(searchParams.get('page') ?? '1'),
         pageSize: Number(searchParams.get('pageSize') ?? '12')

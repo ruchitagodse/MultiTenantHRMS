@@ -171,10 +171,15 @@ Expected ESS surfaces:
 - audit writes should be performed with the business mutation in the same transaction where practical
 - audit payloads must stay tenant-safe: no secrets, no tokens, no raw auth cookies, no raw auth headers, and no unnecessary free-text
 - user-facing attendance actions map to audit actions as follows:
-  - check in / session creation -> `session_create`
-  - check out / session updates -> `session_update`
-  - break start -> `break_create`
-  - break end -> `break_update`
+  - employee self-service check in -> `check_in`
+  - employee self-service check out -> `check_out`
+  - employee self-service break start -> `break_start`
+  - employee self-service break end -> `break_end`
+  - tenant-admin session creation -> `session_create`
+  - tenant-admin session correction -> `session_update`
+  - tenant-admin attendance cancellation -> `session_cancel`
+  - tenant-admin break creation -> `break_create`
+  - tenant-admin break correction -> `break_update`
   - correction request submit -> `correction_request_submit`
   - correction request approve -> `correction_request_approve`
   - correction request reject -> `correction_request_reject`
