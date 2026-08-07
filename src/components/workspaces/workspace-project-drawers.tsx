@@ -30,7 +30,7 @@ async function send(url: string, method: 'POST' | 'PATCH' | 'DELETE', payload?: 
   if (!response.ok) throw new Error(result?.error?.message ?? 'Request failed');
 }
 
-function Drawer({
+export function Drawer({
   title,
   description,
   pending,

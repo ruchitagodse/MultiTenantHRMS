@@ -39,7 +39,7 @@ export function ConfirmModal({
     }
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' || event.key === 'Esc' || event.code === 'Escape') {
         onCancel();
       }
     };

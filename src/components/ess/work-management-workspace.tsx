@@ -574,7 +574,8 @@ function Modal({
       (firstFocusable ?? dialogRef.current)?.focus();
     };
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' || event.key === 'Esc' || event.code === 'Escape') {
+        event.preventDefault();
         onCloseRef.current();
         return;
       }
@@ -1327,6 +1328,40 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     });
   };
 
+  const requestTaskModalClose = () => {
+    if (!taskModalOpen) {
+      return;
+    }
+
+    setTaskCloseConfirmationOpen(true);
+  };
+
+  const confirmTaskModalClose = () => {
+    setTaskCloseConfirmationOpen(false);
+    setTaskModalOpen(false);
+    resetTaskForm();
+  };
+
+  useEffect(() => {
+    if (!taskModalOpen) {
+      return;
+    }
+
+    const handleTaskEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' && event.key !== 'Esc' && event.code !== 'Escape') {
+        return;
+      }
+
+      event.preventDefault();
+      setTaskCloseConfirmationOpen(true);
+    };
+
+    document.addEventListener('keydown', handleTaskEscape);
+    return () => {
+      document.removeEventListener('keydown', handleTaskEscape);
+    };
+  }, [taskModalOpen]);
+
   const openCategoryModal = (category?: CategorySummary) => {
     clearSurfaceFeedback('category');
     if (category) {
@@ -2012,7 +2047,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
           </div>
         </div>
 
-        <div className="surface-card p-5 md:p-6">
+        <div className={isReviewView ? '' : 'surface-card p-5 md:p-6'}>
           {isTimeView ? (
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -2041,16 +2076,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 <span className="status-pill-warning">Bucket</span>
             </div>
           ) : isReviewView ? (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              <div className="rounded-[var(--radius-lg)] border border-amber-200 bg-amber-50 px-6 py-5">
-                <p className="text-sm font-semibold text-slate-700">Received for review</p>
-                <p className="mt-4 text-3xl font-bold text-slate-950">{workspace.pendingReviews.length}</p>
-              </div>
-              <div className="rounded-[var(--radius-lg)] border border-blue-200 bg-blue-50 px-6 py-5">
-                <p className="text-sm font-semibold text-slate-700">Sent for review</p>
-                <p className="mt-4 text-3xl font-bold text-slate-950">{workspace.submittedReviews.length}</p>
-              </div>
-            </div>
+            null
           ) : isCategoryView ? (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
@@ -2489,7 +2515,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       <span className="status-pill-brand">{receivedReviews.length}</span>
                     </div>
                     {receivedReviews.length === 0 ? <p className="rounded-xl border border-dashed border-slate-200 p-5 text-sm text-slate-500">No received reviews match this search.</p> : (
-                      <div className="table-shell"><table className="w-full min-w-[950px] text-left text-sm"><thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><tr><th className="px-5 py-3">Task</th><th className="px-5 py-3">Submitted by</th><th className="px-5 py-3">Sent for review</th><th className="px-5 py-3">Review status</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody>{receivedReviews.map((review) => <tr key={review.id} className="border-t border-[color:var(--border)]"><td className="px-5 py-4"><p className="font-semibold text-slate-900">{review.title}</p><p className="mt-1 text-xs text-slate-500">{review.categoryName}</p></td><td className="px-5 py-4">{review.submittedByName}</td><td className="px-5 py-4">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</td><td className="px-5 py-4"><span className={review.status === 'approved' ? 'status-pill-success' : review.status === 'changes_requested' ? 'status-pill-warning' : 'status-pill-brand'}>{labelize(review.status)}</span></td><td className="px-5 py-4"><span className={priorityTone(review.priority)}>{labelize(review.priority)}</span></td><td className="px-5 py-4 text-right"><button type="button" className="btn-primary" onClick={() => { void loadTaskDetail(review.taskId); }}>{review.status === 'open' ? 'Review' : 'View'}</button></td></tr>)}</tbody></table></div>
+                      <div className="table-shell"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><tr><th className="px-5 py-3">Task</th><th className="px-5 py-3">Submitted by</th><th className="px-5 py-3">Sent for review</th><th className="px-5 py-3">Review status</th><th className="px-5 py-3">Task status</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody>{receivedReviews.map((review) => <tr key={review.id} className="border-t border-[color:var(--border)]"><td className="px-5 py-4"><p className="font-semibold text-slate-900">{review.title}</p><p className="mt-1 text-xs text-slate-500">{review.categoryName}</p></td><td className="px-5 py-4">{review.submittedByName}</td><td className="px-5 py-4">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</td><td className="px-5 py-4"><span className={review.status === 'approved' ? 'status-pill-success' : review.status === 'changes_requested' ? 'status-pill-warning' : 'status-pill-brand'}>{labelize(review.status)}</span></td><td className="px-5 py-4"><span className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-semibold ${statusTone(review.taskStatus).replace('hover:', 'no-hover:')}`}>{labelize(review.taskStatus)}</span></td><td className="px-5 py-4"><span className={priorityTone(review.priority)}>{labelize(review.priority)}</span></td><td className="px-5 py-4 text-right"><button type="button" className="btn-primary" onClick={() => { void loadTaskDetail(review.taskId); }}>{review.status === 'open' ? 'Review' : 'View'}</button></td></tr>)}</tbody></table></div>
                     )}
                   </section>
                   <section className={reviewScope === 'sent' ? '' : 'hidden'}>
@@ -2501,7 +2527,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       <span className="status-pill-neutral">{sentReviews.length}</span>
                     </div>
                     {sentReviews.length === 0 ? <p className="rounded-xl border border-dashed border-slate-200 p-5 text-sm text-slate-500">No sent reviews match this search.</p> : (
-                      <div className="table-shell"><table className="w-full min-w-[950px] text-left text-sm"><thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><tr><th className="px-5 py-3">Task</th><th className="px-5 py-3">Reviewer</th><th className="px-5 py-3">Sent for review</th><th className="px-5 py-3">Review status</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody>{sentReviews.map((review) => <tr key={review.id} className="border-t border-[color:var(--border)]"><td className="px-5 py-4"><p className="font-semibold text-slate-900">{review.title}</p><p className="mt-1 text-xs text-slate-500">{review.categoryName}</p></td><td className="px-5 py-4">{review.reviewerName}</td><td className="px-5 py-4">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</td><td className="px-5 py-4"><span className={review.status === 'approved' ? 'status-pill-success' : review.status === 'changes_requested' ? 'status-pill-warning' : 'status-pill-brand'}>{labelize(review.status)}</span></td><td className="px-5 py-4"><span className={priorityTone(review.priority)}>{labelize(review.priority)}</span></td><td className="px-5 py-4 text-right"><button type="button" className="btn-primary" onClick={() => { void loadTaskDetail(review.taskId); }}>View</button></td></tr>)}</tbody></table></div>
+                      <div className="table-shell"><table className="w-full min-w-[1050px] text-left text-sm"><thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><tr><th className="px-5 py-3">Task</th><th className="px-5 py-3">Reviewer</th><th className="px-5 py-3">Sent for review</th><th className="px-5 py-3">Review status</th><th className="px-5 py-3">Task status</th><th className="px-5 py-3">Priority</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody>{sentReviews.map((review) => <tr key={review.id} className="border-t border-[color:var(--border)]"><td className="px-5 py-4"><p className="font-semibold text-slate-900">{review.title}</p><p className="mt-1 text-xs text-slate-500">{review.categoryName}</p></td><td className="px-5 py-4">{review.reviewerName}</td><td className="px-5 py-4">{formatDateTimeValue(review.submittedAt, dateDisplaySettings)}</td><td className="px-5 py-4"><span className={review.status === 'approved' ? 'status-pill-success' : review.status === 'changes_requested' ? 'status-pill-warning' : 'status-pill-brand'}>{labelize(review.status)}</span></td><td className="px-5 py-4"><span className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-semibold ${statusTone(review.taskStatus).replace('hover:', 'no-hover:')}`}>{labelize(review.taskStatus)}</span></td><td className="px-5 py-4"><span className={priorityTone(review.priority)}>{labelize(review.priority)}</span></td><td className="px-5 py-4 text-right"><button type="button" className="btn-primary" onClick={() => { void loadTaskDetail(review.taskId); }}>View</button></td></tr>)}</tbody></table></div>
                     )}
                   </section>
                 </div>

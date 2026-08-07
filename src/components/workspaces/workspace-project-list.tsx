@@ -173,7 +173,15 @@ export function WorkspaceProjects({ projects }: { projects: WorkspaceProjectList
                   {filteredProjects.map((project) => (
                     <tr key={project.id} className="border-t border-[color:var(--border)]">
                       <td className="px-5 py-4">
-                        <p className="font-semibold text-slate-900">{project.name}</p>
+                        <Link
+                          href={`/app/workspaces/projects/${project.id}`}
+                          className="inline-flex items-center gap-1 font-semibold text-slate-900 hover:text-blue-700 hover:underline"
+                        >
+                          {project.name}
+                          <svg aria-hidden="true" viewBox="0 0 20 20" className="h-3.5 w-3.5 shrink-0">
+                            <path d="M6 14 14 6M8 6h6v6" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.7" />
+                          </svg>
+                        </Link>
                         <p className="mt-1 text-xs text-slate-500">{project.projectCode}</p>
                       </td>
                       <td className="px-5 py-4 text-slate-700">{project.client.displayName}</td>
