@@ -696,6 +696,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [taskCloseConfirmationOpen, setTaskCloseConfirmationOpen] = useState(false);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [timeLogModalOpen, setTimeLogModalOpen] = useState(false);
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
