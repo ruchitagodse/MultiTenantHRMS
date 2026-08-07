@@ -59,7 +59,7 @@ export function WorkspaceMemberActions({
         onClick={() => {
           void removeMember();
         }}
-        className="text-sm font-semibold text-rose-600 disabled:cursor-not-allowed disabled:opacity-50"
+        className="text-sm font-semibold text-rose-600 hover:underline disabled:cursor-not-allowed disabled:opacity-50"
       >
         {pending ? 'Removing...' : 'Remove'}
       </button>
