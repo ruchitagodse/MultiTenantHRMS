@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { ChangeEvent, useMemo, useTransition } from 'react';
+import type { ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import { WorkspaceMemberActions } from '@/components/workspaces/workspace-member-actions';
@@ -17,6 +18,7 @@ const formatMinutes = (minutes: number) => {
 
 type WorkspaceProjectMembersSectionProps = {
   apiBase: string;
+  actions?: ReactNode;
   basePath: string;
   canManage: boolean;
   currentEmployeeId?: string;
@@ -29,6 +31,7 @@ type WorkspaceProjectMembersSectionProps = {
 
 export function WorkspaceProjectMembersSection({
   apiBase,
+  actions,
   basePath,
   canManage,
   currentEmployeeId = '',
@@ -110,6 +113,7 @@ export function WorkspaceProjectMembersSection({
     <SectionCard
       title="Members"
       description="Add employees involved in this project with an optional note. Roles and allocation are intentionally excluded."
+      actions={actions}
     >
       <WorkspaceProjectFilterControls
         currentEmployeeId={currentEmployeeId}

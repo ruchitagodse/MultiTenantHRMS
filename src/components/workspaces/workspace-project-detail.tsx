@@ -185,6 +185,7 @@ export function WorkspaceProjectDetail({
       <section id="team" className="scroll-mt-6">
         <WorkspaceProjectMembersSection
           apiBase={apiBase}
+          actions={canManage ? <AddMemberDrawerButton projectId={project.id} apiBase={apiBase} employees={availableEmployees} /> : undefined}
           basePath={basePath}
           canManage={canManage}
           currentEmployeeId={memberEmployeeId}
@@ -194,11 +195,6 @@ export function WorkspaceProjectDetail({
           members={membersResponse.data.members}
           projectId={project.id}
         />
-        {canManage ? (
-          <div className="flex justify-end">
-            <AddMemberDrawerButton projectId={project.id} apiBase={apiBase} employees={availableEmployees} />
-          </div>
-        ) : null}
       </section>
 
       <details className="surface-card p-6">

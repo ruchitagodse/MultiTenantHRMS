@@ -5,6 +5,7 @@ import {
   archiveWorkspaceProjectCategory,
   createWorkspaceProject,
   createWorkspaceProjectCategory,
+  copyWorkspaceProjectCategories,
   getWorkspaceProject,
   getWorkspaceProjectPageView,
   getWorkspaceProjectMemberTaskView,
@@ -102,6 +103,10 @@ export async function POST(request: NextRequest, { params }: Params) {
 
     if (path[0] === 'projects' && path[2] === 'categories' && path.length === 3) {
       return NextResponse.json({ data: await createWorkspaceProjectCategory(path[1], input, ctx) }, { status: 201 });
+    }
+
+    if (path[0] === 'projects' && path[2] === 'categories' && path[3] === 'copy' && path.length === 4) {
+      return NextResponse.json({ data: await copyWorkspaceProjectCategories(path[1], input, ctx) }, { status: 201 });
     }
 
     throw new NotFoundError('Workspaces API route');

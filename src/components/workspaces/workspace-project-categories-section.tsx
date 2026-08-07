@@ -1,10 +1,10 @@
 'use client';
 
-import { ChangeEvent, useTransition } from 'react';
+import { ChangeEvent, useState, useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import { WorkspaceProjectFilterControls } from '@/components/workspaces/workspace-project-filter-controls';
-import { ArchiveCategoryButton, CategoryDrawerButton } from '@/components/workspaces/workspace-project-drawers';
+import { ArchiveCategoryButton, CategoryDrawerButton, Drawer } from '@/components/workspaces/workspace-project-drawers';
 import type { WorkspaceProjectCategory, WorkspaceProjectMember } from '@/modules/workspaces';
 
 const formatDate = (value: string | null) =>
@@ -22,6 +22,159 @@ const formatMinutes = (minutes: number) => {
   const remainder = minutes % 60;
   return remainder === 0 ? `${String(hours)}h` : `${String(hours)}h ${String(remainder)}m`;
 };
+
+type SourceProject = {
+  id: string;
+  projectCode: string;
+  name: string;
+  workCategories: Array<{ id: string; name: string; description: string | null; archivedAt: string | null }>;
+};
+
+function CopyCategoriesButton({ apiBase, currentProjectId }: { apiBase: string; currentProjectId: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [pending, setPending] = useState(false);
+  const [projects, setProjects] = useState<SourceProject[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState('');
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const selectedProject = projects.find((project) => project.id === selectedProjectId);
+
+  const openDrawer = () => {
+    setOpen(true);
+    if (projects.length > 0) return;
+    setPending(true);
+    setError(null);
+    fetch(`${apiBase}/projects`, { credentials: 'include' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Unable to load projects');
+        const result = await response.json() as { data?: SourceProject[] };
+        setProjects((result.data ?? []).filter((project) => project.id !== currentProjectId));
+      })
+      .catch((requestError: unknown) => {
+        setError(requestError instanceof Error ? requestError.message : 'Unable to load projects');
+      })
+      .finally(() => { setPending(false); });
+  };
+
+  const close = () => {
+    if (!pending) setOpen(false);
+  };
+
+  const selectProject = (projectId: string) => {
+    setSelectedProjectId(projectId);
+    setNotice(null);
+    setSelectedCategoryIds([]);
+  };
+
+  const toggleCategory = (categoryId: string) => {
+    setSelectedCategoryIds((current) => current.includes(categoryId)
+      ? current.filter((id) => id !== categoryId)
+      : [...current, categoryId]);
+  };
+
+  const copySelectedCategories = async () => {
+    if (!selectedProject || selectedCategoryIds.length === 0) return;
+    setPending(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const response = await fetch(`${apiBase}/projects/${currentProjectId}/categories/copy`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceProjectId: selectedProject.id, categoryIds: selectedCategoryIds })
+      });
+      const result = await response.json() as { data?: { createdCount: number; skippedNames: string[] }; error?: { message?: string } };
+      if (!response.ok) throw new Error(result.error?.message ?? 'Unable to copy categories');
+      const createdCount = result.data?.createdCount ?? 0;
+      const skippedNames = result.data?.skippedNames ?? [];
+      setNotice(
+        `${createdCount} categor${createdCount === 1 ? 'y' : 'ies'} copied${skippedNames.length ? `; ${skippedNames.length} already existed` : ''}.`
+      );
+      router.refresh();
+    } catch (requestError: unknown) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to copy categories');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  return (
+    <>
+      <button type="button" className="btn-secondary !rounded-xl !px-4 !py-2.5" onClick={openDrawer}>
+        Copy from project
+      </button>
+      {open ? (
+        <Drawer
+          title="Copy categories"
+          description="Choose an existing project and select the categories you want to reuse here."
+          pending={pending}
+          onClose={close}
+        >
+          <div className="space-y-6">
+            <label className="block">
+              <span className="mb-2 block text-sm font-semibold text-slate-700">Source project</span>
+              <select
+                value={selectedProjectId}
+                onChange={(event) => { selectProject(event.target.value); }}
+                disabled={pending}
+                className="control-input"
+              >
+                <option value="">Select a project</option>
+                {projects.map((project) => (
+                  <option key={project.id} value={project.id}>{project.projectCode} · {project.name}</option>
+                ))}
+              </select>
+            </label>
+
+            {error ? <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700">{error}</p> : null}
+            {notice ? <p className="rounded-xl bg-blue-50 px-4 py-3 text-sm text-blue-700">{notice}</p> : null}
+            {selectedProject ? (
+              <div>
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <p className="text-sm font-semibold text-slate-700">Categories to copy</p>
+                  <span className="text-xs text-slate-500">{selectedCategoryIds.length} selected</span>
+                </div>
+                <div className="max-h-80 space-y-2 overflow-y-auto rounded-2xl border border-slate-200 p-3">
+                  {selectedProject.workCategories.filter((category) => !category.archivedAt).length ? selectedProject.workCategories.filter((category) => !category.archivedAt).map((category) => (
+                    <label key={category.id} className="flex cursor-pointer items-start gap-3 rounded-xl px-3 py-3 hover:bg-slate-50">
+                      <input
+                        type="checkbox"
+                        checked={selectedCategoryIds.includes(category.id)}
+                        onChange={() => { toggleCategory(category.id); }}
+                        className="mt-1 h-4 w-4"
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-semibold text-slate-900">{category.name}</span>
+                        <span className="mt-1 block text-sm text-slate-500">{category.description ?? 'No description added.'}</span>
+                      </span>
+                    </label>
+                  )) : <p className="px-3 py-5 text-sm text-slate-500">This project has no active categories.</p>}
+                </div>
+              </div>
+            ) : (
+              <p className="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Select a project to preview its categories.</p>
+            )}
+
+            <div className="flex justify-end gap-3 border-t border-[color:var(--border)] pt-5">
+              <button type="button" className="btn-secondary !rounded-xl !px-4 !py-2.5" onClick={close} disabled={pending}>Cancel</button>
+              <button
+                type="button"
+                className="btn-primary !rounded-xl !px-4 !py-2.5"
+                disabled={!selectedProject || selectedCategoryIds.length === 0 || pending}
+                onClick={() => { void copySelectedCategories(); }}
+              >
+                Copy selected
+              </button>
+            </div>
+          </div>
+        </Drawer>
+      ) : null}
+    </>
+  );
+}
 
 type WorkspaceProjectCategoriesSectionProps = {
   apiBase: string;
@@ -134,6 +287,7 @@ export function WorkspaceProjectCategoriesSection({
             />
             <span>{pending ? 'Loading...' : 'Show archived'}</span>
           </label>
+          {canManageCategories ? <CopyCategoriesButton apiBase={apiBase} currentProjectId={projectId} /> : null}
           {canManageCategories ? <CategoryDrawerButton projectId={projectId} apiBase={apiBase} /> : null}
         </div>
       )}
