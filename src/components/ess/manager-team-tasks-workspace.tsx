@@ -674,8 +674,8 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
   const resetTaskForm = () => {
     setEditingTask(null);
     setTaskForm({
-      workspaceProjectId: workspace.workspaceProjects[0]?.id ?? '',
-      categoryId: workspace.categories.find((category) => category.permissions.canCreateTask)?.id ?? '',
+      workspaceProjectId: '',
+      categoryId: '',
       title: '',
       description: '',
       assigneeEmployeeId: workspace.directReports[0]?.id ?? '',

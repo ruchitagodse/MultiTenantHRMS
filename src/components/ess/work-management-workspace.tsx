@@ -7,6 +7,7 @@ import {
   FormLabel,
   PageHeader
 } from '@/components/ui/workspace-primitives';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { TenantDateFilterInput } from '@/components/shared/tenant-date-filter-input';
 import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
@@ -676,6 +677,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
   const [categoryModalOpen, setCategoryModalOpen] = useState(false);
   const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [taskCloseConfirmationOpen, setTaskCloseConfirmationOpen] = useState(false);
   const [statusModalOpen, setStatusModalOpen] = useState(false);
   const [timeLogModalOpen, setTimeLogModalOpen] = useState(false);
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
@@ -1296,8 +1298,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       : workspace.currentEmployee.id;
     setTaskForm({
       taskType: 'normal',
-      workspaceProjectId: workspace.workspaceProjects[0]?.id ?? '',
-      categoryId: workspace.workspaceProjects[0]?.workCategories[0]?.id ?? '',
+      workspaceProjectId: '',
+      categoryId: '',
       title: '',
       description: '',
       assigneeEmployeeId: defaultAssigneeId,
@@ -1306,6 +1308,20 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       estimatedMinutes: '',
       priority: 'medium'
     });
+  };
+
+  const requestTaskModalClose = () => {
+    if (!taskModalOpen) {
+      return;
+    }
+
+    setTaskCloseConfirmationOpen(true);
+  };
+
+  const confirmTaskModalClose = () => {
+    setTaskCloseConfirmationOpen(false);
+    setTaskModalOpen(false);
+    resetTaskForm();
   };
 
   const openCategoryModal = (category?: CategorySummary) => {
@@ -3434,10 +3450,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
           title={editingTask ? 'Edit task' : 'Add task'}
           description=""
           scrollToTopKey={surfaceFeedback.task?.tone === 'error' ? surfaceFeedback.task.message : null}
-          onClose={() => {
-            setTaskModalOpen(false);
-            resetTaskForm();
-          }}
+          onClose={requestTaskModalClose}
         >
           <div className="space-y-4">
             {surfaceFeedback.task ? (
@@ -3499,8 +3512,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             <label className="order-2 space-y-2 text-sm font-medium">
               <FormLabel required>Project</FormLabel>
               <select className="input-field" value={taskForm.workspaceProjectId} onChange={(event) => {
-                const project = workspace.workspaceProjects.find((item) => item.id === event.target.value);
-                setTaskForm((current) => ({ ...current, workspaceProjectId: event.target.value, categoryId: project?.workCategories[0]?.id ?? '' }));
+                setTaskForm((current) => ({ ...current, workspaceProjectId: event.target.value, categoryId: '' }));
               }}>
                 <option value="">Choose project</option>
                 {workspace.workspaceProjects.map((project) => <option key={project.id} value={project.id}>{project.projectCode} Â· {project.name}</option>)}
@@ -3644,6 +3656,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
           </div>
         </Modal>
       ) : null}
+
+      <ConfirmModal
+        open={taskCloseConfirmationOpen}
+        title="Exit task form?"
+        message="Your unsaved task details will be discarded. Do you want to exit?"
+        confirmLabel="Exit"
+        confirmButtonClassName="btn-danger"
+        onConfirm={confirmTaskModalClose}
+        onCancel={() => { setTaskCloseConfirmationOpen(false); }}
+      />
 
       {bucketStartTask ? (
         <Modal
