@@ -104,7 +104,7 @@ function CopyCategoriesButton({ apiBase, currentProjectId }: { apiBase: string; 
   return (
     <>
       <button type="button" className="btn-secondary !rounded-xl !px-4 !py-2.5" onClick={openDrawer}>
-        Copy from project
+        Import categories
       </button>
       {open ? (
         <Drawer
