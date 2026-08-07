@@ -3667,27 +3667,38 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
   const period = await getPayrollPeriodOrThrow(run.payrollPeriodId, run.tenantId);
   const monthDays = getDayOverlapCount(period.startDate, period.endDate, period.startDate, period.endDate);
 
-  const runEmployees = await prisma.payrollRunEmployee.findMany({
-    where: {
-      payrollRunId: run.id
-    },
-    include: {
-      employee: {
-        select: {
-          id: true,
-          displayName: true,
-          employeeCode: true,
-          departmentId: true,
-          office: true
+  const [runEmployees, tenantSettings] = await Promise.all([
+    prisma.payrollRunEmployee.findMany({
+      where: {
+        payrollRunId: run.id
+      },
+      include: {
+        employee: {
+          select: {
+            ...employeePayslipProfileSelect,
+            departmentId: true
+          }
+        }
+      },
+      orderBy: {
+        employee: {
+          displayName: 'asc'
         }
       }
-    },
-    orderBy: {
-      employee: {
-        displayName: 'asc'
+    }),
+    prisma.tenantSettings.findUnique({
+      where: {
+        tenantId: run.tenantId
+      },
+      select: {
+        legalCompanyName: true,
+        brandingName: true,
+        logoUrl: true
       }
-    }
-  });
+    })
+  ]);
+
+  const companyName = tenantSettings?.legalCompanyName ?? tenantSettings?.brandingName ?? 'Company';
 
   const employees = await Promise.all(
     runEmployees.map(async (item) => {
@@ -3712,6 +3723,22 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
         employeeId: item.employeeId,
         employeeName: item.employee.displayName,
         employeeCode: item.employee.employeeCode,
+        payslipProfile: {
+          companyName,
+          companyLogoUrl: tenantSettings?.logoUrl ?? null,
+          employeeName: item.employee.displayName,
+          employeeCode: item.employee.employeeCode,
+          gender: item.employee.personalDetails?.gender ?? null,
+          joinDate: item.employee.joinDate?.toISOString() ?? null,
+          designation: item.employee.jobTitleRecord?.title ?? item.employee.designation,
+          department: item.employee.department?.name ?? null,
+          location: item.employee.officeRecord?.name ?? item.employee.office,
+          panNumber: item.employee.statutoryDetails?.panNumber ?? null,
+          uanNumber: item.employee.statutoryDetails?.uanNumber ?? null,
+          pfAccountNumber: item.employee.statutoryDetails?.epsAccountNumber ?? null,
+          bankName: item.employee.bankDetails?.bankName ?? null,
+          bankAccountNumber: item.employee.bankDetails?.bankAccountNumber ?? null
+        },
         status: item.status,
         attendanceSummary: parsedAttendanceSummary
           ? {
@@ -3761,6 +3788,8 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
     runType: run.runType,
     payrollPeriodId: run.payrollPeriodId,
     payrollPeriodLabel: period.periodLabel,
+    payrollPeriodMonth: period.periodMonth,
+    payrollPeriodYear: period.periodYear,
     payrollPeriodStartDate: period.startDate.toISOString(),
     payrollPeriodEndDate: period.endDate.toISOString(),
     createdAt: run.createdAt.toISOString(),

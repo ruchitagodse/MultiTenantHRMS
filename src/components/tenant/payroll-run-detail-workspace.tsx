@@ -6,6 +6,10 @@ import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
 import {
+  GeneratedPayslipDocument,
+  type GeneratedPayslipProfile
+} from '@/components/shared/generated-payslip-document';
+import {
   getPayrollRunNextAction,
   getPayrollRunStatusLabel
 } from '@/components/tenant/payroll-workflow-utils';
@@ -15,6 +19,8 @@ type PayrollRunDetail = {
   status: string;
   payrollPeriodId: string;
   payrollPeriodLabel: string;
+  payrollPeriodMonth: number;
+  payrollPeriodYear: number;
   payrollPeriodStartDate: string;
   payrollPeriodEndDate: string;
   employees: Array<{
@@ -22,6 +28,7 @@ type PayrollRunDetail = {
     employeeId: string;
     employeeName: string;
     employeeCode: string | null;
+    payslipProfile: GeneratedPayslipProfile;
     status: string;
     attendanceSummary: {
       employeeName?: string;
@@ -469,9 +476,9 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
           </div>
         </div>
 
-        <div className="table-shell overflow-x-auto">
+        <div className="table-shell">
           <table className="min-w-full text-sm">
-            <thead className="bg-slate-50 text-left text-slate-600">
+            <thead className="">
               <tr>
                 <th className="px-4 py-3 font-semibold"><button type="button" onClick={() => { toggleSort('employeeName'); }}>Employee</button></th>
                 <th className="px-4 py-3 font-semibold"><button type="button" onClick={() => { toggleSort('employeeCode'); }}>Code</button></th>
@@ -490,6 +497,8 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
               {visibleEmployees.map((employee) => {
                 const highLop = (employee.attendanceSummary?.lopDays ?? 0) >= 0.5;
                 const expanded = expandedEmployeeId === employee.id;
+                const canPreviewSalarySlip =
+                  employee.status !== 'missing_assignment' && Boolean(employee.calculationSummary?.lines?.length);
 
                 return (
                   <Fragment key={employee.id}>
@@ -539,34 +548,23 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                         <button
                           type="button"
                           className="btn-secondary"
+                          disabled={!canPreviewSalarySlip}
+                          title={canPreviewSalarySlip ? 'Preview the employee-facing salary slip' : 'No salary slip is available for this employee'}
                           onClick={() => {
                             setExpandedEmployeeId((current) => (current === employee.id ? null : employee.id));
                           }}
                         >
-                          {expanded ? 'Hide' : 'View'}
+                          {canPreviewSalarySlip ? (expanded ? 'Hide slip' : 'Preview slip') : 'No slip'}
                         </button>
                       </td>
                     </tr>
                     {expanded ? (
                       <tr className="border-t border-[color:var(--border)] bg-white">
-                        <td colSpan={10} className="px-4 py-4">
+                        <td colSpan={11} className="px-4 py-4">
                           {(() => {
                             const attendanceSummary = employee.attendanceSummary;
                             const calculationLines: PayrollCalculationLine[] =
                               employee.calculationSummary?.lines ?? [];
-                            const scheduledWorkingDays =
-                              attendanceSummary?.scheduledWorkingDays ?? attendanceSummary?.workingDays ?? 0;
-                            const workingDays = attendanceSummary?.workingDays ?? 0;
-                            const payableDays =
-                              attendanceSummary?.workingDayPayableDays ?? attendanceSummary?.payableDays ?? 0;
-                            const lopDays = attendanceSummary?.workingDayLopDays ?? attendanceSummary?.lopDays ?? 0;
-                            const calendarDays = attendanceSummary?.calendarDays ?? attendanceSummary?.monthDays ?? 0;
-                            const calendarPayableDays =
-                              attendanceSummary?.calendarDayPayableDays ??
-                              Math.max(0, calendarDays - (attendanceSummary?.calendarDayLopDays ?? lopDays));
-                            const calendarLopDays =
-                              attendanceSummary?.calendarDayLopDays ??
-                              Math.max(0, calendarDays - calendarPayableDays);
 
                             const formatProrationMethod = (
                               method: NonNullable<PayrollCalculationLine['prorationMethod']>
@@ -640,6 +638,32 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                               <span className="status-pill-brand">
                                 {employee.calculationSummary?.assignment?.salaryStructureName ?? 'No structure'}
                               </span>
+                            </div>
+
+                            <div className="rounded-[var(--radius-lg)] border border-slate-300 bg-slate-50 p-2">
+                              <p className="px-2 pb-2 text-xs font-semibold uppercase tracking-[0.14em] text-emerald-700">
+                                Employee-facing document preview
+                              </p>
+                              <GeneratedPayslipDocument
+                                profile={employee.payslipProfile}
+                                periodLabel={run.payrollPeriodLabel}
+                                payMonth={run.payrollPeriodMonth}
+                                payYear={run.payrollPeriodYear}
+                                lines={calculationLines}
+                                grossEarnings={employee.earningsTotal}
+                                totalDeductions={employee.deductionsTotal}
+                                netPay={employee.netPay}
+                                attendance={attendanceSummary}
+                              />
+                            </div>
+
+                            <div className="border-t border-[color:var(--border)] pt-4">
+                              <p className="text-sm font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                                Payroll calculation audit
+                              </p>
+                              <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                                Internal calculation details for HR review. These details are not part of the employee-facing slip above.
+                              </p>
                             </div>
 
                             {employee.calculationSummary?.reason ? (

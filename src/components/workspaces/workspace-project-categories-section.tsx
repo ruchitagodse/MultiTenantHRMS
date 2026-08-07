@@ -100,7 +100,7 @@ function CopyCategoriesButton({ apiBase, currentProjectId }: { apiBase: string; 
       setPending(false);
     }
   };
-
+  
   return (
     <>
       <button type="button" className="btn-secondary !rounded-xl !px-4 !py-2.5" onClick={openDrawer}>
