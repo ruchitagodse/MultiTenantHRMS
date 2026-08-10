@@ -67,6 +67,7 @@ type FrozenAttendanceSummary = {
   monthDays: number;
   calendarDays: number;
   scheduledWorkingDays: number;
+  fullPeriodScheduledWorkingDays: number;
   workingDays: number;
   offDays: number;
   weeklyOffDays: number;
@@ -77,6 +78,12 @@ type FrozenAttendanceSummary = {
   workingDayLopDays: number;
   calendarDayPayableDays: number;
   calendarDayLopDays: number;
+  employmentWindowStart: string;
+  employmentWindowEnd: string;
+  employmentWindowCalendarDays: number;
+  preJoiningNonServiceDays: number;
+  salaryEligibleCalendarDays: number;
+  salaryEligibleWorkingDays: number;
   joiningAdjustmentDays: number;
   exitAdjustmentDays: number;
   halfDayDays: number;
@@ -556,10 +563,17 @@ const parseFrozenAttendanceSummaryNotes = (notes: string | null) => {
       lopDays: number;
       calendarDays?: number;
       scheduledWorkingDays?: number;
+      fullPeriodScheduledWorkingDays?: number;
       workingDayPayableDays?: number;
       workingDayLopDays?: number;
       calendarDayPayableDays?: number;
       calendarDayLopDays?: number;
+      employmentWindowStart?: string;
+      employmentWindowEnd?: string;
+      employmentWindowCalendarDays?: number;
+      preJoiningNonServiceDays?: number;
+      salaryEligibleCalendarDays?: number;
+      salaryEligibleWorkingDays?: number;
       weeklyOffDays?: number;
       joiningAdjustmentDays?: number;
       exitAdjustmentDays?: number;
@@ -960,7 +974,11 @@ const calculateFrozenAttendanceSummary = (input: {
   employeeCode: string | null;
   monthDays: number;
   workingDays: number;
+  fullPeriodScheduledWorkingDays?: number;
   offDays: number;
+  employmentWindowStart?: string;
+  employmentWindowEnd?: string;
+  employmentWindowCalendarDays?: number;
   joiningAdjustmentDays?: number;
   exitAdjustmentDays?: number;
   presentDays: number;
@@ -979,6 +997,11 @@ const calculateFrozenAttendanceSummary = (input: {
   const roundedHolidayDays = Number(input.holidayDays.toFixed(2));
   const roundedJoiningAdjustmentDays = Number((input.joiningAdjustmentDays ?? 0).toFixed(2));
   const roundedExitAdjustmentDays = Number((input.exitAdjustmentDays ?? 0).toFixed(2));
+  const employmentWindowCalendarDays = Math.max(
+    0,
+    input.employmentWindowCalendarDays ??
+      input.monthDays - roundedJoiningAdjustmentDays - roundedExitAdjustmentDays
+  );
   const workingDayPayableDays = Math.max(
     0,
     Number(
@@ -993,11 +1016,22 @@ const calculateFrozenAttendanceSummary = (input: {
   );
   const workingDayLopDays = Math.max(0, Number((input.workingDays - workingDayPayableDays).toFixed(2)));
   const scheduledWorkingDays = Math.max(0, Number((input.workingDays + roundedHolidayDays).toFixed(2)));
+  const fullPeriodScheduledWorkingDays = Math.max(
+    scheduledWorkingDays,
+    Number((input.fullPeriodScheduledWorkingDays ?? scheduledWorkingDays).toFixed(2))
+  );
   const calendarDayLopDays = Math.max(
     0,
-    Number((workingDayLopDays + roundedJoiningAdjustmentDays + roundedExitAdjustmentDays).toFixed(2))
+    Number((workingDayLopDays + roundedExitAdjustmentDays).toFixed(2))
   );
-  const calendarDayPayableDays = Math.max(0, Number((input.monthDays - calendarDayLopDays).toFixed(2)));
+  const calendarDayPayableDays = Math.max(
+    0,
+    Number((employmentWindowCalendarDays - workingDayLopDays).toFixed(2))
+  );
+  const salaryEligibleWorkingDays = Math.max(
+    0,
+    Number(Math.min(fullPeriodScheduledWorkingDays, workingDayPayableDays + roundedHolidayDays).toFixed(2))
+  );
   const absentDays = workingDayLopDays;
   const payableDays = workingDayPayableDays;
 
@@ -1008,6 +1042,7 @@ const calculateFrozenAttendanceSummary = (input: {
     monthDays: input.monthDays,
     calendarDays: input.monthDays,
     scheduledWorkingDays,
+    fullPeriodScheduledWorkingDays,
     workingDays: input.workingDays,
     offDays: input.offDays,
     weeklyOffDays: input.offDays,
@@ -1018,6 +1053,12 @@ const calculateFrozenAttendanceSummary = (input: {
     workingDayLopDays,
     calendarDayPayableDays,
     calendarDayLopDays,
+    employmentWindowStart: input.employmentWindowStart ?? '',
+    employmentWindowEnd: input.employmentWindowEnd ?? '',
+    employmentWindowCalendarDays,
+    preJoiningNonServiceDays: roundedJoiningAdjustmentDays,
+    salaryEligibleCalendarDays: calendarDayPayableDays,
+    salaryEligibleWorkingDays,
     joiningAdjustmentDays: roundedJoiningAdjustmentDays,
     exitAdjustmentDays: roundedExitAdjustmentDays,
     halfDayDays: roundedHalfDayDays,
@@ -1027,7 +1068,7 @@ const calculateFrozenAttendanceSummary = (input: {
     presentDays: roundedPresentDays,
     absentDays,
     lateMarkCount: input.lateMarkCount,
-    notes: `Frozen from attendance, approved leave, holidays, and resolved work schedule off-days for ${input.periodLabel}. Regular half-day and short-day attendance are weighted at 0.5 for payroll and tracked separately from half-day late-mark LOP penalties. Unpaid absences, join-date adjustments, and exit-date adjustments are frozen before payroll calculation.`
+    notes: `Frozen from attendance, approved leave, holidays, and resolved work schedule off-days for ${input.periodLabel}. Regular half-day and short-day attendance are weighted at 0.5 for payroll and tracked separately from half-day late-mark LOP penalties. Attendance LOP is limited to the employment window; pre-joining non-service days are retained separately for joining proration.`
   };
 };
 
@@ -1039,11 +1080,30 @@ const alignFrozenAttendanceSummaryWithAttendanceReport = (
     return summary;
   }
 
-  const workingDayPayableDays = Number(reportSummary.presentAdjustedLeaves.toFixed(2));
-  const workingDayLopDays = Math.max(0, Number(reportSummary.lop.toFixed(2)));
+  const workingDayPayableDays = Math.max(
+    0,
+    Number(Math.min(summary.workingDays, reportSummary.presentAdjustedLeaves).toFixed(2))
+  );
+  const workingDayLopDays = Math.max(
+    0,
+    Number((summary.workingDays - workingDayPayableDays).toFixed(2))
+  );
   const calendarDayLopDays = Math.max(
     0,
-    Number((workingDayLopDays + summary.joiningAdjustmentDays + summary.exitAdjustmentDays).toFixed(2))
+    Number((workingDayLopDays + summary.exitAdjustmentDays).toFixed(2))
+  );
+  const calendarDayPayableDays = Math.max(
+    0,
+    Number((summary.employmentWindowCalendarDays - workingDayLopDays).toFixed(2))
+  );
+  const salaryEligibleWorkingDays = Math.max(
+    0,
+    Number(
+      Math.min(
+        summary.fullPeriodScheduledWorkingDays,
+        workingDayPayableDays + summary.holidayDays
+      ).toFixed(2)
+    )
   );
 
   return {
@@ -1052,8 +1112,10 @@ const alignFrozenAttendanceSummaryWithAttendanceReport = (
     lopDays: workingDayLopDays,
     workingDayPayableDays,
     workingDayLopDays,
-    calendarDayPayableDays: Math.max(0, Number((summary.monthDays - calendarDayLopDays).toFixed(2))),
+    calendarDayPayableDays,
     calendarDayLopDays,
+    salaryEligibleCalendarDays: calendarDayPayableDays,
+    salaryEligibleWorkingDays,
     absentDays: workingDayLopDays
   };
 };
@@ -1084,6 +1146,8 @@ type PayrollComponentProrationResult = {
   lopDays: number;
   divisor: number;
   lopDeduction: number;
+  salaryEligibleDays: number;
+  joiningProrationApplied: boolean;
   creditedAmount: number;
 };
 
@@ -1103,10 +1167,16 @@ const calculatePayrollComponentProration = (input: {
       lopDays: 0,
       divisor: 0,
       lopDeduction: 0,
+      salaryEligibleDays: 0,
+      joiningProrationApplied: false,
       creditedAmount: monthlyAmount
     };
   }
 
+  const joiningProrationApplied =
+    (input.attendanceSummary.preJoiningNonServiceDays ??
+      input.attendanceSummary.joiningAdjustmentDays ??
+      0) > 0;
   const lopDays =
     input.prorationMethod === 'working_days'
       ? input.attendanceSummary.workingDayLopDays
@@ -1115,11 +1185,29 @@ const calculatePayrollComponentProration = (input: {
     input.prorationMethod === 'calendar_days'
       ? input.attendanceSummary.calendarDays
       : input.prorationMethod === 'working_days'
-        ? input.attendanceSummary.scheduledWorkingDays
+        ? input.attendanceSummary.fullPeriodScheduledWorkingDays ??
+          input.attendanceSummary.scheduledWorkingDays
         : 30;
-  const lopDeduction =
-    divisor > 0 ? Number((monthlyAmount * (lopDays / divisor)).toFixed(2)) : 0;
-  const creditedAmount = Number(Math.max(0, monthlyAmount - lopDeduction).toFixed(2));
+  const salaryEligibleDays =
+    input.prorationMethod === 'working_days'
+      ? input.attendanceSummary.salaryEligibleWorkingDays ??
+        input.attendanceSummary.workingDayPayableDays + input.attendanceSummary.holidayDays
+      : input.attendanceSummary.salaryEligibleCalendarDays ??
+        input.attendanceSummary.calendarDayPayableDays;
+  const creditedAmount = joiningProrationApplied
+    ? Number(
+        Math.min(
+          Math.max(0, monthlyAmount),
+          divisor > 0 ? Math.max(0, monthlyAmount * (salaryEligibleDays / divisor)) : 0
+        ).toFixed(2)
+      )
+    : Number(
+        Math.max(
+          0,
+          monthlyAmount - (divisor > 0 ? monthlyAmount * (lopDays / divisor) : 0)
+        ).toFixed(2)
+      );
+  const lopDeduction = Number(Math.max(0, monthlyAmount - creditedAmount).toFixed(2));
 
   return {
     prorationMethod: input.prorationMethod,
@@ -1127,6 +1215,8 @@ const calculatePayrollComponentProration = (input: {
     lopDays: Number(lopDays.toFixed(2)),
     divisor,
     lopDeduction,
+    salaryEligibleDays: Number(salaryEligibleDays.toFixed(2)),
+    joiningProrationApplied,
     creditedAmount
   };
 };
@@ -1428,6 +1518,28 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
 
     const workingDateKeys = new Set<string>();
     const offDayKeys = new Set<string>();
+    const fullPeriodScheduledWorkingDateKeys = new Set<string>();
+
+    if (scheduleContextMap) {
+      for (
+        let cursor = period.startDate;
+        cursor <= period.endDate;
+        cursor = addUtcDays(cursor, 1)
+      ) {
+        const businessDateKey = getPayrollBusinessDateKey(cursor);
+        if (scheduleContextMap.get(businessDateKey)?.scheduleDay.enabled) {
+          fullPeriodScheduledWorkingDateKeys.add(businessDateKey);
+        }
+      }
+    } else {
+      for (
+        let cursor = period.startDate;
+        cursor <= period.endDate;
+        cursor = addUtcDays(cursor, 1)
+      ) {
+        fullPeriodScheduledWorkingDateKeys.add(getPayrollBusinessDateKey(cursor));
+      }
+    }
 
     if (scheduleContextMap) {
       for (
@@ -1459,6 +1571,12 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
     );
     const workingDays = Math.max(0, effectiveWorkingDateKeys.size);
     const offDays = offDayKeys.size;
+    const employmentWindowCalendarDays = getDayOverlapCount(
+      employeeStartDate,
+      employeeEndDate,
+      period.startDate,
+      period.endDate
+    );
     const sortedEmployeeAttendanceDays = [...employeeAttendanceDays].sort((left, right) =>
       left.businessDateKey.localeCompare(right.businessDateKey)
     );
@@ -1591,7 +1709,11 @@ const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) =>
       employeeCode: employee.employeeCode ?? null,
       monthDays,
       workingDays,
+      fullPeriodScheduledWorkingDays: fullPeriodScheduledWorkingDateKeys.size,
       offDays,
+      employmentWindowStart: employeeStartDate.toISOString(),
+      employmentWindowEnd: employeeEndDate.toISOString(),
+      employmentWindowCalendarDays,
       joiningAdjustmentDays,
       exitAdjustmentDays,
       presentDays,
@@ -3585,6 +3707,8 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
         lopDays: number;
         divisor: number;
         lopDeduction: number;
+        salaryEligibleDays: number;
+        joiningProrationApplied: boolean;
         creditedAmount: number;
         amount: number;
         prorateForLossOfPay: boolean;
@@ -3624,6 +3748,8 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           lopDays: proratedAmount.lopDays,
           divisor: proratedAmount.divisor,
           lopDeduction: proratedAmount.lopDeduction,
+          salaryEligibleDays: proratedAmount.salaryEligibleDays,
+          joiningProrationApplied: proratedAmount.joiningProrationApplied,
           plannedAmount: roundedPlannedAmount,
           creditedAmount: proratedAmount.creditedAmount,
           amount: proratedAmount.creditedAmount
@@ -3648,6 +3774,8 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           lopDays: 0,
           divisor: 0,
           lopDeduction: 0,
+          salaryEligibleDays: 0,
+          joiningProrationApplied: false,
           prorateForLossOfPay: false,
           plannedAmount: 0,
           creditedAmount: Number(value.toFixed(2)),
@@ -3842,6 +3970,8 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
             lopDays?: number;
             divisor?: number;
             lopDeduction?: number;
+            salaryEligibleDays?: number;
+            joiningProrationApplied?: boolean;
             creditedAmount: number;
             amount: number;
           }>;

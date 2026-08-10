@@ -36,6 +36,7 @@ type PayrollRunDetail = {
       monthDays?: number;
       calendarDays?: number;
       scheduledWorkingDays?: number;
+      fullPeriodScheduledWorkingDays?: number;
       workingDays?: number;
       offDays?: number;
       weeklyOffDays?: number;
@@ -45,6 +46,12 @@ type PayrollRunDetail = {
       workingDayLopDays?: number;
       calendarDayPayableDays?: number;
       calendarDayLopDays?: number;
+      employmentWindowStart?: string;
+      employmentWindowEnd?: string;
+      employmentWindowCalendarDays?: number;
+      preJoiningNonServiceDays?: number;
+      salaryEligibleCalendarDays?: number;
+      salaryEligibleWorkingDays?: number;
       joiningAdjustmentDays?: number;
       exitAdjustmentDays?: number;
       halfDayDays?: number;
@@ -75,6 +82,8 @@ type PayrollRunDetail = {
         lopDays?: number;
         divisor?: number;
         lopDeduction?: number;
+        salaryEligibleDays?: number;
+        joiningProrationApplied?: boolean;
         plannedAmount: number;
         creditedAmount: number;
         amount: number;
@@ -582,6 +591,17 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
 
                             const getLineBasisText = (line: PayrollCalculationLine) => {
                               if (line.componentType === 'earning' && (line.divisor ?? 0) > 0) {
+                                if (line.joiningProrationApplied) {
+                                  return [
+                                    `Monthly amount: ${formatMoney(line.monthlyAmount ?? line.plannedAmount)}`,
+                                    `Proration method: ${formatProrationMethod(line.prorationMethod ?? 'working_days')}`,
+                                    `Salary-eligible days: ${formatMoney(line.salaryEligibleDays ?? 0)}`,
+                                    `Divisor: ${formatMoney(line.divisor ?? 0)}`,
+                                    `Proration reduction: ${formatMoney(line.lopDeduction ?? 0)}`,
+                                    `Final credited amount: ${formatMoney(line.creditedAmount)}`
+                                  ].join(' | ');
+                                }
+
                                 return [
                                   `Monthly amount: ${formatMoney(line.monthlyAmount ?? line.plannedAmount)}`,
                                   `Proration method: ${formatProrationMethod(line.prorationMethod ?? 'working_days')}`,
@@ -684,8 +704,8 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                             {employee.attendanceSummary ? (
                               <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-4">
                                 <p>Calendar days: {employee.attendanceSummary.calendarDays ?? employee.attendanceSummary.monthDays ?? '-'}</p>
-                                <p>Scheduled working days: {employee.attendanceSummary.scheduledWorkingDays ?? employee.attendanceSummary.workingDays ?? '-'}</p>
-                                <p>Working days (effective): {employee.attendanceSummary.workingDays ?? '-'}</p>
+                                <p>Full-period working-day divisor: {employee.attendanceSummary.fullPeriodScheduledWorkingDays ?? employee.attendanceSummary.scheduledWorkingDays ?? '-'}</p>
+                                <p>Employment-window working days: {employee.attendanceSummary.workingDays ?? '-'}</p>
                                 <p>Weekly off days: {employee.attendanceSummary.weeklyOffDays ?? employee.attendanceSummary.offDays ?? '-'}</p>
                                 <p>Present days (full-day only): {employee.attendanceSummary.presentDays ?? '-'}</p>
                                 <p>Half day days: {employee.attendanceSummary.halfDayDays ?? '-'}</p>
@@ -699,7 +719,9 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                                 <p>Late marks: {employee.attendanceSummary.lateMarkCount ?? '-'}</p>
                                 <p>Absent days: {employee.attendanceSummary.absentDays ?? '-'}</p>
                                 <p>Holiday days: {employee.attendanceSummary.holidayDays ?? '-'}</p>
-                                <p>Join adjustment: {employee.attendanceSummary.joiningAdjustmentDays ?? 0}</p>
+                                <p>Pre-joining non-service days: {employee.attendanceSummary.preJoiningNonServiceDays ?? employee.attendanceSummary.joiningAdjustmentDays ?? 0}</p>
+                                <p>Salary-eligible calendar days: {employee.attendanceSummary.salaryEligibleCalendarDays ?? employee.attendanceSummary.calendarDayPayableDays ?? '-'}</p>
+                                <p>Salary-eligible working days: {employee.attendanceSummary.salaryEligibleWorkingDays ?? employee.attendanceSummary.workingDayPayableDays ?? '-'}</p>
                                 <p>Exit adjustment: {employee.attendanceSummary.exitAdjustmentDays ?? 0}</p>
                               </div>
                             ) : null}
@@ -769,7 +791,9 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                                                       onClick={() => {
                                                         const monthlyAmount = line.monthlyAmount ?? line.plannedAmount;
                                                         const formula = isProratedEarning
-                                                          ? 'LOP deduction = Monthly amount x (LOP days / divisor); final credited amount = Monthly amount - LOP deduction'
+                                                          ? line.joiningProrationApplied
+                                                            ? 'Joining-period amount = Monthly amount x (salary-eligible days / divisor)'
+                                                            : 'LOP deduction = Monthly amount x (LOP days / divisor); final credited amount = Monthly amount - LOP deduction'
                                                           : line.componentType === 'deduction'
                                                             ? line.calculationMode === 'fixed'
                                                               ? 'Deduction value = Fixed deduction amount'
@@ -790,8 +814,14 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                                                             value: formatProrationMethod(line.prorationMethod ?? 'working_days')
                                                           },
                                                           { label: 'LOP days', value: formatMoney(line.lopDays ?? 0) },
+                                                          ...(line.joiningProrationApplied
+                                                            ? [{ label: 'Salary-eligible days', value: formatMoney(line.salaryEligibleDays ?? 0) }]
+                                                            : []),
                                                           { label: 'Divisor', value: formatMoney(line.divisor ?? 0) },
-                                                          { label: 'LOP deduction', value: formatMoney(line.lopDeduction ?? 0) },
+                                                          {
+                                                            label: line.joiningProrationApplied ? 'Proration reduction' : 'LOP deduction',
+                                                            value: formatMoney(line.lopDeduction ?? 0)
+                                                          },
                                                           { label: 'Final credited amount', value: formatMoney(line.creditedAmount) }
                                                         ]
                                                       : line.componentType === 'deduction'
@@ -811,11 +841,17 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                                                           ];
 
                                                     const example = isProratedEarning
-                                                      ? `Example: ${formatMoney(monthlyAmount)} x (${formatMoney(
-                                                          line.lopDays ?? 0
-                                                        )} / ${formatMoney(line.divisor ?? 0)}) = ${formatMoney(
-                                                          line.lopDeduction ?? 0
-                                                        )}; credited amount = ${formatMoney(line.creditedAmount)}`
+                                                      ? line.joiningProrationApplied
+                                                        ? `Example: ${formatMoney(monthlyAmount)} x (${formatMoney(
+                                                            line.salaryEligibleDays ?? 0
+                                                          )} / ${formatMoney(line.divisor ?? 0)}) = ${formatMoney(
+                                                            line.creditedAmount
+                                                          )}`
+                                                        : `Example: ${formatMoney(monthlyAmount)} x (${formatMoney(
+                                                            line.lopDays ?? 0
+                                                          )} / ${formatMoney(line.divisor ?? 0)}) = ${formatMoney(
+                                                            line.lopDeduction ?? 0
+                                                          )}; credited amount = ${formatMoney(line.creditedAmount)}`
                                                       : line.componentType === 'deduction'
                                                         ? line.calculationMode === 'fixed'
                                                           ? `Example: a fixed deduction amount of ${formatMoney(
@@ -969,7 +1005,9 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
                     Calendar-day LOP
                   </p>
-                  <p className="font-semibold text-slate-900">Working-day LOP plus join and exit adjustments.</p>
+                  <p className="font-semibold text-slate-900">
+                    Actual unpaid absence inside the employment window. Pre-joining days are shown separately and are not LOP.
+                  </p>
                 </div>
                 <div className="space-y-1">
                   <p className="text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--text-soft)]">
