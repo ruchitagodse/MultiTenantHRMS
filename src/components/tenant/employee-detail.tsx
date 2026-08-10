@@ -3,7 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
+import { ExitSettlementWorkspace } from '@/components/tenant/exit-settlement-workspace';
+import { ExitDocumentsWorkspace } from '@/components/tenant/exit-documents-workspace';
+import { buildEmployeeLeaveBalanceSummaryRows } from '@/components/tenant/employee-leave-balance-summary';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 import { LeaveImportPanel } from '@/components/tenant/leave-import-panel';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
@@ -15,12 +19,22 @@ import {
 } from '@/shared/config/timezones';
 import { formatDisplayDate } from '@/shared/config/date-display';
 import {
+  DOCUMENT_UPLOAD_ACCEPT,
+  DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL,
+  DOCUMENT_UPLOAD_MAX_SIZE_LABEL,
+  getDocumentUploadValidationError
+} from '@/shared/documents/document-upload-policy';
+import {
   createEmptyPhoneInputValue,
   normalizeInternationalPhoneInput,
   parseStoredPhoneNumber,
   type InternationalPhoneInputValue
 } from '@/shared/phone-number';
 import { EmployeePhotoUploader } from '@/components/shared/employee-photo-uploader';
+import {
+  GeneratedPayslipDocument,
+  type GeneratedPayslipProfile
+} from '@/components/shared/generated-payslip-document';
 
 type DepartmentOption = {
   id: string;
@@ -40,6 +54,14 @@ type OfficeOption = {
 type JobTitleOption = {
   id: string;
   title: string;
+  description: string | null;
+  status: 'active' | 'archived';
+};
+
+type EmployeeBandOption = {
+  id: string;
+  code: string;
+  name: string;
   description: string | null;
   status: 'active' | 'archived';
 };
@@ -83,6 +105,7 @@ const normalizeEmploymentOptions = (
   departments: options?.departments ?? [],
   offices: options?.offices ?? [],
   jobTitles: options?.jobTitles ?? [],
+  employeeBands: options?.employeeBands ?? [],
   managers: (options?.managers ?? []).filter((manager) => manager.id !== currentEmployeeId),
   employmentTypes:
     options?.employmentTypes && options.employmentTypes.length > 0
@@ -251,6 +274,10 @@ type PersonalTabData = {
   spouseDateOfBirth: string | null;
   marriageAnniversaryDate: string | null;
   bloodGroup: string | null;
+};
+
+type HealthTabData = {
+  bloodGroup: string | null;
   medicalContactPersonName: string | null;
   emergencyMedicalContactNumber: string | null;
   medicalConditions: string | null;
@@ -275,6 +302,13 @@ type EmploymentTabData = {
   joinDate: string | null;
   tenureLabel: string | null;
   joiningCompanyName: string | null;
+  employeeBandId: string | null;
+  employeeBand: {
+    id: string;
+    code: string;
+    name: string;
+    status: 'active' | 'archived';
+  } | null;
   designation: string | null;
   office: string | null;
   workMode: 'wfo' | 'wfh' | 'hybrid' | null;
@@ -290,6 +324,34 @@ type EmploymentTabData = {
     name: string;
   } | null;
   employeeStatus: EmployeeStatus;
+};
+
+type EmployeeBandHistoryItem = {
+  id: string;
+  tenantId: string;
+  employeeId: string;
+  employeeBandId: string;
+  effectiveFrom: string;
+  effectiveTo: string | null;
+  reason: string | null;
+  changedByMembershipId: string | null;
+  createdAt: string;
+  updatedAt: string;
+  employeeBand: {
+    id: string;
+    tenantId: string;
+    code: string;
+    name: string;
+    description: string | null;
+    status: 'active' | 'archived';
+    minSalary: number | null;
+    maxSalary: number | null;
+    policyNotes: string | null;
+    metadataJson: unknown;
+    employeeCount?: number;
+    createdAt: string | Date;
+    updatedAt: string | Date;
+  };
 };
 
 type LeaveBalanceSummary = {
@@ -380,7 +442,15 @@ type EmployeeLeaveTabData = {
 };
 
 type LeaveOpeningBalanceForm = {
+  bucketId: string;
   openingBalance: string;
+  reason: string;
+};
+
+type LeaveManualAdjustmentForm = {
+  action: 'add' | 'reduce';
+  bucketId: string;
+  quantity: string;
   reason: string;
 };
 
@@ -412,6 +482,14 @@ type ExitTabData = {
   fullAndFinalSettlementDate: string | null;
   experienceLetterSerialNumber: string | null;
   relievingLetterSerialNumber: string | null;
+};
+
+type LinkedExitCase = {
+  id: string;
+  exitReason: string;
+  status: string;
+  confirmedLastWorkingDay: string | null;
+  ownerName: string | null;
 };
 
 type SettingsTabData = {
@@ -446,8 +524,25 @@ type EmployeeEditorOptions = {
   departments: DepartmentOption[];
   offices: OfficeOption[];
   jobTitles: JobTitleOption[];
+  employeeBands: EmployeeBandOption[];
   managers: ManagerOption[];
   employmentTypes: EmploymentTypeOption[];
+};
+
+type EmployeeRejoinHistoryItem = {
+  id: string;
+  displayName: string;
+  email: string;
+  employeeCode: string | null;
+  employeeStatus: EmployeeStatus;
+  employmentStatus: EmploymentStatus;
+  joinDate: string | null;
+  archivedAt: string | null;
+};
+
+type EmployeeRejoinHistoryResponse = {
+  employee: EmployeeRejoinHistoryItem | null;
+  history: EmployeeRejoinHistoryItem[];
 };
 
 export type EmployeeDetailInitialData = {
@@ -465,7 +560,10 @@ type EmployeeTabDataResponse = {
   shell: EmployeeShellResponse;
   general?: GeneralTabData;
   personal?: PersonalTabData;
+  health?: HealthTabData;
   employment?: EmploymentTabData;
+  currentEmployeeBand?: EmployeeBandHistoryItem | null;
+  bandHistory?: EmployeeBandHistoryItem[];
   manager?: ManagerOption | null;
   compliance?: ComplianceTabData;
   banking?: BankingTabData;
@@ -483,6 +581,8 @@ type PayrollSummaryLine = {
   componentCode: string;
   componentType: 'earning' | 'deduction';
   calculationMode: 'fixed' | 'formula' | 'input_based';
+  plannedAmount: number;
+  creditedAmount: number;
   amount: number;
 };
 
@@ -635,6 +735,9 @@ type EmploymentForm = {
   employeeCode: string;
   joinDate: string;
   joiningCompanyName: string;
+  employeeBandId: string;
+  bandEffectiveFrom: string;
+  bandChangeReason: string;
   designation: string;
   departmentId: string;
   office: string;
@@ -728,8 +831,9 @@ type SettingsForm = {
 };
 
 type ScheduleOverrideForm = {
-  workScheduleId: string;
-  effectiveFrom: string;
+    workScheduleId: string;
+    effectiveFrom: string;
+    effectiveTo: string;
 };
 
 type DocumentForm = {
@@ -754,15 +858,64 @@ type PayrollAssignment = {
   monthlyGross: number;
   monthlyCtc: number | null;
   isActive: boolean;
+  recurringInputValues: Array<{
+    id: string;
+    salaryComponentId: string;
+    amount: number;
+    createdAt: string;
+    updatedAt: string;
+  }>;
   salaryStructure: {
     id: string;
     name: string;
+    description: string | null;
+    isActive: boolean;
+    createdAt: string;
+    updatedAt: string;
+    components: Array<{
+      id: string;
+      amountOrPercent: number;
+      valueMode: 'amount' | 'percent';
+      sortOrder: number;
+      salaryComponent: {
+        id: string;
+        name: string;
+        code: string;
+        componentType: 'earning' | 'deduction';
+        calculationMode: 'fixed' | 'formula' | 'input_based';
+        inputBehavior: 'per_payroll' | 'employee_recurring' | null;
+        isTaxable: boolean;
+        isProratable: boolean;
+        isActive: boolean;
+      };
+    }>;
   } | null;
 };
 
 type PayrollStructureOption = {
   id: string;
   name: string;
+  description: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  components: Array<{
+    id: string;
+    amountOrPercent: number;
+    valueMode: 'amount' | 'percent';
+    sortOrder: number;
+    salaryComponent: {
+      id: string;
+      name: string;
+      code: string;
+      componentType: 'earning' | 'deduction';
+      calculationMode: 'fixed' | 'formula' | 'input_based';
+      inputBehavior: 'per_payroll' | 'employee_recurring' | null;
+      isTaxable: boolean;
+      isProratable: boolean;
+      isActive: boolean;
+    };
+  }>;
 };
 
 type PayrollAssignmentForm = {
@@ -771,6 +924,7 @@ type PayrollAssignmentForm = {
   effectiveTo: string;
   monthlyGross: string;
   monthlyCtc: string;
+  recurringInputValues: Record<string, string>;
 };
 
 type TabState = {
@@ -848,6 +1002,7 @@ const parseApiErrorResponse = async (response: Response): Promise<ApiErrorRespon
 const tabs = [
   { value: 'general', label: 'General' },
   { value: 'personal', label: 'Personal' },
+  { value: 'health', label: 'Health' },
   { value: 'employment', label: 'Employment' },
   { value: 'compliance', label: 'Compliance' },
   { value: 'banking', label: 'Banking' },
@@ -865,6 +1020,7 @@ type EmployeeTab = (typeof tabs)[number]['value'];
 type EditControlledTab =
   | 'general'
   | 'personal'
+  | 'health'
   | 'employment'
   | 'compliance'
   | 'banking'
@@ -877,6 +1033,7 @@ type EditControlledTab =
 const createInitialEditState = (): Record<EditControlledTab, boolean> => ({
   general: false,
   personal: false,
+  health: false,
   employment: false,
   compliance: false,
   banking: false,
@@ -918,12 +1075,14 @@ const renderEditModeActions = ({
   isEditing,
   saving,
   onStartEdit,
-  onCancelEdit
+  onCancelEdit,
+  canEdit = true
 }: {
   isEditing: boolean;
   saving: boolean;
   onStartEdit: () => void;
   onCancelEdit: () => void;
+  canEdit?: boolean;
 }) =>
   isEditing ? (
     <button
@@ -933,6 +1092,14 @@ const renderEditModeActions = ({
       className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
     >
       Cancel
+    </button>
+  ) : !canEdit ? (
+    <button
+      type="button"
+      disabled
+      className="btn-secondary cursor-not-allowed opacity-60"
+    >
+      History only
     </button>
   ) : (
     <button type="button" onClick={onStartEdit} className="btn-secondary">
@@ -1021,15 +1188,21 @@ export function EmployeeDetail({
     departments: [],
     offices: [],
     jobTitles: [],
+    employeeBands: [],
     managers: [],
     employmentTypes: EMPLOYMENT_TYPE_OPTIONS
   });
+  const [currentEmployeeBand, setCurrentEmployeeBand] = useState<EmployeeBandHistoryItem | null>(null);
+  const [employeeBandHistory, setEmployeeBandHistory] = useState<EmployeeBandHistoryItem[]>([]);
   const [editingTabs, setEditingTabs] = useState<Record<EditControlledTab, boolean>>(
     createInitialEditState
   );
   const [pendingConfirmation, setPendingConfirmation] = useState<PendingConfirmation | null>(
     null
   );
+  const [rejoinHistory, setRejoinHistory] = useState<EmployeeRejoinHistoryItem[]>([]);
+  const [rejoinHistoryLoading, setRejoinHistoryLoading] = useState(false);
+  const [rejoinHistoryError, setRejoinHistoryError] = useState<string | null>(null);
   const [tabState, setTabState] = useState<Record<EmployeeTab, TabState>>({
     general: {
       loaded: Boolean(initialGeneral),
@@ -1037,6 +1210,7 @@ export function EmployeeDetail({
       error: null
     },
     personal: { loaded: false, loading: false, error: null },
+    health: { loaded: false, loading: false, error: null },
     employment: { loaded: false, loading: false, error: null },
     compliance: { loaded: false, loading: false, error: null },
     banking: { loaded: false, loading: false, error: null },
@@ -1048,6 +1222,16 @@ export function EmployeeDetail({
     scheduleOverride: { loaded: false, loading: false, error: null },
     assets: { loaded: false, loading: false, error: null }
   });
+  const currentCycle = useMemo(() => {
+    const activeCycle = rejoinHistory.find(
+      (entry) => entry.employeeStatus === 'active' && entry.employmentStatus === 'active'
+    );
+
+    return activeCycle ?? rejoinHistory[rejoinHistory.length - 1] ?? null;
+  }, [rejoinHistory]);
+  const isHistoricalRecord = rejoinHistory.length > 1 && currentCycle?.id !== employeeId;
+  const historicalRecordMessage =
+    'You are viewing a historical employee cycle. Open the current cycle to edit this employee.';
 
   const [generalForm, setGeneralForm] = useState<GeneralForm>({
     namePrefix: (initialGeneral?.namePrefix ?? ''),
@@ -1094,10 +1278,45 @@ export function EmployeeDetail({
     sleepTime: '',
     medicalNotes: ''
   });
+  const [healthForm, setHealthForm] = useState<PersonalForm>({
+    professionalReferences: [],
+    parentGuardianName: '',
+    parentGuardianPhone: createEmptyPhoneField(),
+    parentGuardianDateOfBirth: '',
+    secondParentGuardianName: '',
+    secondParentGuardianPhone: createEmptyPhoneField(),
+    secondParentGuardianDateOfBirth: '',
+    maritalStatus: '',
+    spouseName: '',
+    spouseContactNumber: createEmptyPhoneField(),
+    spouseDateOfBirth: '',
+    marriageAnniversaryDate: '',
+    bloodGroup: '',
+    medicalContactPersonName: '',
+    emergencyMedicalContactNumber: createEmptyPhoneField(),
+    medicalConditions: '',
+    allergies: '',
+    currentMedicationsOrSupplements: '',
+    pastSurgeriesOrProcedures: '',
+    mentalHealthHistory: '',
+    immunizationStatus: '',
+    tobaccoUse: '',
+    tobaccoFrequencyType: '',
+    alcoholUse: '',
+    alcoholFrequencyQuantity: '',
+    exerciseFrequency: '',
+    exerciseRoutineDetails: '',
+    wakeUpTime: '',
+    sleepTime: '',
+    medicalNotes: ''
+  });
   const [employmentForm, setEmploymentForm] = useState<EmploymentForm>({
     employeeCode: '',
     joinDate: '',
     joiningCompanyName: '',
+    employeeBandId: '',
+    bandEffectiveFrom: '',
+    bandChangeReason: '',
     designation: '',
     departmentId: '',
     office: '',
@@ -1130,7 +1349,14 @@ export function EmployeeDetail({
   const [cancelledChequeFile, setCancelledChequeFile] = useState<File | null>(null);
   const [leaveData, setLeaveData] = useState<EmployeeLeaveTabData | null>(null);
   const [leaveOpeningBalanceForm, setLeaveOpeningBalanceForm] = useState<LeaveOpeningBalanceForm>({
+    bucketId: '',
     openingBalance: '',
+    reason: ''
+  });
+  const [leaveManualAdjustmentForm, setLeaveManualAdjustmentForm] = useState<LeaveManualAdjustmentForm>({
+    action: 'add',
+    bucketId: '',
+    quantity: '',
     reason: ''
   });
   const [exitForm, setExitForm] = useState<ExitForm>({
@@ -1141,6 +1367,7 @@ export function EmployeeDetail({
     experienceLetterSerialNumber: '',
     relievingLetterSerialNumber: ''
   });
+  const [linkedExitCase, setLinkedExitCase] = useState<LinkedExitCase | null>(null);
   const [settingsForm, setSettingsForm] = useState<SettingsForm>({
     loginAccessEnabled: false,
     loginEmail: initialGeneral?.workEmail ?? '',
@@ -1156,7 +1383,8 @@ export function EmployeeDetail({
   const [workSchedules, setWorkSchedules] = useState<WorkScheduleOption[]>([]);
   const [scheduleForm, setScheduleForm] = useState<ScheduleOverrideForm>({
     workScheduleId: '',
-    effectiveFrom: new Date().toISOString().slice(0, 10)
+    effectiveFrom: new Date().toISOString().slice(0, 10),
+    effectiveTo: ''
   });
   const [documentCategories, setDocumentCategories] = useState<EmployeeDocumentCategory[]>([]);
   const [documents, setDocuments] = useState<EmployeeDocument[]>([]);
@@ -1176,14 +1404,78 @@ export function EmployeeDetail({
   const [payrollStructures, setPayrollStructures] = useState<PayrollStructureOption[]>([]);
   const [legacyPayslips, setLegacyPayslips] = useState<EmployeePayslip[]>([]);
   const [generatedPayslips, setGeneratedPayslips] = useState<GeneratedPayrollPayslip[]>([]);
+  const [payslipProfile, setPayslipProfile] = useState<GeneratedPayslipProfile | null>(null);
   const [expandedGeneratedPayslipId, setExpandedGeneratedPayslipId] = useState<string | null>(null);
+  const [payrollEditingAssignmentId, setPayrollEditingAssignmentId] = useState<string | null>(null);
   const [payrollForm, setPayrollForm] = useState<PayrollAssignmentForm>({
     salaryStructureId: '',
     effectiveFrom: new Date().toISOString().slice(0, 10),
     effectiveTo: '',
     monthlyGross: '',
-    monthlyCtc: ''
+    monthlyCtc: '',
+    recurringInputValues: {}
   });
+
+  const getRecurringComponentsForStructure = useCallback(
+    (structure?: PayrollStructureOption | null) =>
+      structure?.components.filter(
+        (component) =>
+          component.salaryComponent.calculationMode === 'input_based' &&
+          component.salaryComponent.inputBehavior === 'employee_recurring'
+      ) ?? [],
+    []
+  );
+
+  const mergeRecurringInputValues = useCallback(
+    (structure?: PayrollStructureOption | null, currentValues: Record<string, string> = {}) => {
+      const nextValues: Record<string, string> = {};
+
+      getRecurringComponentsForStructure(structure).forEach((component) => {
+        nextValues[component.salaryComponent.id] = currentValues[component.salaryComponent.id] ?? '';
+      });
+
+      return nextValues;
+    },
+    [getRecurringComponentsForStructure]
+  );
+
+  const buildPayrollFormFromAssignment = useCallback(
+    (assignment?: PayrollAssignment | null): PayrollAssignmentForm => ({
+      salaryStructureId: assignment?.salaryStructureId ?? '',
+      effectiveFrom: assignment?.effectiveFrom ?? new Date().toISOString().slice(0, 10),
+      effectiveTo: assignment?.effectiveTo ?? '',
+      monthlyGross: assignment ? String(assignment.monthlyGross) : '',
+      monthlyCtc: assignment?.monthlyCtc?.toString() ?? '',
+      recurringInputValues:
+        assignment?.recurringInputValues.reduce<Record<string, string>>((acc, value) => {
+          acc[value.salaryComponentId] = value.amount.toString();
+          return acc;
+        }, {}) ?? {}
+    }),
+    []
+  );
+
+  const getPrimaryPayrollAssignment = useCallback((assignments: PayrollAssignment[]) => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const activeAssignment = assignments.find((assignment) => {
+      if (!assignment.isActive) {
+        return false;
+      }
+
+      if (assignment.effectiveFrom > todayKey) {
+        return false;
+      }
+
+      if (assignment.effectiveTo && assignment.effectiveTo < todayKey) {
+        return false;
+      }
+
+      return true;
+    });
+    const fallbackAssignment = assignments.length > 0 ? assignments[0] : null;
+
+    return activeAssignment ?? fallbackAssignment;
+  }, []);
 
   const updateTabState = useCallback((tab: EmployeeTab, patch: Partial<TabState>) => {
     setTabState((current) => ({
@@ -1223,7 +1515,7 @@ export function EmployeeDetail({
             ),
             requestJson<{ documents: EmployeeDocument[]; archivedDocuments: EmployeeDocument[] }>(
               `/api/tenant/employees/${employeeId}/documents`
-            )
+            ),
           ]);
 
           setDocumentCategories(categoryResponse.categories);
@@ -1243,6 +1535,7 @@ export function EmployeeDetail({
             salaryStructures: PayrollStructureOption[];
             legacyPayslips: EmployeePayslip[];
             generatedPayslips: GeneratedPayrollPayslip[];
+            payslipProfile: GeneratedPayslipProfile;
           }>(
             `/api/tenant/payroll/salary-assignments?employeeId=${employeeId}`
           );
@@ -1250,24 +1543,32 @@ export function EmployeeDetail({
           setPayrollStructures(response.salaryStructures);
           setLegacyPayslips(response.legacyPayslips);
           setGeneratedPayslips(response.generatedPayslips);
-          setPayrollForm((current) => ({
-            ...current,
-            salaryStructureId: current.salaryStructureId || response.salaryStructures[0]?.id || ''
-          }));
+          setPayslipProfile(response.payslipProfile);
+          const currentAssignment = getPrimaryPayrollAssignment(response.assignments);
+          setPayrollEditingAssignmentId(null);
+          setPayrollForm(buildPayrollFormFromAssignment(currentAssignment));
         } else if (tab === 'leave') {
           const response = await requestJson<EmployeeTabDataResponse>(
-            `/api/tenant/employees/${employeeId}?tab=leave`
+            `/api/tenant/employees/${employeeId}/leave`
           );
+          const defaultBucketId = response.leave?.bucketBalances[0]?.bucketId ?? '';
           setEmployeeShell(response.shell);
           setLeaveData(response.leave ?? null);
           setLeaveOpeningBalanceForm({
+            bucketId: defaultBucketId,
             openingBalance: response.leave?.balance.openingBalance.toString() ?? '',
+            reason: ''
+          });
+          setLeaveManualAdjustmentForm({
+            action: 'add',
+            bucketId: defaultBucketId,
+            quantity: '',
             reason: ''
           });
         } else if (tab === 'scheduleOverride') {
           const [scheduleResponse, optionsResponse] = await Promise.all([
             requestJson<EmployeeTabDataResponse>(
-              `/api/tenant/employees/${employeeId}?tab=scheduleOverride`
+              `/api/tenant/employees/${employeeId}/schedule-override`
             ),
             requestJson<{ workSchedules: WorkScheduleOption[] }>('/api/tenant/work-schedules')
           ]);
@@ -1279,13 +1580,24 @@ export function EmployeeDetail({
           );
           setScheduleForm({
             workScheduleId: scheduleResponse.resolvedWorkSchedule?.workSchedule.id ?? '',
-            effectiveFrom: new Date().toISOString().slice(0, 10)
+            effectiveFrom:
+              scheduleResponse.resolvedWorkSchedule?.source === 'employee'
+                ? scheduleResponse.resolvedWorkSchedule.effectiveFrom.slice(0, 10)
+                : new Date().toISOString().slice(0, 10),
+            effectiveTo:
+              scheduleResponse.resolvedWorkSchedule?.source === 'employee'
+                ? (scheduleResponse.resolvedWorkSchedule.effectiveTo?.slice(0, 10) ?? '')
+                : ''
           });
         } else {
-          const querySuffix =
-            tab === 'employment' ? '?tab=employment&includeOptions=1' : `?tab=${tab}`;
+          const tabPath =
+            tab === 'employment'
+              ? 'employment?includeOptions=1'
+              : tab === 'health'
+                ? 'health'
+                : tab;
           const response = await requestJson<EmployeeTabDataResponse>(
-            `/api/tenant/employees/${employeeId}${querySuffix}`
+            `/api/tenant/employees/${employeeId}/${tabPath}`
           );
 
           setEmployeeShell(response.shell);
@@ -1293,7 +1605,7 @@ export function EmployeeDetail({
           if (tab === 'general' && response.general) {
             setGeneralForm({
               namePrefix: response.general.namePrefix ?? '',
-              professionalReferences: (response.general.professionalReferences ?? []).map(
+              professionalReferences: response.general.professionalReferences.map(
                 normalizeProfessionalReferenceForm
               ),
               firstName: response.general.firstName ?? '',
@@ -1310,7 +1622,7 @@ export function EmployeeDetail({
 
           if (tab === 'personal' && response.personal) {
             setPersonalForm({
-              professionalReferences: (response.personal.professionalReferences ?? []).map(
+              professionalReferences: response.personal.professionalReferences.map(
                 normalizeProfessionalReferenceForm
               ),
               parentGuardianName: response.personal.parentGuardianName ?? '',
@@ -1330,26 +1642,51 @@ export function EmployeeDetail({
               marriageAnniversaryDate:
                 response.personal.marriageAnniversaryDate?.slice(0, 10) ?? '',
               bloodGroup: response.personal.bloodGroup ?? '',
-              medicalContactPersonName: response.personal.medicalContactPersonName ?? '',
-              emergencyMedicalContactNumber:
-                normalizePhoneField(response.personal.emergencyMedicalContactNumber),
-              medicalConditions: response.personal.medicalConditions ?? '',
-              allergies: response.personal.allergies ?? '',
-              currentMedicationsOrSupplements:
-                response.personal.currentMedicationsOrSupplements ?? '',
-              pastSurgeriesOrProcedures: response.personal.pastSurgeriesOrProcedures ?? '',
-              mentalHealthHistory: response.personal.mentalHealthHistory ?? '',
-              immunizationStatus: response.personal.immunizationStatus ?? '',
-              tobaccoUse: response.personal.tobaccoUse ?? '',
-              tobaccoFrequencyType: response.personal.tobaccoFrequencyType ?? '',
-              alcoholUse: response.personal.alcoholUse ?? '',
-              alcoholFrequencyQuantity: response.personal.alcoholFrequencyQuantity ?? '',
-              exerciseFrequency: response.personal.exerciseFrequency ?? '',
-              exerciseRoutineDetails: response.personal.exerciseRoutineDetails ?? '',
-              wakeUpTime: response.personal.wakeUpTime ?? '',
-              sleepTime: response.personal.sleepTime ?? '',
-              medicalNotes: response.personal.medicalNotes ?? ''
+              medicalContactPersonName: '',
+              emergencyMedicalContactNumber: normalizePhoneField(''),
+              medicalConditions: '',
+              allergies: '',
+              currentMedicationsOrSupplements: '',
+              pastSurgeriesOrProcedures: '',
+              mentalHealthHistory: '',
+              immunizationStatus: '',
+              tobaccoUse: '',
+              tobaccoFrequencyType: '',
+              alcoholUse: '',
+              alcoholFrequencyQuantity: '',
+              exerciseFrequency: '',
+              exerciseRoutineDetails: '',
+              wakeUpTime: '',
+              sleepTime: '',
+              medicalNotes: ''
             });
+          }
+
+          if (tab === 'health' && response.health) {
+            setHealthForm((current) => ({
+              ...current,
+              bloodGroup: response.health?.bloodGroup ?? '',
+              medicalContactPersonName: response.health?.medicalContactPersonName ?? '',
+              emergencyMedicalContactNumber: normalizePhoneField(
+                response.health?.emergencyMedicalContactNumber
+              ),
+              medicalConditions: response.health?.medicalConditions ?? '',
+              allergies: response.health?.allergies ?? '',
+              currentMedicationsOrSupplements:
+                response.health?.currentMedicationsOrSupplements ?? '',
+              pastSurgeriesOrProcedures: response.health?.pastSurgeriesOrProcedures ?? '',
+              mentalHealthHistory: response.health?.mentalHealthHistory ?? '',
+              immunizationStatus: response.health?.immunizationStatus ?? '',
+              tobaccoUse: response.health?.tobaccoUse ?? '',
+              tobaccoFrequencyType: response.health?.tobaccoFrequencyType ?? '',
+              alcoholUse: response.health?.alcoholUse ?? '',
+              alcoholFrequencyQuantity: response.health?.alcoholFrequencyQuantity ?? '',
+              exerciseFrequency: response.health?.exerciseFrequency ?? '',
+              exerciseRoutineDetails: response.health?.exerciseRoutineDetails ?? '',
+              wakeUpTime: response.health?.wakeUpTime ?? '',
+              sleepTime: response.health?.sleepTime ?? '',
+              medicalNotes: response.health?.medicalNotes ?? ''
+            }));
           }
 
           if (tab === 'employment' && response.employment) {
@@ -1357,6 +1694,12 @@ export function EmployeeDetail({
               employeeCode: response.employment.employeeCode ?? '',
               joinDate: response.employment.joinDate?.slice(0, 10) ?? '',
               joiningCompanyName: response.employment.joiningCompanyName ?? '',
+              employeeBandId: response.employment.employeeBandId ?? '',
+              bandEffectiveFrom:
+                response.currentEmployeeBand?.effectiveFrom?.slice(0, 10) ??
+                response.employment.joinDate?.slice(0, 10) ??
+                '',
+              bandChangeReason: response.currentEmployeeBand?.reason ?? '',
               designation: response.employment.designation ?? '',
               departmentId: response.employment.department?.id ?? '',
               office: response.employment.office ?? '',
@@ -1376,6 +1719,8 @@ export function EmployeeDetail({
                 response.employment.oneYearSalaryRevisionDate?.slice(0, 10) ?? '',
               employeeStatus: response.employment.employeeStatus
             });
+            setCurrentEmployeeBand(response.currentEmployeeBand ?? null);
+            setEmployeeBandHistory(response.bandHistory ?? []);
 
             if (response.options) {
               setEmploymentOptions(
@@ -1417,6 +1762,7 @@ export function EmployeeDetail({
           }
 
           if (tab === 'exit' && response.exit) {
+            setLinkedExitCase((response as any).exitCase ?? null);
             setExitForm({
               employmentStatus: response.exit.employmentStatus,
               resignationDate: response.exit.resignationDate?.slice(0, 10) ?? '',
@@ -1460,7 +1806,7 @@ export function EmployeeDetail({
         });
       }
     },
-    [employeeId, tabState, updateTabState]
+    [buildPayrollFormFromAssignment, employeeId, getPrimaryPayrollAssignment, tabState, updateTabState]
   );
 
   useEffect(() => {
@@ -1482,6 +1828,39 @@ export function EmployeeDetail({
       void loadTab('general', true);
     }
   }, [initialData, loadTab]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    setRejoinHistoryLoading(true);
+    setRejoinHistoryError(null);
+
+    startTransition(async () => {
+      try {
+        const response = await requestJson<EmployeeRejoinHistoryResponse>(
+          `/api/tenant/employees/${employeeId}/rejoin-history`
+        );
+
+        if (!cancelled) {
+          setRejoinHistory(response.history);
+        }
+      } catch (loadError) {
+        if (!cancelled) {
+          setRejoinHistoryError(
+            loadError instanceof Error ? loadError.message : 'Unable to load rejoin history'
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setRejoinHistoryLoading(false);
+        }
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [employeeId]);
 
   useEffect(() => {
     const timeoutId = window.setTimeout(() => {
@@ -1519,7 +1898,21 @@ export function EmployeeDetail({
     profilePhotoDownloadPending
   ]);
 
+  const blockHistoricalMutation = useCallback(
+    (tab: EmployeeTab, message = historicalRecordMessage) => {
+      setStatusMessage(message);
+      updateTabState(tab, { error: message });
+      return true;
+    },
+    [historicalRecordMessage, updateTabState]
+  );
+
   const startEditingTab = useCallback((tab: EditControlledTab) => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation(tab);
+      return;
+    }
+
     setStatusMessage(null);
     updateTabState(tab, { error: null });
     setEditingTabs((current) => ({
@@ -1527,7 +1920,28 @@ export function EmployeeDetail({
       ...current,
       [tab]: true
     }));
-  }, [updateTabState]);
+  }, [blockHistoricalMutation, isHistoricalRecord, updateTabState]);
+
+  const startPayrollEditing = useCallback(() => {
+    const currentAssignment = getPrimaryPayrollAssignment(payrollAssignments);
+    setPayrollEditingAssignmentId(currentAssignment ? currentAssignment.id : null);
+    setPayrollForm(buildPayrollFormFromAssignment(currentAssignment));
+    startEditingTab('payroll');
+  }, [
+    buildPayrollFormFromAssignment,
+    getPrimaryPayrollAssignment,
+    payrollAssignments,
+    startEditingTab
+  ]);
+
+  const editPayrollAssignment = useCallback(
+    (assignment: PayrollAssignment) => {
+      setPayrollEditingAssignmentId(assignment.id);
+      setPayrollForm(buildPayrollFormFromAssignment(assignment));
+      startEditingTab('payroll');
+    },
+    [buildPayrollFormFromAssignment, startEditingTab]
+  );
 
   const finishEditingTab = useCallback((tab: EditControlledTab) => {
     setEditingTabs((current) => ({
@@ -1541,6 +1955,10 @@ export function EmployeeDetail({
       finishEditingTab(tab);
       setStatusMessage(null);
       updateTabState(tab, { error: null });
+
+      if (tab === 'payroll') {
+        setPayrollEditingAssignmentId(null);
+      }
 
       if (tab === 'banking') {
         setCancelledChequeFile(null);
@@ -1592,6 +2010,11 @@ export function EmployeeDetail({
       body: Record<string, unknown>,
       successMessage: string
     ) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation(tab);
+        return;
+      }
+
       updateTabState(tab, { error: null });
       setStatusMessage(null);
       setSavingSection(tab);
@@ -1599,7 +2022,7 @@ export function EmployeeDetail({
       startTransition(async () => {
         try {
           const response = await requestJson<{ employee?: { displayName?: string } }>(
-            `/api/tenant/employees/${employeeId}`,
+            `/api/tenant/employees/${employeeId}/${tab}`,
             {
               method: 'PATCH',
               body: JSON.stringify(body)
@@ -1632,11 +2055,16 @@ export function EmployeeDetail({
         }
       });
     },
-    [employeeId, finishEditingTab, loadTab, updateTabState]
+    [blockHistoricalMutation, employeeId, finishEditingTab, isHistoricalRecord, loadTab, updateTabState]
   );
 
   const uploadProfilePhoto = useCallback(
     (file: File) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation(activeTab);
+        return;
+      }
+
       setStatusMessage(null);
 
       startTransition(async () => {
@@ -1665,10 +2093,15 @@ export function EmployeeDetail({
         }
       });
     },
-    [activeTab, employeeId, updateTabState]
+    [activeTab, blockHistoricalMutation, employeeId, isHistoricalRecord, updateTabState]
   );
 
   const removeProfilePhoto = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation(activeTab);
+      return;
+    }
+
     setStatusMessage(null);
 
     startTransition(async () => {
@@ -1696,9 +2129,14 @@ export function EmployeeDetail({
         });
       }
     });
-  }, [activeTab, employeeId, updateTabState]);
+  }, [activeTab, blockHistoricalMutation, employeeId, isHistoricalRecord, updateTabState]);
 
   const saveBankingSection = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('banking');
+      return;
+    }
+
     updateTabState('banking', { error: null });
     setStatusMessage(null);
     setSavingSection('banking');
@@ -1714,7 +2152,7 @@ export function EmployeeDetail({
     startTransition(async () => {
       try {
         await requestJson<{ employee?: { displayName?: string } }>(
-          `/api/tenant/employees/${employeeId}`,
+          `/api/tenant/employees/${employeeId}/banking`,
           {
             method: 'PATCH',
             body: JSON.stringify(payload)
@@ -1745,10 +2183,24 @@ export function EmployeeDetail({
         setSavingSection(null);
       }
     });
-  }, [bankingForm, cancelledChequeFile, employeeId, finishEditingTab, loadTab, updateTabState]);
+  }, [
+    bankingForm,
+    blockHistoricalMutation,
+    cancelledChequeFile,
+    employeeId,
+    finishEditingTab,
+    isHistoricalRecord,
+    loadTab,
+    updateTabState
+  ]);
 
   const saveEmployeeScheduleOverride = useCallback(
     (endExisting = false) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation('scheduleOverride');
+        return;
+      }
+
       updateTabState('scheduleOverride', { error: null });
       setStatusMessage(null);
       setSavingSection('scheduleOverride');
@@ -1766,11 +2218,28 @@ export function EmployeeDetail({
                 method: 'PATCH',
                 body: JSON.stringify({
                   action: 'end',
-                  effectiveTo: scheduleForm.effectiveFrom
+                  effectiveTo:
+                    scheduleForm.effectiveTo || new Date().toISOString().slice(0, 10)
                 })
               }
             );
             setStatusMessage('Employee schedule override ended.');
+          } else if (
+            resolvedWorkSchedule?.source === 'employee' &&
+            resolvedWorkSchedule.assignmentId
+          ) {
+            await requestJson(
+              `/api/tenant/work-schedule-assignments/${resolvedWorkSchedule.assignmentId}`,
+              {
+                method: 'PATCH',
+                body: JSON.stringify({
+                  workScheduleId: scheduleForm.workScheduleId,
+                  effectiveFrom: scheduleForm.effectiveFrom,
+                  effectiveTo: scheduleForm.effectiveTo || null
+                })
+              }
+            );
+            setStatusMessage('Employee schedule override updated.');
           } else {
             await requestJson('/api/tenant/work-schedule-assignments', {
               method: 'POST',
@@ -1778,7 +2247,8 @@ export function EmployeeDetail({
                 workScheduleId: scheduleForm.workScheduleId,
                 assigneeType: 'employee',
                 assigneeId: employeeId,
-                effectiveFrom: scheduleForm.effectiveFrom
+                effectiveFrom: scheduleForm.effectiveFrom,
+                effectiveTo: scheduleForm.effectiveTo || null
               })
             });
             setStatusMessage('Employee schedule override created.');
@@ -1804,12 +2274,20 @@ export function EmployeeDetail({
       loadTab,
       resolvedWorkSchedule,
       scheduleForm.effectiveFrom,
+      scheduleForm.effectiveTo,
       scheduleForm.workScheduleId,
-      updateTabState
+      updateTabState,
+      blockHistoricalMutation,
+      isHistoricalRecord
     ]
   );
 
   const openCreateDocumentForm = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     const defaultCategory = documentCategories[0];
     setDocumentFormMode('create');
     setEditingDocumentId(null);
@@ -1822,9 +2300,14 @@ export function EmployeeDetail({
     setDocumentDraftFiles([]);
     setDocumentRemovedAttachmentIds([]);
     setShowAddDocumentForm(true);
-  }, [documentCategories]);
+  }, [blockHistoricalMutation, documentCategories, isHistoricalRecord]);
 
   const openEditDocumentForm = useCallback((document: EmployeeDocument) => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     setDocumentFormMode('edit');
     setEditingDocumentId(document.id);
     setDocumentForm({
@@ -1836,35 +2319,67 @@ export function EmployeeDetail({
     setDocumentDraftFiles([]);
     setDocumentRemovedAttachmentIds([]);
     setShowAddDocumentForm(true);
-  }, []);
+  }, [blockHistoricalMutation, isHistoricalRecord]);
 
   const addDocumentDraftFiles = useCallback((files: File[]) => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     if (files.length === 0) {
+      return;
+    }
+
+    const invalidFile = files.find((file) => getDocumentUploadValidationError(file));
+    if (invalidFile) {
+      updateTabState('documents', {
+        error: getDocumentUploadValidationError(invalidFile)
+      });
+    }
+
+    const validFiles = files.filter((file) => !getDocumentUploadValidationError(file));
+    if (validFiles.length === 0) {
       return;
     }
 
     setDocumentDraftFiles((current) => [
       ...current,
-      ...files.map((file) => ({
+      ...validFiles.map((file) => ({
         id: `${String(Date.now())}-${Math.random().toString(36).slice(2)}`,
         file
       }))
     ]);
-  }, []);
+  }, [blockHistoricalMutation, isHistoricalRecord, updateTabState]);
 
   const removeDocumentDraftFile = useCallback((draftFileId: string) => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     setDocumentDraftFiles((current) => current.filter((item) => item.id !== draftFileId));
-  }, []);
+  }, [blockHistoricalMutation, isHistoricalRecord]);
 
   const toggleDocumentAttachmentRemoval = useCallback((attachmentId: string) => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     setDocumentRemovedAttachmentIds((current) =>
       current.includes(attachmentId)
         ? current.filter((id) => id !== attachmentId)
         : [...current, attachmentId]
     );
-  }, []);
+  }, [blockHistoricalMutation, isHistoricalRecord]);
 
   const saveDocument = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('documents');
+      return;
+    }
+
     updateTabState('documents', { error: null });
     setStatusMessage(null);
 
@@ -1950,11 +2465,18 @@ export function EmployeeDetail({
     editingDocumentId,
     employeeId,
     loadTab,
-    updateTabState
+    updateTabState,
+    blockHistoricalMutation,
+    isHistoricalRecord
   ]);
 
   const archiveDocument = useCallback(
     (documentId: string) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation('documents');
+        return;
+      }
+
       updateTabState('documents', { error: null });
       setStatusMessage(null);
       setSavingSection('documents');
@@ -1985,10 +2507,15 @@ export function EmployeeDetail({
         }
       });
     },
-    [employeeId, loadTab, updateTabState]
+    [blockHistoricalMutation, employeeId, isHistoricalRecord, loadTab, updateTabState]
   );
 
   const savePayrollAssignment = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('payroll');
+      return;
+    }
+
     updateTabState('payroll', { error: null });
     setStatusMessage(null);
 
@@ -1997,30 +2524,37 @@ export function EmployeeDetail({
       return;
     }
 
+    const structure =
+      payrollStructures.find((entry) => entry.id === payrollForm.salaryStructureId) ?? null;
+    const recurringInputValues = getRecurringComponentsForStructure(structure).map((component) => ({
+      salaryComponentId: component.salaryComponent.id,
+      amount: Number(payrollForm.recurringInputValues[component.salaryComponent.id] ?? 0)
+    }));
+    const isUpdate = payrollEditingAssignmentId !== null;
+    const assignmentRequestUrl = isUpdate
+      ? `/api/tenant/payroll/salary-assignments/${payrollEditingAssignmentId}`
+      : '/api/tenant/payroll/salary-assignments';
+
     setSavingSection('payroll');
 
     startTransition(async () => {
       try {
-        await requestJson(`/api/tenant/payroll/salary-assignments`, {
-          method: 'POST',
+        const response = await requestJson<{ assignment: PayrollAssignment }>(assignmentRequestUrl, {
+          method: isUpdate ? 'PATCH' : 'POST',
           body: JSON.stringify({
             employeeId,
             salaryStructureId: payrollForm.salaryStructureId,
             effectiveFrom: payrollForm.effectiveFrom,
             effectiveTo: payrollForm.effectiveTo || null,
             monthlyGross: Number(payrollForm.monthlyGross),
-            monthlyCtc: payrollForm.monthlyCtc ? Number(payrollForm.monthlyCtc) : null
+            monthlyCtc: payrollForm.monthlyCtc ? Number(payrollForm.monthlyCtc) : null,
+            recurringInputValues
           })
         });
 
-        setPayrollForm((current) => ({
-          ...current,
-          effectiveFrom: new Date().toISOString().slice(0, 10),
-          effectiveTo: '',
-          monthlyGross: '',
-          monthlyCtc: ''
-        }));
-        setStatusMessage('Payroll assignment saved.');
+        setPayrollEditingAssignmentId(response.assignment.id);
+        setPayrollForm(buildPayrollFormFromAssignment(response.assignment));
+        setStatusMessage(isUpdate ? 'Payroll assignment updated.' : 'Payroll assignment saved.');
         finishEditingTab('payroll');
         await loadTab('payroll', true);
       } catch (error) {
@@ -2031,10 +2565,27 @@ export function EmployeeDetail({
         setSavingSection(null);
       }
     });
-  }, [employeeId, finishEditingTab, loadTab, payrollForm, updateTabState]);
+  }, [
+    employeeId,
+    getRecurringComponentsForStructure,
+    finishEditingTab,
+    loadTab,
+    payrollForm,
+    payrollEditingAssignmentId,
+    payrollStructures,
+    updateTabState,
+    buildPayrollFormFromAssignment,
+    blockHistoricalMutation,
+    isHistoricalRecord
+  ]);
 
   const deletePayrollAssignment = useCallback(
     (assignment: PayrollAssignment) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation('payroll');
+        return;
+      }
+
       updateTabState('payroll', { error: null });
       setStatusMessage(null);
       confirmAction({
@@ -2063,10 +2614,15 @@ export function EmployeeDetail({
         }
       });
     },
-    [confirmAction, loadTab, updateTabState]
+    [blockHistoricalMutation, confirmAction, isHistoricalRecord, loadTab, updateTabState]
   );
 
   const saveLeaveOpeningBalance = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('leave');
+      return;
+    }
+
     updateTabState('leave', { error: null });
     setSavingSection('leave');
 
@@ -2076,10 +2632,14 @@ export function EmployeeDetail({
         if (!Number.isFinite(parsedOpeningBalance) || parsedOpeningBalance < 0) {
           throw new Error('Starting balance must be zero or greater.');
         }
+        if (!leaveOpeningBalanceForm.bucketId) {
+          throw new Error('Bucket is required.');
+        }
 
         await requestJson(`/api/tenant/employees/${employeeId}/leave-balance`, {
           method: 'PATCH',
           body: JSON.stringify({
+            bucketId: leaveOpeningBalanceForm.bucketId,
             openingBalance: parsedOpeningBalance,
             reason: leaveOpeningBalanceForm.reason.trim() || null
           })
@@ -2096,9 +2656,73 @@ export function EmployeeDetail({
         setSavingSection(null);
       }
     });
-  }, [employeeId, finishEditingTab, leaveOpeningBalanceForm, loadTab, updateTabState]);
+  }, [
+    blockHistoricalMutation,
+    employeeId,
+    finishEditingTab,
+    isHistoricalRecord,
+    leaveOpeningBalanceForm,
+    loadTab,
+    updateTabState
+  ]);
+
+  const saveLeaveManualAdjustment = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('leave');
+      return;
+    }
+
+    updateTabState('leave', { error: null });
+    setSavingSection('leave');
+
+    startTransition(async () => {
+      try {
+        const parsedQuantity = Number(leaveManualAdjustmentForm.quantity);
+        if (!Number.isFinite(parsedQuantity) || parsedQuantity <= 0) {
+          throw new Error('Quantity must be greater than zero.');
+        }
+        if (!leaveManualAdjustmentForm.bucketId) {
+          throw new Error('Bucket is required.');
+        }
+        const signedAmount =
+          leaveManualAdjustmentForm.action === 'reduce' ? -parsedQuantity : parsedQuantity;
+
+        await requestJson(`/api/tenant/employees/${employeeId}/leave-balance`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            bucketId: leaveManualAdjustmentForm.bucketId,
+            adjustmentAmount: signedAmount,
+            reason: leaveManualAdjustmentForm.reason.trim() || null
+          })
+        });
+
+        setStatusMessage('Manual adjustment saved.');
+        finishEditingTab('leave');
+        await loadTab('leave', true);
+      } catch (error) {
+        updateTabState('leave', {
+          error: error instanceof Error ? error.message : 'Unable to save manual adjustment'
+        });
+      } finally {
+        setSavingSection(null);
+      }
+    });
+  }, [
+    blockHistoricalMutation,
+    employeeId,
+    finishEditingTab,
+    isHistoricalRecord,
+    leaveManualAdjustmentForm,
+    loadTab,
+    updateTabState
+  ]);
 
   const runLeaveAccrual = useCallback(() => {
+    if (isHistoricalRecord) {
+      blockHistoricalMutation('leave');
+      return;
+    }
+
     updateTabState('leave', { error: null });
     setStatusMessage(null);
     setSavingSection('leave');
@@ -2122,7 +2746,7 @@ export function EmployeeDetail({
         setSavingSection(null);
       }
     });
-  }, [employeeId, loadTab, updateTabState]);
+  }, [blockHistoricalMutation, employeeId, isHistoricalRecord, loadTab, updateTabState]);
 
   if (!employeeShell) {
     return (
@@ -2154,8 +2778,76 @@ export function EmployeeDetail({
         onRemove={removeProfilePhoto}
         onDownload={downloadProfilePhoto}
         downloadPending={profilePhotoDownloadPending}
-        helperText="Visible in ESS profile, HR records, and celebration cards. JPG, PNG, or WebP up to 5 MB."
+        helperText={
+          isHistoricalRecord
+            ? 'Historical cycle view only. Open the current cycle to change the profile photo.'
+            : 'Visible in ESS profile, HR records, and celebration cards. JPG, PNG, or WebP up to 5 MB.'
+        }
+        readOnly={isHistoricalRecord}
       />
+
+      {isHistoricalRecord ? (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {historicalRecordMessage}
+        </div>
+      ) : null}
+
+      {rejoinHistoryLoading || rejoinHistoryError || rejoinHistory.length > 1 ? (
+        <SectionCard
+          title="Rejoin History"
+          description="Employee cycles for the same person, including previous historical records."
+        >
+          {rejoinHistoryLoading ? (
+            <p className="text-sm text-[color:var(--text-muted)]">Loading rejoin history...</p>
+          ) : rejoinHistoryError ? (
+            <p className="feedback-error">{rejoinHistoryError}</p>
+          ) : (
+            <div className="space-y-3">
+              {rejoinHistory.map((item, index) => {
+                const isViewing = item.id === employeeId;
+                const isCurrent =
+                  item.id === (currentCycle?.id ?? item.id);
+
+                return (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-[1.25rem] border border-[color:var(--border)] bg-white px-4 py-4"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-semibold text-slate-900">{item.displayName}</p>
+                        <span className={isCurrent ? 'status-pill-success' : 'status-pill-neutral'}>
+                          {isCurrent ? 'Current cycle' : 'Historical cycle'}
+                        </span>
+                        {isViewing && !isCurrent ? (
+                          <span className="status-pill-warning">Viewing</span>
+                        ) : null}
+                      </div>
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        {item.email}
+                        {item.employeeCode ? ` · ${item.employeeCode}` : ''}
+                      </p>
+                      <p className="text-xs text-[color:var(--text-muted)]">
+                        Status: {item.employeeStatus} · Employment: {item.employmentStatus}
+                        {item.joinDate ? ` · Joined ${formatDisplayDate(item.joinDate)}` : ''}
+                        {!isCurrent && item.archivedAt
+                          ? ` · Archived ${formatDisplayDate(item.archivedAt)}`
+                          : ''}
+                      </p>
+                    </div>
+                    <Link
+                      href={`/app/employees/${item.id}`}
+                      className="btn-secondary !rounded-full !px-4 !py-2 no-underline"
+                    >
+                      {isViewing ? 'Viewing' : 'Open record'}
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </SectionCard>
+      ) : null}
 
       <div className="border-b border-[color:var(--border)]">
         <div className="flex flex-wrap gap-6">
@@ -2262,6 +2954,7 @@ export function EmployeeDetail({
 
       {!activeTabState.loading && activeTab === 'personal' ? (
         <PersonalTab
+          mode="personal"
           error={tabState.personal.error}
           form={personalForm}
           isEditing={editingTabs.personal}
@@ -2280,10 +2973,6 @@ export function EmployeeDetail({
               const spouseContactNumber = normalizeInternationalPhoneInput(
                 personalForm.spouseContactNumber
               );
-              const emergencyMedicalContactNumber = normalizeInternationalPhoneInput(
-                personalForm.emergencyMedicalContactNumber
-              );
-
               confirmAction({
                 title: 'Save personal information',
                 message: 'Save changes to Personal information?',
@@ -2305,24 +2994,6 @@ export function EmployeeDetail({
                     spouseDateOfBirth: personalForm.spouseDateOfBirth || null,
                     marriageAnniversaryDate: personalForm.marriageAnniversaryDate || null,
                     bloodGroup: personalForm.bloodGroup || null,
-                    medicalContactPersonName: personalForm.medicalContactPersonName || null,
-                    emergencyMedicalContactNumber,
-                    medicalConditions: personalForm.medicalConditions || null,
-                    allergies: personalForm.allergies || null,
-                    currentMedicationsOrSupplements:
-                      personalForm.currentMedicationsOrSupplements || null,
-                    pastSurgeriesOrProcedures: personalForm.pastSurgeriesOrProcedures || null,
-                    mentalHealthHistory: personalForm.mentalHealthHistory || null,
-                    immunizationStatus: personalForm.immunizationStatus || null,
-                    tobaccoUse: personalForm.tobaccoUse || null,
-                    tobaccoFrequencyType: personalForm.tobaccoFrequencyType || null,
-                    alcoholUse: personalForm.alcoholUse || null,
-                    alcoholFrequencyQuantity: personalForm.alcoholFrequencyQuantity || null,
-                    exerciseFrequency: personalForm.exerciseFrequency || null,
-                    exerciseRoutineDetails: personalForm.exerciseRoutineDetails || null,
-                    wakeUpTime: personalForm.wakeUpTime || null,
-                    sleepTime: personalForm.sleepTime || null,
-                    medicalNotes: personalForm.medicalNotes || null
                   },
                   'Personal information updated.'
                 );
@@ -2337,10 +3008,63 @@ export function EmployeeDetail({
         />
       ) : null}
 
+      {!activeTabState.loading && activeTab === 'health' ? (
+        <PersonalTab
+          mode="health"
+          error={tabState.health.error}
+          form={healthForm}
+          isEditing={editingTabs.health}
+          saving={savingSection === 'health'}
+          onChange={(patch) => { setHealthForm((current) => ({ ...current, ...patch })); }}
+          onStartEdit={() => { startEditingTab('health'); }}
+          onCancelEdit={() => { void cancelEditingTab('health'); }}
+          onSave={() => {
+            const emergencyMedicalContactNumber = normalizeInternationalPhoneInput(
+              healthForm.emergencyMedicalContactNumber
+            );
+
+            confirmAction({
+              title: 'Save health information',
+              message: 'Save changes to Health details?',
+              confirmLabel: 'Save changes',
+              onConfirm: () => {
+                saveSection(
+                  'health',
+                  {
+                    bloodGroup: healthForm.bloodGroup || null,
+                    medicalContactPersonName: healthForm.medicalContactPersonName || null,
+                    emergencyMedicalContactNumber,
+                    medicalConditions: healthForm.medicalConditions || null,
+                    allergies: healthForm.allergies || null,
+                    currentMedicationsOrSupplements:
+                      healthForm.currentMedicationsOrSupplements || null,
+                    pastSurgeriesOrProcedures: healthForm.pastSurgeriesOrProcedures || null,
+                    mentalHealthHistory: healthForm.mentalHealthHistory || null,
+                    immunizationStatus: healthForm.immunizationStatus || null,
+                    tobaccoUse: healthForm.tobaccoUse || null,
+                    tobaccoFrequencyType: healthForm.tobaccoFrequencyType || null,
+                    alcoholUse: healthForm.alcoholUse || null,
+                    alcoholFrequencyQuantity: healthForm.alcoholFrequencyQuantity || null,
+                    exerciseFrequency: healthForm.exerciseFrequency || null,
+                    exerciseRoutineDetails: healthForm.exerciseRoutineDetails || null,
+                    wakeUpTime: healthForm.wakeUpTime || null,
+                    sleepTime: healthForm.sleepTime || null,
+                    medicalNotes: healthForm.medicalNotes || null
+                  },
+                  'Health details updated.'
+                );
+              }
+            });
+          }}
+        />
+      ) : null}
+
       {!activeTabState.loading && activeTab === 'employment' ? (
         <EmploymentTab
           error={tabState.employment.error}
           form={employmentForm}
+          currentEmployeeBand={currentEmployeeBand}
+          bandHistory={employeeBandHistory}
           isEditing={editingTabs.employment}
           options={employmentOptions}
           saving={savingSection === 'employment'}
@@ -2360,6 +3084,9 @@ export function EmployeeDetail({
                     employeeCode: employmentForm.employeeCode || null,
                     joinDate: employmentForm.joinDate || null,
                     joiningCompanyName: employmentForm.joiningCompanyName || null,
+                    employeeBandId: employmentForm.employeeBandId || null,
+                    bandEffectiveFrom: employmentForm.bandEffectiveFrom || null,
+                    bandChangeReason: employmentForm.bandChangeReason || null,
                     designation: employmentForm.designation || null,
                     departmentId: employmentForm.departmentId || null,
                     office: employmentForm.office || null,
@@ -2482,10 +3209,14 @@ export function EmployeeDetail({
           error={tabState.leave.error}
           data={leaveData}
           openingBalanceForm={leaveOpeningBalanceForm}
+          manualAdjustmentForm={leaveManualAdjustmentForm}
           isEditing={editingTabs.leave}
           saving={savingSection === 'leave'}
           onChangeOpeningBalance={(patch) => {
             setLeaveOpeningBalanceForm((current) => ({ ...current, ...patch }));
+          }}
+          onChangeManualAdjustment={(patch) => {
+            setLeaveManualAdjustmentForm((current) => ({ ...current, ...patch }));
           }}
           onStartEdit={() => { startEditingTab('leave'); }}
           onCancelEdit={() => { void cancelEditingTab('leave'); }}
@@ -2495,6 +3226,14 @@ export function EmployeeDetail({
               message: 'Save the starting balance changes?',
               confirmLabel: 'Save changes',
               onConfirm: saveLeaveOpeningBalance
+            });
+          }}
+          onSaveManualAdjustment={() => {
+            confirmAction({
+              title: 'Save manual adjustment',
+              message: 'Save this manual leave adjustment?',
+              confirmLabel: 'Save adjustment',
+              onConfirm: saveLeaveManualAdjustment
             });
           }}
           onRunAccrual={runLeaveAccrual}
@@ -2545,19 +3284,42 @@ export function EmployeeDetail({
           error={tabState.payroll.error}
           assignments={payrollAssignments}
           generatedPayslips={generatedPayslips}
+          payslipProfile={payslipProfile}
           salaryStructures={payrollStructures}
           legacyPayslips={legacyPayslips}
           form={payrollForm}
+          editingAssignmentId={payrollEditingAssignmentId}
           isEditing={editingTabs.payroll}
           saving={savingSection === 'payroll'}
-          onChange={(patch) => { setPayrollForm((current) => ({ ...current, ...patch })); }}
-          onStartEdit={() => { startEditingTab('payroll'); }}
+          onChange={(patch) => {
+            setPayrollForm((current) => {
+            const next = { ...current, ...patch };
+
+              if (
+                patch.salaryStructureId !== undefined &&
+                patch.salaryStructureId !== current.salaryStructureId
+              ) {
+                const nextStructure =
+                  payrollStructures.find((structure) => structure.id === patch.salaryStructureId) ?? null;
+                next.recurringInputValues = mergeRecurringInputValues(
+                  nextStructure,
+                  current.recurringInputValues
+                );
+              }
+
+              return next;
+            });
+          }}
+          onStartEdit={startPayrollEditing}
+          onEditAssignment={editPayrollAssignment}
           onCancelEdit={() => { void cancelEditingTab('payroll'); }}
           onSave={() => {
             confirmAction({
-              title: 'Save payroll assignment',
-              message: 'Save the Payroll assignment changes?',
-              confirmLabel: 'Save changes',
+              title: payrollEditingAssignmentId ? 'Update payroll assignment' : 'Save payroll assignment',
+              message: payrollEditingAssignmentId
+                ? 'Update the current payroll assignment?'
+                : 'Save the payroll assignment setup?',
+              confirmLabel: payrollEditingAssignmentId ? 'Update assignment' : 'Save assignment',
               onConfirm: savePayrollAssignment
             });
           }}
@@ -2573,6 +3335,7 @@ export function EmployeeDetail({
         <ExitTab
           error={tabState.exit.error}
           form={exitForm}
+          linkedExitCase={linkedExitCase}
           isEditing={editingTabs.exit}
           saving={savingSection === 'exit'}
           onChange={(patch) => { setExitForm((current) => ({ ...current, ...patch })); }}
@@ -2861,8 +3624,7 @@ function GeneralTab({
               />
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Birth date
-                <input
-                  type="date"
+                <FormattedDateInput
                   value={form.dateOfBirth}
                   onChange={(event) => { onChange({ dateOfBirth: event.target.value }); }}
                   className="control-input"
@@ -3196,6 +3958,7 @@ function GeneralTab({
 }
 
 type PersonalTabProps = {
+  mode: 'personal' | 'health';
   error: string | null;
   form: PersonalForm;
   isEditing: boolean;
@@ -3207,6 +3970,7 @@ type PersonalTabProps = {
 };
 
 function PersonalTab({
+  mode,
   error,
   form,
   isEditing,
@@ -3218,17 +3982,22 @@ function PersonalTab({
 }: PersonalTabProps) {
   return (
     <SectionCard
-      title="Personal and medical history"
-      description="Add family contacts and keep medical history in one place."
+      title={mode === 'health' ? 'Health details' : 'Personal details'}
+      description={
+        mode === 'health'
+          ? 'Keep medical, lifestyle, and emergency health information separate.'
+          : 'Add family contacts, marital details, and blood group.'
+      }
       actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
       <div className="relative">
-        {renderSavingOverlay(saving, 'Saving personal information...')}
+        {renderSavingOverlay(saving, `Saving ${mode} information...`)}
         {renderReadOnlyOverlay(isEditing, saving)}
         <div className={getSectionInteractionClass(saving, isEditing)}>
           <fieldset disabled={!isEditing || saving} className="space-y-8">
           <div className="space-y-8">
+            {mode === 'personal' ? (
             <div>
               <p className="section-label">Parent info</p>
               <div className="mt-3 grid gap-6 md:grid-cols-2">
@@ -3252,8 +4021,7 @@ function PersonalTab({
                   />
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Birth date
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={form.parentGuardianDateOfBirth}
                       onChange={(event) =>
                         { onChange({ parentGuardianDateOfBirth: event.target.value }); }
@@ -3284,8 +4052,7 @@ function PersonalTab({
                   />
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                     Birth date
-                    <input
-                      type="date"
+                    <FormattedDateInput
                       value={form.secondParentGuardianDateOfBirth}
                       onChange={(event) =>
                         { onChange({ secondParentGuardianDateOfBirth: event.target.value }); }
@@ -3296,7 +4063,9 @@ function PersonalTab({
                 </div>
               </div>
             </div>
+            ) : null}
 
+            {mode === 'personal' ? (
             <div>
               <p className="section-label">Marriage details</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
@@ -3332,8 +4101,7 @@ function PersonalTab({
                     />
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Spouse birth date
-                      <input
-                        type="date"
+                      <FormattedDateInput
                         value={form.spouseDateOfBirth}
                         onChange={(event) =>
                           { onChange({ spouseDateOfBirth: event.target.value }); }
@@ -3343,8 +4111,7 @@ function PersonalTab({
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Marriage anniversary date
-                      <input
-                        type="date"
+                      <FormattedDateInput
                         value={form.marriageAnniversaryDate}
                         onChange={(event) =>
                           { onChange({ marriageAnniversaryDate: event.target.value }); }
@@ -3356,7 +4123,9 @@ function PersonalTab({
                 ) : null}
               </div>
             </div>
+            ) : null}
 
+            {mode === 'health' ? (
             <div>
               <p className="section-label">Medical history</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
@@ -3547,6 +4316,7 @@ function PersonalTab({
                 </label>
               </div>
             </div>
+            ) : null}
           </div>
           </fieldset>
           {isEditing ? (
@@ -3557,7 +4327,7 @@ function PersonalTab({
                 disabled={saving}
                 className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
               >
-                {saving ? 'Saving...' : 'Save Personal Information'}
+                {saving ? 'Saving...' : `Save ${mode === 'health' ? 'Health' : 'Personal'} Information`}
               </button>
             </div>
           ) : null}
@@ -3570,6 +4340,8 @@ function PersonalTab({
 type EmploymentTabProps = {
   error: string | null;
   form: EmploymentForm;
+  currentEmployeeBand: EmployeeBandHistoryItem | null;
+  bandHistory: EmployeeBandHistoryItem[];
   options: EmployeeEditorOptions;
   isEditing: boolean;
   saving: boolean;
@@ -3582,6 +4354,8 @@ type EmploymentTabProps = {
 function EmploymentTab({
   error,
   form,
+  currentEmployeeBand,
+  bandHistory,
   options,
   isEditing,
   saving,
@@ -3623,8 +4397,7 @@ function EmploymentTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Join date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.joinDate}
                 onChange={(event) => { onChange({ joinDate: event.target.value }); }}
                 className="control-input"
@@ -3658,6 +4431,21 @@ function EmploymentTab({
                 {normalizeEmploymentOptions(options).employmentTypes.map((employmentType) => (
                   <option key={employmentType.value} value={employmentType.value}>
                     {employmentType.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Employee band
+              <select
+                value={form.employeeBandId}
+                onChange={(event) => { onChange({ employeeBandId: event.target.value }); }}
+                className="control-input"
+              >
+                <option value="">No employee band linked</option>
+                {normalizeEmploymentOptions(options).employeeBands.map((employeeBand) => (
+                  <option key={employeeBand.id} value={employeeBand.id}>
+                    {employeeBand.code} - {employeeBand.name}
                   </option>
                 ))}
               </select>
@@ -3762,9 +4550,16 @@ function EmploymentTab({
               </select>
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Band effective from
+              <FormattedDateInput
+                value={form.bandEffectiveFrom}
+                onChange={(event) => { onChange({ bandEffectiveFrom: event.target.value }); }}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Planned confirmation date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.plannedConfirmationDate}
                 onChange={(event) => { onChange({ plannedConfirmationDate: event.target.value }); }}
                 className="control-input"
@@ -3772,8 +4567,7 @@ function EmploymentTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Actual confirmation date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.actualConfirmationDate}
                 onChange={(event) => { onChange({ actualConfirmationDate: event.target.value }); }}
                 className="control-input"
@@ -3781,8 +4575,7 @@ function EmploymentTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               1-year completion date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.oneYearCompletionDate}
                 onChange={(event) => { onChange({ oneYearCompletionDate: event.target.value }); }}
                 className="control-input"
@@ -3790,8 +4583,7 @@ function EmploymentTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               1-year salary revision date
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.oneYearSalaryRevisionDate}
                 onChange={(event) =>
                   { onChange({ oneYearSalaryRevisionDate: event.target.value }); }
@@ -3799,6 +4591,76 @@ function EmploymentTab({
                 className="control-input"
               />
             </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+              Band change reason
+              <textarea
+                value={form.bandChangeReason}
+                onChange={(event) => { onChange({ bandChangeReason: event.target.value }); }}
+                className="control-textarea"
+                placeholder="Optional note for why the band changed"
+              />
+            </label>
+          </div>
+          <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-subtle)] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-slate-900">Current employee band</p>
+                <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                  {currentEmployeeBand
+                    ? `${currentEmployeeBand.employeeBand.code} - ${currentEmployeeBand.employeeBand.name}`
+                    : 'No band assigned yet.'}
+                </p>
+                {currentEmployeeBand?.reason ? (
+                  <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                    Reason: {currentEmployeeBand.reason}
+                  </p>
+                ) : null}
+              </div>
+              {currentEmployeeBand ? (
+                <p className="text-xs text-[color:var(--text-soft)]">
+                  Effective from {formatDisplayDate(currentEmployeeBand.effectiveFrom)}
+                </p>
+              ) : null}
+            </div>
+            <div className="mt-4 space-y-3">
+              <p className="text-sm font-semibold text-slate-900">Band history</p>
+              {bandHistory.length === 0 ? (
+                <p className="text-sm text-[color:var(--text-muted)]">
+                  No employee-band history recorded yet.
+                </p>
+              ) : (
+                bandHistory.map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="rounded-2xl border border-[color:var(--border)] bg-white p-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">
+                          {entry.employeeBand.code} - {entry.employeeBand.name}
+                        </p>
+                        <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                          {formatDisplayDate(entry.effectiveFrom)}
+                          {entry.effectiveTo ? ` to ${formatDisplayDate(entry.effectiveTo)}` : ' onward'}
+                        </p>
+                      </div>
+                      <span
+                        className={
+                          entry.employeeBand.status === 'active'
+                            ? 'status-pill-success'
+                            : 'status-pill-neutral'
+                        }
+                      >
+                        {entry.employeeBand.status}
+                      </span>
+                    </div>
+                    {entry.reason ? (
+                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">{entry.reason}</p>
+                    ) : null}
+                  </div>
+                ))
+              )}
+            </div>
           </div>
           </fieldset>
           {isEditing ? (
@@ -4075,12 +4937,15 @@ type LeaveTabProps = {
   error: string | null;
   data: EmployeeLeaveTabData | null;
   openingBalanceForm: LeaveOpeningBalanceForm;
+  manualAdjustmentForm: LeaveManualAdjustmentForm;
   isEditing: boolean;
   saving: boolean;
   onChangeOpeningBalance: (patch: Partial<LeaveOpeningBalanceForm>) => void;
+  onChangeManualAdjustment: (patch: Partial<LeaveManualAdjustmentForm>) => void;
   onStartEdit: () => void;
   onCancelEdit: () => void;
   onSaveOpeningBalance: () => void;
+  onSaveManualAdjustment: () => void;
   onRunAccrual: () => void;
   onImportCompleted: () => Promise<void> | void;
 };
@@ -4092,7 +4957,7 @@ const leaveEntryTypeLabels: Record<LeaveLedgerEntry['entryType'], string> = {
   reserve: 'Reservation',
   consume: 'Approved',
   release: 'Released',
-  correction: 'Correction'
+  correction: 'Manual adjustment'
 };
 
 const leaveLedgerGroupOrder = [
@@ -4213,12 +5078,15 @@ function LeaveTab({
   error,
   data,
   openingBalanceForm,
+  manualAdjustmentForm,
   isEditing,
   saving,
   onChangeOpeningBalance,
+  onChangeManualAdjustment,
   onStartEdit,
   onCancelEdit,
   onSaveOpeningBalance,
+  onSaveManualAdjustment,
   onRunAccrual,
   onImportCompleted
 }: LeaveTabProps) {
@@ -4317,50 +5185,12 @@ function LeaveTab({
       return [];
     }
 
-    const rows = data.bucketBalances.map((bucket) => {
-      const totalCredit =
-        bucket.openingBalance + bucket.carryForward + bucket.accrued + bucket.released;
-      const totalDebit = bucket.reserved + bucket.consumed + bucket.loPDays;
-
-      return {
-        id: bucket.bucketId,
-        label: bucket.bucketCode || bucket.bucketName,
-        openingBalance: bucket.openingBalance,
-        carryForward: bucket.carryForward,
-        accrued: bucket.accrued,
-        released: bucket.released,
-        totalCredit,
-        reserved: bucket.reserved,
-        consumed: bucket.consumed,
-        loPDays: bucket.loPDays,
-        totalDebit,
-        availablePaid: bucket.availablePaid,
-        isTotal: false
-      };
-    });
-
-    rows.push({
-      id: 'total',
-      label: 'Total',
-      openingBalance: data.balance.openingBalance,
-      carryForward: data.balance.carryForward,
-      accrued: data.balance.accrued,
-      released: data.balance.released,
-      totalCredit:
-        data.balance.openingBalance +
-        data.balance.carryForward +
-        data.balance.accrued +
-        data.balance.released,
-      reserved: data.balance.reserved,
-      consumed: data.balance.consumed,
-      loPDays: data.balance.loPDays,
-      totalDebit: data.balance.reserved + data.balance.consumed + data.balance.loPDays,
-      availablePaid: data.balance.availablePaid,
-      isTotal: true
-    });
-
-    return rows;
+    return buildEmployeeLeaveBalanceSummaryRows(data);
   }, [data]);
+
+  const bucketOptions = data?.bucketBalances ?? [];
+  const hasStartingBalance =
+    data?.ledgerEntries.some((entry) => entry.entryType === 'opening_balance') ?? false;
 
   return (
     <SectionCard
@@ -4433,74 +5263,198 @@ function LeaveTab({
         </p>
       ) : (
         <div className="space-y-6">
-          <div className="relative">
-            {renderReadOnlyOverlay(isEditing, saving)}
-            <div
-              className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
-                saving,
-                isEditing
-              )}`}
-            >
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="section-label">Starting Balance</p>
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  Add starting balance for the current leave year. Useful for first-time setup,
-                  migration, or balance correction during the year.
-                </p>
+          {!hasStartingBalance ? (
+            <div className="relative">
+              {renderReadOnlyOverlay(isEditing, saving)}
+              <div
+                className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
+                  saving,
+                  isEditing
+                )}`}
+              >
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="section-label">Starting Balance</p>
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      Set the opening balance for {data.employee.displayName}.
+                    </p>
+                  </div>
+                  <span className="status-pill-brand">Admin only</span>
+                </div>
+
+                <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-3">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Bucket
+                    <select
+                      value={openingBalanceForm.bucketId}
+                      onChange={(event) => {
+                        onChangeOpeningBalance({
+                          bucketId: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select bucket</option>
+                      {bucketOptions.map((bucket) => (
+                        <option key={bucket.bucketId} value={bucket.bucketId}>
+                          {bucket.bucketCode || bucket.bucketName} | Current {formatLeaveBalanceAmount(bucket.availablePaid)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Quantity
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={openingBalanceForm.openingBalance}
+                      onChange={(event) => {
+                        onChangeOpeningBalance({
+                          openingBalance: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="e.g. 15.5"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Reason
+                    <input
+                      value={openingBalanceForm.reason}
+                      onChange={(event) => {
+                        onChangeOpeningBalance({
+                          reason: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="Short purpose, e.g. migration setup or carry forward"
+                    />
+                  </label>
+                </fieldset>
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  {isEditing ? (
+                    <button
+                      type="button"
+                      onClick={onSaveOpeningBalance}
+                      disabled={saving}
+                      className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {saving ? 'Saving...' : 'Save Starting Balance'}
+                    </button>
+                  ) : null}
+                  <p className="text-xs text-[color:var(--text-soft)]">
+                    Saved as an auditable starting-balance entry in the leave ledger.
+                  </p>
+                </div>
               </div>
-              <span className="status-pill-brand">Admin only</span>
             </div>
+          ) : null}
 
-            <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Starting Balance
-                <input
-                  type="number"
-                  min="0"
-                  step="0.5"
-                  value={openingBalanceForm.openingBalance}
-                  onChange={(event) => {
-                    onChangeOpeningBalance({
-                      openingBalance: event.target.value
-                    });
-                  }}
-                  className="control-input"
-                  placeholder="e.g. 15.5"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Reason
-                <input
-                  value={openingBalanceForm.reason}
-                  onChange={(event) => {
-                    onChangeOpeningBalance({
-                      reason: event.target.value
-                    });
-                  }}
-                  className="control-input"
-                  placeholder="Short purpose, e.g. migration setup, carry forward, or balance correction"
-                />
-              </label>
-            </fieldset>
+          {hasStartingBalance ? (
+            <div className="relative">
+              {renderReadOnlyOverlay(isEditing, saving)}
+              <div
+                className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
+                  saving,
+                  isEditing
+                )}`}
+              >
+                <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="section-label">Manual Adjustment</p>
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      Use this for later add or reduce.
+                    </p>
+                  </div>
+                  <span className="status-pill-brand">Admin only</span>
+                </div>
 
-            <div className="mt-4 flex flex-wrap items-center gap-3">
-              {isEditing ? (
-                <button
-                  type="button"
-                  onClick={onSaveOpeningBalance}
-                  disabled={saving}
-                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {saving ? 'Saving...' : 'Save Starting Balance'}
-                </button>
-              ) : null}
-              <p className="text-xs text-[color:var(--text-soft)]">
-                Saved as an auditable opening-balance entry in the leave ledger.
-              </p>
+                <fieldset disabled={!isEditing || saving} className="grid gap-4 md:grid-cols-4">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Action
+                    <select
+                      value={manualAdjustmentForm.action}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          action: event.target.value as LeaveManualAdjustmentForm['action']
+                        });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="add">Add</option>
+                      <option value="reduce">Reduce</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Bucket
+                    <select
+                      value={manualAdjustmentForm.bucketId}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          bucketId: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select bucket</option>
+                      {bucketOptions.map((bucket) => (
+                        <option key={bucket.bucketId} value={bucket.bucketId}>
+                          {bucket.bucketCode || bucket.bucketName} | Current {formatLeaveBalanceAmount(bucket.availablePaid)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Quantity
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={manualAdjustmentForm.quantity}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          quantity: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="e.g. 1"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Reason
+                    <input
+                      value={manualAdjustmentForm.reason}
+                      onChange={(event) => {
+                        onChangeManualAdjustment({
+                          reason: event.target.value
+                        });
+                      }}
+                      className="control-input"
+                      placeholder="Short purpose, e.g. extra leave credit or balance correction"
+                    />
+                  </label>
+                </fieldset>
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  {isEditing ? (
+                    <button
+                      type="button"
+                      onClick={onSaveManualAdjustment}
+                      disabled={saving}
+                      className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {saving ? 'Saving...' : 'Save Manual Adjustment'}
+                    </button>
+                  ) : null}
+                  <p className="text-xs text-[color:var(--text-soft)]">
+                    Saved as a separate auditable manual-adjustment entry in the leave ledger.
+                  </p>
+                </div>
+              </div>
             </div>
-            </div>
-          </div>
+          ) : null}
 
           <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-slate-50/60 p-4">
             <div className="grid gap-3 md:grid-cols-3">
@@ -4558,7 +5512,7 @@ function LeaveTab({
                       Bucket
                     </th>
                     <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
-                      Manual Adjustment
+                      Starting + Adjustments
                     </th>
                     <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
                       Carry Forward Yearly
@@ -4693,7 +5647,7 @@ function LeaveTab({
                     </tr>
                   </thead>
                   <tbody className="bg-white">
-                    {ledgerTableRows.map((row, index) => (
+                    {[...ledgerTableRows].reverse().map((row, index) => (
                       <tr
                         key={row.id}
                         className={index % 2 === 0 ? 'bg-white' : 'bg-slate-50/40'}
@@ -4987,13 +5941,16 @@ function DocumentsTab({
                         Add doc/img files to this document. You can remove a selected file before saving,
                         or mark an existing attachment for removal.
                       </p>
+                      <p className="mt-2 text-xs text-[color:var(--text-muted)]">
+                        Allowed: {DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL}. Maximum size per file: {DOCUMENT_UPLOAD_MAX_SIZE_LABEL}.
+                      </p>
                     </div>
                     <label className="btn-secondary cursor-pointer">
                       Add doc/img
                       <input
                         type="file"
                         multiple
-                        accept="image/*,application/pdf"
+                        accept={DOCUMENT_UPLOAD_ACCEPT}
                         className="sr-only"
                         onChange={(event) => {
                           const nextFiles = Array.from(event.target.files ?? []);
@@ -5287,13 +6244,16 @@ type PayrollTabProps = {
   form: PayrollAssignmentForm;
   assignments: PayrollAssignment[];
   generatedPayslips: GeneratedPayrollPayslip[];
+  payslipProfile: GeneratedPayslipProfile | null;
   salaryStructures: PayrollStructureOption[];
   legacyPayslips: EmployeePayslip[];
   expandedGeneratedPayslipId: string | null;
+  editingAssignmentId: string | null;
   isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<PayrollAssignmentForm>) => void;
   onStartEdit: () => void;
+  onEditAssignment: (assignment: PayrollAssignment) => void;
   onCancelEdit: () => void;
   onSave: () => void;
   onDeleteAssignment: (assignment: PayrollAssignment) => void;
@@ -5305,18 +6265,65 @@ function PayrollTab({
   form,
   assignments,
   generatedPayslips,
+  payslipProfile,
   salaryStructures,
   legacyPayslips,
   expandedGeneratedPayslipId,
+  editingAssignmentId,
   isEditing,
   saving,
   onChange,
   onStartEdit,
+  onEditAssignment,
   onCancelEdit,
   onSave,
   onDeleteAssignment,
   onToggleGeneratedPayslip
 }: PayrollTabProps) {
+  const selectedStructure =
+    salaryStructures.find((structure) => structure.id === form.salaryStructureId) ?? null;
+  const recurringComponents =
+    selectedStructure?.components.filter(
+      (component) =>
+        component.salaryComponent.calculationMode === 'input_based' &&
+        component.salaryComponent.inputBehavior === 'employee_recurring'
+    ) ?? [];
+  const previewSalaryAmount = Number(form.monthlyGross || 0) || 0;
+  const selectedStructurePreviewRows = selectedStructure
+    ? [...selectedStructure.components]
+        .sort((left, right) => left.sortOrder - right.sortOrder)
+        .map((component) => {
+          const configuredValue = component.amountOrPercent || 0;
+          const recurringValue =
+            component.salaryComponent.calculationMode === 'input_based' &&
+            component.salaryComponent.inputBehavior === 'employee_recurring'
+              ? Number(form.recurringInputValues[component.salaryComponent.id] ?? 0) || 0
+              : null;
+          const previewAmount =
+            recurringValue !== null
+              ? recurringValue
+              : component.valueMode === 'amount'
+              ? configuredValue
+              : previewSalaryAmount > 0
+                ? previewSalaryAmount * (configuredValue / 100)
+                : 0;
+
+          return {
+            component,
+            configuredValue,
+            previewAmount,
+            recurringValue
+          };
+        })
+    : [];
+  const getSignedSelectedStructurePreviewAmount = (row: (typeof selectedStructurePreviewRows)[number]) =>
+    row.component.salaryComponent.componentType === 'deduction' ? -row.previewAmount : row.previewAmount;
+  const selectedStructurePreviewTotal = selectedStructurePreviewRows.reduce(
+    (total, row) => total + getSignedSelectedStructurePreviewAmount(row),
+    0
+  );
+  const selectedStructurePreviewDifference = previewSalaryAmount - selectedStructurePreviewTotal;
+
   return (
     <SectionCard
       title="Employee payroll"
@@ -5326,341 +6333,569 @@ function PayrollTab({
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving payroll assignment...')}
-        {renderReadOnlyOverlay(isEditing, saving)}
-        <div className={getSectionInteractionClass(saving, isEditing)}>
-          <div
-            className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
-              saving,
-              isEditing
-            )}`}
-          >
-            <fieldset disabled={!isEditing || saving} className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Salary structure
-                <select
-                  value={form.salaryStructureId}
-                  onChange={(event) => { onChange({ salaryStructureId: event.target.value }); }}
-                  className="control-input"
-                >
-                  <option value="">Select structure</option>
-                  {salaryStructures.map((structure) => (
-                    <option key={structure.id} value={structure.id}>
-                      {structure.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Effective from
-                <input
-                  type="date"
-                  value={form.effectiveFrom}
-                  onChange={(event) => { onChange({ effectiveFrom: event.target.value }); }}
-                  className="control-input"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Effective to
-                <input
-                  type="date"
-                  value={form.effectiveTo}
-                  onChange={(event) => { onChange({ effectiveTo: event.target.value }); }}
-                  className="control-input"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Monthly gross
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.monthlyGross}
-                  onChange={(event) => { onChange({ monthlyGross: event.target.value }); }}
-                  className="control-input"
-                  placeholder="e.g. 50000"
-                />
-              </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Monthly CTC
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.monthlyCtc}
-                  onChange={(event) => { onChange({ monthlyCtc: event.target.value }); }}
-                  className="control-input"
-                  placeholder="e.g. 55000"
-                />
-              </label>
-            </div>
+        <div className="space-y-6">
+          <div className="relative">
+            {renderReadOnlyOverlay(isEditing, saving)}
+            <div className={getSectionInteractionClass(saving, isEditing)}>
+              <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <p className="section-label">Assignment draft</p>
+                    <h3 className="mt-2 text-lg font-semibold text-slate-900">Current payroll selection</h3>
+                    <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
+                      Open the drawer to choose a salary structure and capture recurring values.
+                    </p>
+                  </div>
+                  <span className={selectedStructure ? 'status-pill-brand' : 'status-pill-neutral'}>
+                    {selectedStructure ? selectedStructure.name : 'No structure selected'}
+                  </span>
+                </div>
 
-            {isEditing ? (
-              <div className="mt-4">
-                <button
-                  type="button"
-                  onClick={onSave}
-                  disabled={saving || !form.salaryStructureId || !form.monthlyGross}
-                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {saving ? 'Saving...' : 'Save Payroll Assignment'}
-                </button>
+                <div className="mt-4 grid gap-3 md:grid-cols-4">
+                  <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Structure</p>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">
+                      {selectedStructure ? selectedStructure.name : 'Not set'}
+                    </p>
+                  </div>
+                  <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Effective from</p>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">{form.effectiveFrom || 'Not set'}</p>
+                  </div>
+                  <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Preview salary</p>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">
+                      {form.monthlyGross || 'Not set'}
+                    </p>
+                    <p className="mt-1 text-xs text-[color:var(--text-soft)]">
+                      Drives the structure preview amounts.
+                    </p>
+                  </div>
+                  <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                    <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Recurring fields</p>
+                    <p className="mt-2 text-sm font-semibold text-slate-900">
+                      {recurringComponents.length > 0 ? String(recurringComponents.length) : 'None'}
+                    </p>
+                  </div>
+                </div>
               </div>
-            ) : null}
-            </fieldset>
+
+              <div className="mt-6 space-y-3">
+                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+                  <div className="mb-4 flex items-center justify-between gap-3">
+                    <h3 className="text-base font-semibold text-slate-900">Salary assignment history</h3>
+                    <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                      {assignments.length} assignments
+                    </span>
+                  </div>
+                  {assignments.length === 0 ? (
+                    <p className="text-sm text-[color:var(--text-muted)]">
+                      No salary assignments have been configured yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-3">
+                      {assignments.map((assignment) => (
+                        <div
+                          key={assignment.id}
+                          className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-3">
+                            <div>
+                              <p className="font-semibold text-slate-900">
+                                {assignment.salaryStructure?.name ?? 'Unknown structure'}
+                              </p>
+                              <p className="text-sm text-[color:var(--text-muted)]">
+                                {assignment.effectiveFrom}
+                                {assignment.effectiveTo ? ` to ${assignment.effectiveTo}` : ' onward'}
+                              </p>
+                            </div>
+                            <span className="status-pill-brand">
+                              Gross {assignment.monthlyGross.toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="mt-2 text-sm text-[color:var(--text-muted)]">
+                            CTC: {assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
+                          </div>
+                          {assignment.recurringInputValues.length > 0 ? (
+                            <div className="mt-3 rounded-2xl border border-dashed border-[color:var(--border)] bg-slate-50/70 p-3 text-sm text-[color:var(--text-muted)]">
+                              <p className="font-medium text-slate-800">Recurring values</p>
+                              <div className="table-shell mt-3 overflow-x-auto">
+                                <table className="min-w-full text-sm">
+                                  <thead className="bg-white text-left text-slate-600">
+                                    <tr>
+                                      <th className="px-4 py-3 font-semibold">Component</th>
+                                      <th className="px-4 py-3 font-semibold">Code</th>
+                                      <th className="px-4 py-3 font-semibold">Amount</th>
+                                      <th className="px-4 py-3 font-semibold">Updated</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {assignment.recurringInputValues.map((value) => {
+                                      const structureComponent = assignment.salaryStructure?.components.find(
+                                        (component) => component.salaryComponent.id === value.salaryComponentId
+                                      );
+
+                                      return (
+                                        <tr
+                                          key={value.id}
+                                          className="border-t border-[color:var(--border)] bg-white"
+                                        >
+                                          <td className="px-4 py-4 font-medium text-slate-900">
+                                            {structureComponent?.salaryComponent.name ?? value.salaryComponentId}
+                                          </td>
+                                          <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                            {structureComponent?.salaryComponent.code ?? 'Unknown'}
+                                          </td>
+                                          <td className="px-4 py-4 font-semibold text-slate-900">
+                                            {value.amount.toFixed(2)}
+                                          </td>
+                                          <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                            {formatDisplayDate(value.updatedAt)}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
+                          ) : null}
+                          <div className="mt-3 flex justify-end">
+                            <button
+                              type="button"
+                              className="btn-secondary mr-3"
+                              disabled={saving}
+                              onClick={() => {
+                                onEditAssignment(assignment);
+                              }}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              disabled={saving}
+                              onClick={() => {
+                                onDeleteAssignment(assignment);
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
           </div>
 
-          <div className="mt-6 space-y-3">
-            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h3 className="text-base font-semibold text-slate-900">Salary assignment history</h3>
-                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                  {assignments.length} assignments
-                </span>
-              </div>
-              {assignments.length === 0 ? (
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  No salary assignments have been configured yet.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {assignments.map((assignment) => (
+          <div className={`space-y-3 ${getSectionInteractionClass(saving)}`}>
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-slate-900">Generated payslips</h3>
+              <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                {generatedPayslips.length} published
+              </span>
+            </div>
+            {generatedPayslips.length === 0 ? (
+              <p className="text-sm text-[color:var(--text-muted)]">
+                No generated payslips are published yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {generatedPayslips.map((payslip) => {
+                  const calculationSummary =
+                    parsePayrollJson(payslip.calculationSummaryJson) as PayrollCalculationSummary | null;
+                  const attendanceSummary =
+                    parsePayrollJson(payslip.attendanceSummaryJson) as PayrollAttendanceSummary | null;
+                  const expanded = expandedGeneratedPayslipId === payslip.id;
+
+                  return (
                     <div
-                      key={assignment.id}
+                      key={payslip.id}
                       className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
-                          <p className="font-semibold text-slate-900">
-                            {assignment.salaryStructure?.name ?? 'Unknown structure'}
-                          </p>
+                          <p className="font-semibold text-slate-900">{payslip.title}</p>
                           <p className="text-sm text-[color:var(--text-muted)]">
-                            {assignment.effectiveFrom}
-                            {assignment.effectiveTo ? ` to ${assignment.effectiveTo}` : ' onward'}
+                            {payslip.periodLabel} | {payslip.payMonth}/{payslip.payYear}
+                          </p>
+                          <p className="text-xs text-[color:var(--text-soft)]">
+                            Published {formatDisplayDate(payslip.publishedAt ?? payslip.createdAt)}
                           </p>
                         </div>
-                        <span className="status-pill-brand">
-                          Gross {assignment.monthlyGross.toFixed(2)}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="status-pill-brand">
+                            Net {payslip.netPay.toFixed(0)}
+                          </span>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => {
+                              onToggleGeneratedPayslip(payslip.id);
+                            }}
+                          >
+                            {expanded ? 'Hide details' : 'View details'}
+                          </button>
+                        </div>
                       </div>
-                      <div className="mt-2 text-sm text-[color:var(--text-muted)]">
-                        CTC: {assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
+
+                      <div className="mt-3 grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
+                        <p>Gross earnings: {payslip.grossEarnings.toFixed(2)}</p>
+                        <p>Deductions: {payslip.totalDeductions.toFixed(2)}</p>
+                        <p>Run status: {payslip.payrollRun.status}</p>
                       </div>
-                      <div className="mt-3 flex justify-end">
-                        <button
-                          type="button"
-                          className="btn-secondary"
-                          disabled={saving}
-                          onClick={() => {
-                            onDeleteAssignment(assignment);
-                          }}
-                        >
-                          Delete
-                        </button>
+
+                      {expanded ? (
+                        <div className="mt-4 border-t border-[color:var(--border)] pt-4">
+                          {payslipProfile ? (
+                            <GeneratedPayslipDocument
+                              profile={payslipProfile}
+                              periodLabel={payslip.periodLabel}
+                              payMonth={payslip.payMonth}
+                              payYear={payslip.payYear}
+                              lines={calculationSummary?.lines ?? []}
+                              grossEarnings={payslip.grossEarnings}
+                              totalDeductions={payslip.totalDeductions}
+                              netPay={payslip.netPay}
+                              attendance={attendanceSummary}
+                            />
+                          ) : (
+                            <p className="text-sm text-[color:var(--text-muted)]">
+                              Payslip profile information is unavailable.
+                            </p>
+                          )}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <h3 className="text-base font-semibold text-slate-900">Legacy manual payslips</h3>
+              <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                Transition only
+              </span>
+            </div>
+            {legacyPayslips.length === 0 ? (
+              <p className="text-sm text-[color:var(--text-muted)]">
+                No legacy manual payslips are attached.
+              </p>
+            ) : (
+              legacyPayslips.map((payslip) => (
+                <div
+                  key={payslip.id}
+                  className="mb-3 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="font-semibold text-slate-900">{payslip.title}</p>
+                      <p className="text-sm text-[color:var(--text-muted)]">
+                        {payslip.payMonth}/{payslip.payYear}
+                      </p>
+                    </div>
+                    <span className="status-pill-brand">
+                      {payslip.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
+                    </span>
+                  </div>
+                  <div className="mt-3 text-sm">
+                    <a
+                      href={payslip.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-[color:var(--brand)] underline"
+                    >
+                      Open payslip
+                    </a>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+          </div>
+        </div>
+
+        {isEditing ? (
+          <>
+            <button
+              type="button"
+              aria-label="Close payroll drawer"
+              className="app-drawer-backdrop"
+              onClick={onCancelEdit}
+            />
+            <aside className="app-drawer-panel" role="dialog" aria-modal="true" aria-label="Payroll assignment form">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="section-label">Payroll assignment</p>
+                  <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                    {editingAssignmentId ? 'Update payroll assignment' : 'Create payroll assignment'}
+                  </h2>
+                  <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                    Choose the salary structure and capture recurring assignment values here without leaving the tab.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onCancelEdit}
+                  disabled={saving}
+                  className="btn-secondary !rounded-full !px-4 !py-2"
+                >
+                  Close
+                </button>
+              </div>
+
+              <div className="mt-8 space-y-5">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Salary structure
+                    <select
+                      value={form.salaryStructureId}
+                      onChange={(event) => {
+                        onChange({ salaryStructureId: event.target.value });
+                      }}
+                      className="control-input"
+                    >
+                      <option value="">Select structure</option>
+                      {salaryStructures.map((structure) => (
+                        <option key={structure.id} value={structure.id}>
+                          {structure.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Effective from
+                    <FormattedDateInput
+                      value={form.effectiveFrom}
+                      onChange={(event) => {
+                        onChange({ effectiveFrom: event.target.value });
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Effective to
+                    <FormattedDateInput
+                      value={form.effectiveTo}
+                      onChange={(event) => {
+                        onChange({ effectiveTo: event.target.value });
+                      }}
+                      className="control-input"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Monthly gross
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.monthlyGross}
+                      onWheel={(event) => {
+                        event.currentTarget.blur();
+                      }}
+                      onChange={(event) => {
+                        onChange({ monthlyGross: event.target.value });
+                      }}
+                      className="control-input control-input-no-spin"
+                      placeholder="e.g. 50000"
+                    />
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Monthly CTC
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.monthlyCtc}
+                      onWheel={(event) => {
+                        event.currentTarget.blur();
+                      }}
+                      onChange={(event) => {
+                        onChange({ monthlyCtc: event.target.value });
+                      }}
+                      className="control-input control-input-no-spin"
+                      placeholder="e.g. 55000"
+                    />
+                  </label>
+                </div>
+
+                {selectedStructure ? (
+                  recurringComponents.length > 0 ? (
+                    <div className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/60 p-4">
+                      <p className="text-sm font-semibold text-slate-900">Recurring assignment values</p>
+                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                        These values are stored with the salary assignment and reflected in the preview amount.
+                      </p>
+                      <div className="mt-4 grid gap-4 md:grid-cols-2">
+                        {recurringComponents.map((component) => (
+                          <label
+                            key={component.salaryComponent.id}
+                            className="grid gap-2 text-sm text-[color:var(--text-muted)]"
+                          >
+                            {component.salaryComponent.code} - {component.salaryComponent.name}
+                            <input
+                              type="number"
+                              step="0.01"
+                              value={form.recurringInputValues[component.salaryComponent.id] ?? ''}
+                              onWheel={(event) => {
+                                event.currentTarget.blur();
+                              }}
+                              onChange={(event) => {
+                                onChange({
+                                  recurringInputValues: {
+                                    ...form.recurringInputValues,
+                                    [component.salaryComponent.id]: event.target.value
+                                  }
+                                });
+                              }}
+                              className="control-input control-input-no-spin"
+                              placeholder="e.g. 2500"
+                            />
+                          </label>
+                        ))}
                       </div>
                     </div>
-                  ))}
-                </div>
-              )}
-            </div>
+                  ) : (
+                    <div className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/60 p-4 text-sm text-[color:var(--text-muted)]">
+                      This structure has no employee-recurring input-based components.
+                    </div>
+                  )
+                ) : (
+                  <div className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/60 p-4 text-sm text-[color:var(--text-muted)]">
+                    Select a salary structure to load recurring assignment fields.
+                  </div>
+                )}
 
-            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h3 className="text-base font-semibold text-slate-900">Generated payslips</h3>
-                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                  {generatedPayslips.length} published
-                </span>
-              </div>
-              {generatedPayslips.length === 0 ? (
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  No generated payslips are published yet.
-                </p>
-              ) : (
-                <div className="space-y-3">
-                  {generatedPayslips.map((payslip) => {
-                    const calculationSummary =
-                      parsePayrollJson(payslip.calculationSummaryJson) as PayrollCalculationSummary | null;
-                    const attendanceSummary =
-                      parsePayrollJson(payslip.attendanceSummaryJson) as PayrollAttendanceSummary | null;
-                    const expanded = expandedGeneratedPayslipId === payslip.id;
-
-                    return (
-                      <div
-                        key={payslip.id}
-                        className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-3">
-                          <div>
-                            <p className="font-semibold text-slate-900">{payslip.title}</p>
-                            <p className="text-sm text-[color:var(--text-muted)]">
-                              {payslip.periodLabel} | {payslip.payMonth}/{payslip.payYear}
-                            </p>
-                            <p className="text-xs text-[color:var(--text-soft)]">
-                              Published {formatDisplayDate(payslip.publishedAt ?? payslip.createdAt)}
-                            </p>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="status-pill-brand">
-                              Net {payslip.netPay.toFixed(2)}
-                            </span>
-                            <button
-                              type="button"
-                              className="btn-secondary"
-                              onClick={() => {
-                                onToggleGeneratedPayslip(payslip.id);
-                              }}
-                            >
-                              {expanded ? 'Hide details' : 'View details'}
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="mt-3 grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
-                          <p>Gross earnings: {payslip.grossEarnings.toFixed(2)}</p>
-                          <p>Deductions: {payslip.totalDeductions.toFixed(2)}</p>
-                          <p>Run status: {payslip.payrollRun.status}</p>
-                        </div>
-
-                        {expanded ? (
-                          <div className="mt-4 space-y-4 border-t border-[color:var(--border)] pt-4">
-                            {calculationSummary?.assignment ? (
-                              <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-3">
-                                <p>
-                                  Structure: {calculationSummary.assignment.salaryStructureName}
-                                </p>
-                                <p>
-                                  Monthly gross: {calculationSummary.assignment.monthlyGross.toFixed(2)}
-                                </p>
-                                <p>
-                                  Monthly CTC:{' '}
-                                  {calculationSummary.assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
-                                </p>
-                              </div>
-                            ) : null}
-
-                            {attendanceSummary ? (
-                              <div className="grid gap-3 text-sm text-[color:var(--text-muted)] md:grid-cols-4">
-                                <p>Working days: {attendanceSummary.workingDays ?? '-'}</p>
-                                <p>Off days: {attendanceSummary.offDays ?? '-'}</p>
-                                <p>Present days: {attendanceSummary.presentDays ?? '-'}</p>
-                                <p>Paid leave: {attendanceSummary.paidLeaveDays ?? '-'}</p>
-                                <p className={(attendanceSummary.lopDays ?? 0) >= 0.5 ? 'font-semibold text-rose-700' : ''}>
-                                  LOP days: {attendanceSummary.lopDays ?? '-'}
-                                </p>
-                                <p>Absent days: {attendanceSummary.absentDays ?? '-'}</p>
-                                <p>Holiday days: {attendanceSummary.holidayDays ?? '-'}</p>
-                                <p>Payable days: {attendanceSummary.payableDays ?? '-'}</p>
-                              </div>
-                            ) : null}
-
-                            {calculationSummary?.lines?.length ? (
-                              <div className="table-shell overflow-x-auto">
-                                <table className="min-w-full text-sm">
-                                  <thead className="bg-slate-50 text-left text-slate-600">
-                                    <tr>
-                                      <th className="px-4 py-3 font-semibold">Component</th>
-                                      <th className="px-4 py-3 font-semibold">Code</th>
-                                      <th className="px-4 py-3 font-semibold">Type</th>
-                                      <th className="px-4 py-3 font-semibold">Mode</th>
-                                      <th className="px-4 py-3 font-semibold">Amount</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody>
-                                    {calculationSummary.lines.map((line) => (
-                                      <tr
-                                        key={`${payslip.id}-${line.componentCode}-${line.componentId ?? 'custom'}`}
-                                        className="border-t border-[color:var(--border)]"
-                                      >
-                                        <td className="px-4 py-4 font-medium text-slate-900">
-                                          {line.componentName}
-                                        </td>
-                                        <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                          {line.componentCode}
-                                        </td>
-                                        <td className="px-4 py-4">
-                                          <span
-                                            className={
-                                              line.componentType === 'earning'
-                                                ? 'status-pill-success'
-                                                : 'status-pill-neutral'
-                                            }
-                                          >
-                                            {line.componentType}
-                                          </span>
-                                        </td>
-                                        <td className="px-4 py-4 text-[color:var(--text-muted)]">
-                                          {line.calculationMode}
-                                        </td>
-                                        <td className="px-4 py-4 font-semibold text-slate-900">
-                                          {line.amount.toFixed(2)}
-                                        </td>
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-              <div className="mb-4 flex items-center justify-between gap-3">
-                <h3 className="text-base font-semibold text-slate-900">Legacy manual payslips</h3>
-                <span className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
-                  Transition only
-                </span>
-              </div>
-              {legacyPayslips.length === 0 ? (
-                <p className="text-sm text-[color:var(--text-muted)]">
-                  No legacy manual payslips are attached.
-                </p>
-              ) : (
-                legacyPayslips.map((payslip) => (
-                  <div
-                    key={payslip.id}
-                    className="mb-3 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
-                  >
+                {selectedStructurePreviewRows.length > 0 ? (
+                  <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div>
-                        <p className="font-semibold text-slate-900">{payslip.title}</p>
-                        <p className="text-sm text-[color:var(--text-muted)]">
-                          {payslip.payMonth}/{payslip.payYear}
+                        <p className="text-sm font-semibold text-slate-900">Selected components preview</p>
+                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                          The table below uses the preview salary, and recurring components use the saved assignment amount directly.
                         </p>
                       </div>
                       <span className="status-pill-brand">
-                        {payslip.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
+                        {selectedStructurePreviewRows.length} selected
                       </span>
                     </div>
-                    <div className="mt-3 text-sm">
-                      <a
-                        href={payslip.fileUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="text-[color:var(--brand)] underline"
-                      >
-                        Open payslip
-                      </a>
+
+                    <div className="table-shell mt-4 overflow-x-auto">
+                      <table className="min-w-full text-sm">
+                        <thead className="bg-slate-50 text-left text-slate-600">
+                          <tr>
+                            <th className="px-4 py-3 font-semibold">Order</th>
+                            <th className="px-4 py-3 font-semibold">Component</th>
+                            <th className="px-4 py-3 font-semibold">Mode</th>
+                            <th className="px-4 py-3 font-semibold">Structure value</th>
+                            <th className="px-4 py-3 font-semibold">Preview amount</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {selectedStructurePreviewRows.map(({ component, configuredValue, previewAmount }) => (
+                            <tr key={component.id} className="border-t border-[color:var(--border)]">
+                              <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                {component.sortOrder}
+                              </td>
+                              <td className="px-4 py-4">
+                                <div className="font-medium text-slate-900">{component.salaryComponent.name}</div>
+                                <div className="text-xs uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                                  {component.salaryComponent.code}
+                                </div>
+                              </td>
+                              <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                {component.salaryComponent.calculationMode}
+                                {component.salaryComponent.calculationMode === 'input_based' &&
+                                component.salaryComponent.inputBehavior
+                                  ? ` / ${component.salaryComponent.inputBehavior}`
+                                  : ''}
+                              </td>
+                              <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                                {component.valueMode === 'percent'
+                                  ? `${configuredValue.toFixed(2)}%`
+                                  : configuredValue.toFixed(2)}
+                              </td>
+                              <td className="px-4 py-4 font-semibold text-slate-900">
+                                {previewAmount.toFixed(2)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <div className="mt-4 grid gap-3 md:grid-cols-3">
+                      <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                        <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          Preview salary
+                        </p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {previewSalaryAmount > 0 ? previewSalaryAmount.toFixed(2) : 'Not set'}
+                        </p>
+                      </div>
+                      <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                        <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          Preview total
+                        </p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {selectedStructurePreviewTotal.toFixed(2)}
+                        </p>
+                      </div>
+                      <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                        <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
+                          Difference
+                        </p>
+                        <p className="mt-2 text-sm font-semibold text-slate-900">
+                          {selectedStructurePreviewDifference.toFixed(2)}
+                        </p>
+                      </div>
                     </div>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
+                ) : null}
+              </div>
+
+              <div className="mt-8 border-t border-[color:var(--border)] pt-5">
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={onSave}
+                    disabled={saving || !form.salaryStructureId || !form.monthlyGross}
+                    className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {saving
+                      ? 'Saving...'
+                      : editingAssignmentId
+                        ? 'Update Payroll Assignment'
+                        : 'Save Payroll Assignment'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCancelEdit}
+                    disabled={saving}
+                    className="btn-secondary"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </aside>
+          </>
+        ) : null}
       </div>
     </SectionCard>
   );
 }
-
 type ExitTabProps = {
   error: string | null;
   form: ExitForm;
+  linkedExitCase: LinkedExitCase | null;
   isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<ExitForm>) => void;
@@ -5669,9 +6904,156 @@ type ExitTabProps = {
   onSave: () => void;
 };
 
+function ExitClearanceSection({ exitCaseId }: { exitCaseId: string }) {
+  const [clearance, setClearance] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/tenant/exit/cases/${exitCaseId}/clearance`, { credentials: 'include' })
+      .then((res) => {
+        if (!res.ok) throw new Error('Failed to load clearance');
+        return res.json();
+      })
+      .then((data) => {
+        if (active) {
+          if (data.clearance) setClearance(data.clearance);
+          else if (data.error) setError(data.error.message ?? 'Unknown error');
+        }
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [exitCaseId]);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-[color:var(--text-muted)]" role="status" aria-live="polite">
+        <span className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-[color:var(--brand)]" aria-hidden="true" />
+        Loading clearance checklist...
+      </div>
+    );
+  }
+
+  if (error) {
+    return <p className="feedback-error">{error}</p>;
+  }
+
+  if (!clearance) {
+    return <p className="feedback-error">No clearance checklist found.</p>;
+  }
+
+  const renderStatusBadge = (status: string) => {
+    const classes = 
+      status === 'completed' ? 'bg-emerald-100 text-emerald-800' :
+      status === 'blocked' ? 'bg-rose-100 text-rose-800' :
+      status === 'in_progress' ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-800';
+    return (
+      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${classes}`}>
+        {status.replaceAll('_', ' ')}
+      </span>
+    );
+  };
+
+  const renderSection = (title: string, items: any[], typeLabel: string) => {
+    return (
+      <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 bg-white">
+        <h3 className="font-semibold text-slate-900">{title} ({items.length})</h3>
+        {items.length ? (
+          <div className="mt-3 overflow-x-auto">
+            <table className="min-w-full border-separate border-spacing-0 text-left text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-600">
+                  <th className="rounded-l-lg px-3 py-3 font-semibold">Item</th>
+                  <th className="px-3 py-3 font-semibold">Details</th>
+                  <th className="px-3 py-3 font-semibold">Evidence</th>
+                  <th className="px-3 py-3 font-semibold">Note</th>
+                  <th className="rounded-r-lg px-3 py-3 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {items.map((item) => {
+                  const evidence = item.evidence ?? (item.document ? [{ id: item.document.id, document: item.document }] : []);
+                  const detail = item.allocation 
+                    ? `Code ${item.allocation.asset.assetCode} · Allocated ${new Date(item.allocation.allocationDate).toLocaleDateString('en-IN')} · Condition ${item.allocation.asset.conditionStatus.replaceAll('_', ' ')}` 
+                    : item.systemKey === 'hrms_attendance' 
+                    ? 'Disables HRMS login and attendance access.' 
+                    : 'Clearance item for department/access.';
+
+                  const label = item.allocation?.asset.assetName 
+                    ? `${item.allocation.asset.assetName} (${item.allocation.asset.ownership ?? 'company'})` 
+                    : item.departmentKey 
+                    ? item.departmentKey.replaceAll('_', ' ') 
+                    : item.systemKey 
+                    ? item.systemKey.replaceAll('_', ' ') 
+                    : typeLabel;
+
+                  return (
+                    <tr key={item.id} className="align-top text-slate-700">
+                      <td className="border-b border-slate-200 px-3 py-4 font-semibold text-slate-900 capitalize">
+                        {label}
+                        {item.isMandatory === false ? <p className="mt-1 font-normal text-slate-500">Optional</p> : null}
+                      </td>
+                      <td className="border-b border-slate-200 px-3 py-4 max-w-xs leading-relaxed text-[color:var(--text-muted)]">
+                        {detail}
+                      </td>
+                      <td className="border-b border-slate-200 px-3 py-4">
+                        {evidence.length ? (
+                          <div className="space-y-1">
+                            {evidence.map((entry: any, idx: number) => (
+                              <a key={entry.id} href={entry.document.fileUrl} target="_blank" rel="noreferrer" className="block font-semibold text-emerald-700 hover:underline">
+                                Evidence {idx + 1}: {entry.document.fileName}
+                              </a>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">Not attached</span>
+                        )}
+                      </td>
+                      <td className="border-b border-slate-200 px-3 py-4 max-w-xs leading-relaxed text-slate-600">
+                        {item.note ?? item.recoveryNote ?? '-'}
+                      </td>
+                      <td className="border-b border-slate-200 px-3 py-4">
+                        {renderStatusBadge(item.status)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-[color:var(--text-muted)]">No items found.</p>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <SectionCard
+        title="Clearance checklist"
+        description={`Clearance status: ${clearance.status.replaceAll('_', ' ')}`}
+      >
+        <div className="space-y-6">
+          {renderSection('Asset recovery', clearance.assets, 'Asset')}
+          {renderSection('Department clearance', clearance.departments, 'Department')}
+          {renderSection('Access deprovisioning', clearance.accessItems ?? [], 'Access')}
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
+
 function ExitTab({
   error,
   form,
+  linkedExitCase,
   isEditing,
   saving,
   onChange,
@@ -5679,103 +7061,164 @@ function ExitTab({
   onCancelEdit,
   onSave
 }: ExitTabProps) {
+  const [subTab, setSubTab] = useState<'details' | 'clearance' | 'settlement' | 'documents'>('details');
+
   return (
-    <SectionCard
-      title="Exit details"
-      description="Keep resignation and settlement fields isolated from active employment data."
-      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
-    >
-      {renderTabFeedback(error)}
-      <div className="relative">
-        {renderSavingOverlay(saving, 'Saving exit details...')}
-        {renderReadOnlyOverlay(isEditing, saving)}
-        <div className={getSectionInteractionClass(saving, isEditing)}>
-          <fieldset disabled={!isEditing || saving} className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Employment status
-              <select
-                value={form.employmentStatus}
-                onChange={(event) =>
-                  { onChange({ employmentStatus: event.target.value as EmploymentStatus }); }
-                }
-                className="control-input"
-              >
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-                <option value="resigned">Resigned</option>
-                <option value="terminated">Terminated</option>
-                <option value="absconding">Absconding</option>
-              </select>
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Resignation date
-              <input
-                type="date"
-                value={form.resignationDate}
-                onChange={(event) => { onChange({ resignationDate: event.target.value }); }}
-                className="control-input"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Last working day
-              <input
-                type="date"
-                value={form.lastWorkingDay}
-                onChange={(event) => { onChange({ lastWorkingDay: event.target.value }); }}
-                className="control-input"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              F&F settlement date
-              <input
-                type="date"
-                value={form.fullAndFinalSettlementDate}
-                onChange={(event) =>
-                  { onChange({ fullAndFinalSettlementDate: event.target.value }); }
-                }
-                className="control-input"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Experience letter serial number
-              <input
-                value={form.experienceLetterSerialNumber}
-                onChange={(event) =>
-                  { onChange({ experienceLetterSerialNumber: event.target.value }); }
-                }
-                className="control-input"
-                placeholder="e.g. EXP-2026-001"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Relieving letter serial number
-              <input
-                value={form.relievingLetterSerialNumber}
-                onChange={(event) =>
-                  { onChange({ relievingLetterSerialNumber: event.target.value }); }
-                }
-                className="control-input"
-                placeholder="e.g. REL-2026-001"
-              />
-            </label>
-          </div>
-          </fieldset>
-          {isEditing ? (
-            <div className="mt-4">
-              <button
-                type="button"
-                onClick={onSave}
-                disabled={saving}
-                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {saving ? 'Saving...' : 'Save Exit'}
-              </button>
+    <div className="space-y-6">
+      {linkedExitCase ? (
+        <div className="mb-5 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-slate-700">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-semibold text-slate-900">Linked Exit Case</p>
+              <p className="mt-1">{linkedExitCase.exitReason} · {linkedExitCase.status.replaceAll('_', ' ')}{linkedExitCase.confirmedLastWorkingDay ? ` · confirmed LWD ${formatDisplayDate(linkedExitCase.confirmedLastWorkingDay)}` : ''}{linkedExitCase.ownerName ? ` · owner ${linkedExitCase.ownerName}` : ''}</p>
             </div>
-          ) : null}
-        </div>
+            <Link href={`/app/exit/cases/${linkedExitCase.id}`} className="btn-secondary no-underline">Open Exit Case Page</Link>
           </div>
-    </SectionCard>
+          <p className="mt-2 text-xs text-slate-600">Operational clearance, settlement, and documents are managed in the Exit Case to keep this employee record as the single source of employment data.</p>
+        </div>
+      ) : null}
+
+      {linkedExitCase ? (
+        <div className="surface-card p-2 rounded-xl flex flex-wrap gap-2 border border-[color:var(--border)] mb-4">
+          <button
+            type="button"
+            onClick={() => setSubTab('details')}
+            className={`tab-button ${subTab === 'details' ? 'tab-button-active' : ''}`}
+          >
+            Exit details
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('clearance')}
+            className={`tab-button ${subTab === 'clearance' ? 'tab-button-active' : ''}`}
+          >
+            Clearance Checklist
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('settlement')}
+            className={`tab-button ${subTab === 'settlement' ? 'tab-button-active' : ''}`}
+          >
+            Final Settlement
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('documents')}
+            className={`tab-button ${subTab === 'documents' ? 'tab-button-active' : ''}`}
+          >
+            Exit Documents
+          </button>
+        </div>
+      ) : null}
+
+      {(!linkedExitCase || subTab === 'details') && (
+        <SectionCard
+          title="Exit details"
+          description="Keep resignation and settlement fields isolated from active employment data."
+          actions={!linkedExitCase ? renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit }) : undefined}
+        >
+          {renderTabFeedback(error)}
+          <div className="relative">
+            {renderSavingOverlay(saving, 'Saving exit details...')}
+            {renderReadOnlyOverlay(isEditing, saving)}
+            <div className={getSectionInteractionClass(saving, isEditing)}>
+              <fieldset disabled={!isEditing || saving} className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Employment status
+                  <select
+                    value={form.employmentStatus}
+                    onChange={(event) =>
+                      { onChange({ employmentStatus: event.target.value as EmploymentStatus }); }
+                    }
+                    className="control-input"
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                    <option value="resigned">Resigned</option>
+                    <option value="terminated">Terminated</option>
+                    <option value="absconding">Absconding</option>
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Resignation date
+                  <FormattedDateInput
+                    value={form.resignationDate}
+                    onChange={(event) => { onChange({ resignationDate: event.target.value }); }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Last working day
+                  <FormattedDateInput
+                    value={form.lastWorkingDay}
+                    onChange={(event) => { onChange({ lastWorkingDay: event.target.value }); }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  F&F settlement date
+                  <FormattedDateInput
+                    value={form.fullAndFinalSettlementDate}
+                    onChange={(event) =>
+                      { onChange({ fullAndFinalSettlementDate: event.target.value }); }
+                    }
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Experience letter serial number
+                  <input
+                    value={form.experienceLetterSerialNumber}
+                    onChange={(event) =>
+                      { onChange({ experienceLetterSerialNumber: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. EXP-2026-001"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Relieving letter serial number
+                  <input
+                    value={form.relievingLetterSerialNumber}
+                    onChange={(event) =>
+                      { onChange({ relievingLetterSerialNumber: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. REL-2026-001"
+                  />
+                </label>
+              </div>
+              </fieldset>
+              {isEditing ? (
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={onSave}
+                    disabled={saving}
+                    className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {saving ? 'Saving...' : 'Save Exit'}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </SectionCard>
+      )}
+
+      {linkedExitCase && subTab === 'clearance' && (
+        <ExitClearanceSection exitCaseId={linkedExitCase.id} />
+      )}
+
+      {linkedExitCase && subTab === 'settlement' && (
+        <ExitSettlementWorkspace exitCaseId={linkedExitCase.id} />
+      )}
+
+      {linkedExitCase && subTab === 'documents' && (
+        <ExitDocumentsWorkspace exitCaseId={linkedExitCase.id} />
+      )}
+    </div>
   );
 }
 
@@ -6008,7 +7451,7 @@ function ScheduleOverrideTab({
           )}
 
           <fieldset disabled={!isEditing || saving} className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 md:grid-cols-3">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Override schedule
               <select
@@ -6026,10 +7469,17 @@ function ScheduleOverrideTab({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Effective from
-              <input
-                type="date"
+              <FormattedDateInput
                 value={form.effectiveFrom}
                 onChange={(event) => { onChange({ effectiveFrom: event.target.value }); }}
+                className="control-input"
+              />
+            </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Effective to
+              <FormattedDateInput
+                value={form.effectiveTo}
+                onChange={(event) => { onChange({ effectiveTo: event.target.value }); }}
                 className="control-input"
               />
             </label>

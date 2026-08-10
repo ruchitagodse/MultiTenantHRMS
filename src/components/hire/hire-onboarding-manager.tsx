@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, useTransition } from 'react';
 import { FormLabel, InfoCard, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { formatDisplayDate, formatDisplayDateTime } from '@/shared/config/date-display';
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 
 type Actor = { id: string; user: { displayName: string | null; email: string } } | null;
 
@@ -446,7 +447,9 @@ const deriveCompletionSnapshotFromCase = (selectedCase: OnboardingCase | null): 
     : true;
   const assetsAcknowledged = assetsApplicable
     ? selectedCase.assetAllocations.length > 0 &&
-      selectedCase.assetAllocations.every((asset) => asset.status === 'acknowledged')
+      selectedCase.assetAllocations.every(
+        (asset) => asset.status === 'allocated' || asset.status === 'acknowledged'
+      )
     : true;
   const managerOrSpocConfirmed =
     selectedCase.track === 'light' ? true : (selectedCompletion?.managerOrSpocConfirmed ?? false);
@@ -1538,7 +1541,7 @@ export function HireOnboardingManager() {
       applicable: inductionApplicable
     },
     {
-      label: 'Assets acknowledged',
+      label: 'Assets allocated',
       done: selectedCompletionSnapshot.assetsAcknowledged,
       applicable: assetsApplicable
     },
@@ -1563,8 +1566,8 @@ export function HireOnboardingManager() {
           return 'Joining is not recorded yet';
         case 'Induction complete':
           return 'Required induction is not complete yet';
-        case 'Assets acknowledged':
-          return 'Assets or access are not fully acknowledged';
+        case 'Assets allocated':
+          return 'Assets or access are not fully allocated';
         case 'Manager / SPOC confirmed':
           return 'Manager or SPOC confirmation is still pending';
         case 'HR closed':
@@ -1885,8 +1888,7 @@ export function HireOnboardingManager() {
                       <div className="mt-5 grid gap-4 md:grid-cols-2">
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel required>Confirmed joining date</FormLabel>
-                          <input
-                            type="date"
+                          <FormattedDateInput
                             value={prejoiningForm.confirmedJoiningDate}
                             onChange={(event) =>
                               { setPrejoiningForm({ ...prejoiningForm, confirmedJoiningDate: event.target.value }); }
@@ -1957,8 +1959,7 @@ export function HireOnboardingManager() {
                       <div className="mt-5 grid gap-4 md:grid-cols-2">
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel required>New joining date</FormLabel>
-                          <input
-                            type="date"
+                          <FormattedDateInput
                             value={deferralForm.newJoiningDate}
                             onChange={(event) => { setDeferralForm({ ...deferralForm, newJoiningDate: event.target.value }); }}
                             className={getControlClass(Boolean(formErrors.newJoiningDate))}
@@ -2337,13 +2338,9 @@ export function HireOnboardingManager() {
                       <div className="mt-5 grid gap-4 md:grid-cols-2">
                         <label className="text-sm text-[color:var(--text-muted)]">
                           <FormLabel required>Joining date</FormLabel>
-                          <input
-                            type="date"
+                          <FormattedDateInput
                             value={joiningForm.joiningDate}
                             onChange={(event) => { updateJoiningFormValue('joiningDate', event.target.value); }}
-                            onInput={(event) =>
-                              { updateJoiningFormValue('joiningDate', event.currentTarget.value); }
-                            }
                             className={getControlClass(Boolean(formErrors.joiningDate))}
                           />
                           <FieldError message={formErrors.joiningDate} />
@@ -2465,8 +2462,7 @@ export function HireOnboardingManager() {
                         <div className="mt-5 grid gap-4 md:grid-cols-2">
                           <label className="text-sm text-[color:var(--text-muted)]">
                             <FormLabel>No show date</FormLabel>
-                            <input
-                              type="date"
+                            <FormattedDateInput
                               value={noShowForm.eventDate}
                               onChange={(event) => { setNoShowForm({ ...noShowForm, eventDate: event.target.value }); }}
                               className={getControlClass(Boolean(formErrors.eventDate))}
@@ -2535,8 +2531,7 @@ export function HireOnboardingManager() {
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
                               <FormLabel required>Scheduled at</FormLabel>
-                              <input
-                                type="date"
+                              <FormattedDateInput
                                 value={inductionForm.scheduledAt}
                                 onChange={(event) => { setInductionForm({ ...inductionForm, scheduledAt: event.target.value }); }}
                                 className={getControlClass(Boolean(formErrors.scheduledAt))}
@@ -2693,25 +2688,14 @@ export function HireOnboardingManager() {
                                 <option value="approved">Approved</option>
                                 <option value="provisioned">Provisioned</option>
                                 <option value="allocated">Allocated</option>
-                                <option value="acknowledged">Acknowledged</option>
                               </select>
                               <FieldError message={formErrors.status} />
                             </label>
                             <label className="text-sm text-[color:var(--text-muted)]">
                               <FormLabel>Issued at</FormLabel>
-                              <input
-                                type="date"
+                              <FormattedDateInput
                                 value={assetForm.issuedAt}
                                 onChange={(event) => { setAssetForm({ ...assetForm, issuedAt: event.target.value }); }}
-                                className={fieldClass}
-                              />
-                            </label>
-                            <label className="text-sm text-[color:var(--text-muted)]">
-                              <FormLabel>Acknowledged at</FormLabel>
-                              <input
-                                type="date"
-                                value={assetForm.acknowledgedAt}
-                                onChange={(event) => { setAssetForm({ ...assetForm, acknowledgedAt: event.target.value }); }}
                                 className={fieldClass}
                               />
                             </label>
@@ -2750,7 +2734,6 @@ export function HireOnboardingManager() {
                                   </div>
                                   <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)] md:grid-cols-2">
                                     <p><span className="font-semibold text-slate-700">Issued:</span> {formatDate(asset.issuedAt)}</p>
-                                    <p><span className="font-semibold text-slate-700">Acknowledged:</span> {formatDate(asset.acknowledgedAt)}</p>
                                   </div>
                                   <div className="mt-4 flex flex-wrap gap-3">
                                     <button
@@ -2782,21 +2765,6 @@ export function HireOnboardingManager() {
                                     >
                                       {actionLoading === `asset:${asset.id}` ? <InlineSpinner /> : null}
                                       Mark allocated
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        updateAssetStatus(asset.id, {
-                                          status: 'acknowledged',
-                                          issuedAt: toDateInputValue(asset.issuedAt) || toDateInputValue(new Date().toISOString()),
-                                          acknowledgedAt: toDateInputValue(new Date().toISOString())
-                                        })
-                                      }
-                                      disabled={actionLoading !== null}
-                                      className="btn-primary inline-flex items-center gap-2"
-                                    >
-                                      {actionLoading === `asset:${asset.id}` ? <InlineSpinner /> : null}
-                                      Acknowledge
                                     </button>
                                   </div>
                                 </div>
