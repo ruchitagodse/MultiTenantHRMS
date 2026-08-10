@@ -249,6 +249,7 @@ type GeneralTabData = {
   displayName: string;
   profilePhotoUrl: string | null;
   workEmail: string;
+  personalEmail: string | null;
   phone: string | null;
   dateOfBirth: string | null;
   gender: EmployeeGender;
@@ -718,6 +719,7 @@ type GeneralForm = {
   firstName: string;
   lastName: string;
   email: string;
+  personalEmail: string;
   phone: InternationalPhoneInputValue;
   dateOfBirth: string;
   gender: '' | Exclude<EmployeeGender, null>;
@@ -973,6 +975,9 @@ const formatEmployeeAccessError = (message: string) => {
 
   return message;
 };
+
+const isValidEmailAddress = (value: string) =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 
 type ApiErrorResponse = {
   error?: {
@@ -1234,6 +1239,7 @@ export function EmployeeDetail({
     firstName: initialGeneral?.firstName ?? '',
     lastName: initialGeneral?.lastName ?? '',
     email: initialGeneral?.workEmail ?? '',
+    personalEmail: initialGeneral?.personalEmail ?? '',
     phone: normalizePhoneField(initialGeneral?.phone),
     dateOfBirth: initialGeneral?.dateOfBirth?.slice(0, 10) ?? '',
     gender: (initialGeneral?.gender ?? ''),
@@ -1605,6 +1611,7 @@ export function EmployeeDetail({
               firstName: response.general.firstName ?? '',
               lastName: response.general.lastName ?? '',
               email: response.general.workEmail,
+              personalEmail: response.general.personalEmail ?? '',
               phone: normalizePhoneField(response.general.phone),
               dateOfBirth: response.general.dateOfBirth?.slice(0, 10) ?? '',
               gender: (response.general.gender ?? ''),
@@ -2879,6 +2886,17 @@ export function EmployeeDetail({
           onCancelEdit={() => { void cancelEditingTab('general'); }}
           onSave={() => {
             try {
+              if (
+                generalForm.personalEmail.trim() &&
+                !isValidEmailAddress(generalForm.personalEmail)
+              ) {
+                updateTabState('general', { error: 'Invalid personal email address.' });
+                requestAnimationFrame(() => {
+                  document.getElementById('employee-personal-email')?.focus();
+                });
+                return;
+              }
+
               const normalizedPhone = normalizeInternationalPhoneInput(generalForm.phone);
               confirmAction({
                 title: 'Save general details',
@@ -2899,6 +2917,7 @@ export function EmployeeDetail({
                     firstName: generalForm.firstName,
                     lastName: generalForm.lastName,
                     email: generalForm.email,
+                    personalEmail: generalForm.personalEmail || null,
                     phone: normalizedPhone,
                     dateOfBirth: generalForm.dateOfBirth || null,
                     gender: generalForm.gender || null,
@@ -3492,6 +3511,11 @@ function GeneralTab({
   onCancelEdit,
   onSave
 }: GeneralTabProps) {
+  const personalEmailError =
+    form.personalEmail.trim() && !isValidEmailAddress(form.personalEmail)
+      ? 'Invalid email'
+      : null;
+
   const updateProfessionalReference = (
     index: number,
     patch: Partial<ProfessionalReferenceForm>
@@ -3578,8 +3602,9 @@ function GeneralTab({
                 </select>
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                First name
+                First name <span className="text-red-600" aria-hidden="true">*</span>
                 <input
+                  required
                   value={form.firstName}
                   onChange={(event) => { onChange({ firstName: event.target.value }); }}
                   className="control-input"
@@ -3587,8 +3612,9 @@ function GeneralTab({
                 />
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Last name
+                Last name <span className="text-red-600" aria-hidden="true">*</span>
                 <input
+                  required
                   value={form.lastName}
                   onChange={(event) => { onChange({ lastName: event.target.value }); }}
                   className="control-input"
@@ -3599,13 +3625,33 @@ function GeneralTab({
 
             <div className="grid gap-4 md:grid-cols-2">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Work email
+                Work email <span className="text-red-600" aria-hidden="true">*</span>
                 <input
+                  required
+                  type="email"
                   value={form.email}
                   onChange={(event) => { onChange({ email: event.target.value }); }}
                   className="control-input"
                   placeholder="e.g. rajesh.kumar@company.com"
                 />
+              </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Personal email
+                <input
+                  type="email"
+                  id="employee-personal-email"
+                  value={form.personalEmail}
+                  onChange={(event) => { onChange({ personalEmail: event.target.value }); }}
+                  aria-invalid={Boolean(personalEmailError)}
+                  aria-describedby={personalEmailError ? 'employee-personal-email-error' : undefined}
+                  className={`control-input ${personalEmailError ? 'border-red-500 focus:border-red-500 focus:ring-red-200' : ''}`}
+                  placeholder="e.g. rajesh.kumar@gmail.com"
+                />
+                {personalEmailError ? (
+                  <p id="employee-personal-email-error" className="text-xs font-medium text-red-600">
+                    {personalEmailError}
+                  </p>
+                ) : null}
               </label>
               <InternationalPhoneInput
                 label="Phone"

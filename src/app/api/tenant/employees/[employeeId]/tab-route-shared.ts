@@ -44,6 +44,7 @@ type UpdateEmployeeBody = {
   departmentId?: string | null;
   employeeCode?: string | null;
   email?: string;
+  personalEmail?: string | null;
   designation?: string | null;
   employeeBandId?: string | null;
   bandEffectiveFrom?: string | null;
@@ -158,6 +159,7 @@ const generalFields = [
   'dateOfBirth',
   'gender',
   'email',
+  'personalEmail',
   'phone',
   'currentAddressStreetName',
   'currentAddressLandmark',
