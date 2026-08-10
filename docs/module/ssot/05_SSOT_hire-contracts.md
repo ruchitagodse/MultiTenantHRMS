@@ -1,5 +1,5 @@
 # SSOT - hire-contracts Module (M13–M15)
-## Status: Draft
+## Status: Active
 
 **Module:** `hire-contracts`
 **Project:** UJustGrow

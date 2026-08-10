@@ -1,5 +1,5 @@
 # SSOT - hire-recruitment Module (M1–M6)
-## Status: Draft
+## Status: Active
 
 **Module:** `hire-recruitment`
 **Project:** UJustGrow

@@ -1,5 +1,5 @@
 # SSOT - exit-documents Module
-## Status: Proposed
+## Status: In Progress
 
 **Module:** `exit-documents`
 **Project:** UJustGrow

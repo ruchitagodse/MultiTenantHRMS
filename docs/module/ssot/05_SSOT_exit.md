@@ -1,5 +1,5 @@
 # SSOT - exit Module (Program Overview)
-## Status: Proposed
+## Status: In Progress
 
 **Module:** `exit` (program overview / family spine)
 **Project:** UJustGrow
