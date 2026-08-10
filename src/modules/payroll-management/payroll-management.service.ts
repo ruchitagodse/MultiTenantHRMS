@@ -11,6 +11,8 @@ import {
   ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { formatPayslipOfficeAddressLines } from '@/shared/payslip-company-address';
+import { parseLegacyAddressText } from '@/shared/structured-address';
 import { attendanceUtils, getTenantMonthlyAttendanceReportData } from '@/modules/attendance';
 import { formatWorkSchedule } from '@/modules/work-schedules';
 
@@ -20,6 +22,43 @@ const toNumber = (value: Prisma.Decimal | number | null | undefined) =>
   value == null ? 0 : value instanceof Prisma.Decimal ? value.toNumber() : value;
 
 type SalaryProrationMethod = 'calendar_days' | 'working_days' | 'fixed_30_days';
+
+type PayslipCompanySnapshot = {
+  name: string;
+  logoUrl: string | null;
+  officeAddressLines: string[];
+};
+
+const buildPayslipCompanySnapshot = (settings: {
+  legalCompanyName?: string | null;
+  brandingName?: string | null;
+  logoUrl?: string | null;
+  officeAddressStreetName?: string | null;
+  officeAddressLandmark?: string | null;
+  officeAddressCity?: string | null;
+  officeAddressState?: string | null;
+  officeAddressPostalCode?: string | null;
+  officeAddressCountry?: string | null;
+  registeredAddress?: string | null;
+} | null): PayslipCompanySnapshot => {
+  const structuredOfficeAddressLines = formatPayslipOfficeAddressLines({
+    streetName: settings?.officeAddressStreetName,
+    landmark: settings?.officeAddressLandmark,
+    city: settings?.officeAddressCity,
+    state: settings?.officeAddressState,
+    postalCode: settings?.officeAddressPostalCode,
+    country: settings?.officeAddressCountry
+  });
+  const officeAddressLines = structuredOfficeAddressLines.length > 0
+    ? structuredOfficeAddressLines
+    : formatPayslipOfficeAddressLines(parseLegacyAddressText(settings?.registeredAddress));
+
+  return {
+    name: settings?.legalCompanyName ?? settings?.brandingName ?? 'Company',
+    logoUrl: settings?.logoUrl ?? null,
+    officeAddressLines
+  };
+};
 
 type FrozenAttendanceSummary = {
   employeeId: string;
@@ -1616,6 +1655,7 @@ const getEffectiveAssignment = async (
 
 const buildPayslipFileBuffer = (input: {
   companyName: string;
+  companyAddressLines: string[];
   employeeName: string;
   employeeCode: string | null;
   periodLabel: string;
@@ -1629,6 +1669,7 @@ const buildPayslipFileBuffer = (input: {
       {
         generatedAt: new Date().toISOString(),
         companyName: input.companyName,
+        companyAddressLines: input.companyAddressLines,
         employeeName: input.employeeName,
         employeeCode: input.employeeCode,
         periodLabel: input.periodLabel,
@@ -2156,7 +2197,14 @@ export const listEmployeeSalaryAssignments = async (
       select: {
         legalCompanyName: true,
         brandingName: true,
-        logoUrl: true
+        logoUrl: true,
+        officeAddressStreetName: true,
+        officeAddressLandmark: true,
+        officeAddressCity: true,
+        officeAddressState: true,
+        officeAddressPostalCode: true,
+        officeAddressCountry: true,
+        registeredAddress: true
       }
     })
   ]);
@@ -2170,6 +2218,7 @@ export const listEmployeeSalaryAssignments = async (
       companyName:
         tenantSettings?.legalCompanyName ?? tenantSettings?.brandingName ?? 'Company',
       companyLogoUrl: tenantSettings?.logoUrl ?? null,
+      companyAddressLines: buildPayslipCompanySnapshot(tenantSettings).officeAddressLines,
       employeeName: employee.displayName,
       employeeCode: employee.employeeCode,
       gender: employee.personalDetails?.gender ?? null,
@@ -3452,9 +3501,18 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
     },
     select: {
       legalCompanyName: true,
-      brandingName: true
+      brandingName: true,
+      logoUrl: true,
+      officeAddressStreetName: true,
+      officeAddressLandmark: true,
+      officeAddressCity: true,
+      officeAddressState: true,
+      officeAddressPostalCode: true,
+      officeAddressCountry: true,
+      registeredAddress: true
     }
   });
+  const runCompanySnapshot = buildPayslipCompanySnapshot(runsCompany);
 
   const run = await prisma.payrollRun.create({
     data: {
@@ -3617,6 +3675,7 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
           employeeId: employee.id,
           attendanceSummaryJson: summary,
           calculationSummaryJson: {
+            company: runCompanySnapshot,
             assignment: {
               id: assignment.id,
               salaryStructureId: assignment.salaryStructureId,
@@ -3693,12 +3752,19 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
       select: {
         legalCompanyName: true,
         brandingName: true,
-        logoUrl: true
+        logoUrl: true,
+        officeAddressStreetName: true,
+        officeAddressLandmark: true,
+        officeAddressCity: true,
+        officeAddressState: true,
+        officeAddressPostalCode: true,
+        officeAddressCountry: true,
+        registeredAddress: true
       }
     })
   ]);
 
-  const companyName = tenantSettings?.legalCompanyName ?? tenantSettings?.brandingName ?? 'Company';
+  const currentCompanySnapshot = buildPayslipCompanySnapshot(tenantSettings);
 
   const employees = await Promise.all(
     runEmployees.map(async (item) => {
@@ -3717,6 +3783,10 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
           period.startDate,
           period.endDate
         ).catch(() => null));
+      const calculationCompany = (
+        item.calculationSummaryJson as { company?: PayslipCompanySnapshot } | null
+      )?.company;
+      const payslipCompany = calculationCompany ?? currentCompanySnapshot;
 
       return {
         id: item.id,
@@ -3724,8 +3794,9 @@ export const getPayrollRunDetail = async (runId: string, session: TenantScopedSe
         employeeName: item.employee.displayName,
         employeeCode: item.employee.employeeCode,
         payslipProfile: {
-          companyName,
-          companyLogoUrl: tenantSettings?.logoUrl ?? null,
+          companyName: payslipCompany.name,
+          companyLogoUrl: payslipCompany.logoUrl,
+          companyAddressLines: payslipCompany.officeAddressLines,
           employeeName: item.employee.displayName,
           employeeCode: item.employee.employeeCode,
           gender: item.employee.personalDetails?.gender ?? null,
@@ -3868,25 +3939,40 @@ export const finalizePayrollRun = async (runId: string, session: TenantScopedSes
       },
       select: {
         legalCompanyName: true,
-        brandingName: true
+        brandingName: true,
+        logoUrl: true,
+        officeAddressStreetName: true,
+        officeAddressLandmark: true,
+        officeAddressCity: true,
+        officeAddressState: true,
+        officeAddressPostalCode: true,
+        officeAddressCountry: true,
+        registeredAddress: true
       }
     })
   ]);
 
   const bucket = getFirebaseAdminStorage().bucket();
-  const companyName = tenantSettings?.brandingName || tenantSettings?.legalCompanyName || 'Tenant payroll';
+  const currentCompanySnapshot = buildPayslipCompanySnapshot(tenantSettings);
 
   const finalizedPayslipArtifacts = await Promise.all(
     runEmployees
       .filter((runEmployee) => runEmployee.status !== 'missing_assignment')
       .map(async (runEmployee) => {
         const calculationSummary = (runEmployee.calculationSummaryJson ?? {}) as {
+          company?: PayslipCompanySnapshot;
           lines?: Array<Record<string, unknown>>;
+        };
+        const payslipCompany = calculationSummary.company ?? currentCompanySnapshot;
+        const frozenCalculationSummary = {
+          ...calculationSummary,
+          company: payslipCompany
         };
         const fileName = `payslip-${String(period.periodYear)}-${String(period.periodMonth).padStart(2, '0')}-${runEmployee.employee.employeeCode ?? runEmployee.employeeId}.json`;
         const storagePath = `tenants/${session.tenantId}/payroll/${String(period.periodYear)}-${String(period.periodMonth).padStart(2, '0')}/${runEmployee.employeeId}/${fileName}`;
         const buffer = buildPayslipFileBuffer({
-          companyName,
+          companyName: payslipCompany.name,
+          companyAddressLines: payslipCompany.officeAddressLines,
           employeeName: runEmployee.employee.displayName,
           employeeCode: runEmployee.employee.employeeCode ?? null,
           periodLabel: period.periodLabel,
@@ -3916,7 +4002,8 @@ export const finalizePayrollRun = async (runId: string, session: TenantScopedSes
           fileUrl,
           grossEarnings: runEmployee.earningsTotal,
           totalDeductions: runEmployee.deductionsTotal,
-          netPay: runEmployee.netPay
+          netPay: runEmployee.netPay,
+          calculationSummaryJson: frozenCalculationSummary
         };
       })
   );
@@ -3961,7 +4048,8 @@ export const finalizePayrollRun = async (runId: string, session: TenantScopedSes
             id: artifact.runEmployeeId
           },
           data: {
-            status: 'finalized'
+            status: 'finalized',
+            calculationSummaryJson: artifact.calculationSummaryJson as unknown as Prisma.InputJsonValue
           }
         });
       }

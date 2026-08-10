@@ -4,9 +4,34 @@ import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { formatPayslipOfficeAddressLines } from '@/shared/payslip-company-address';
+import { parseLegacyAddressText } from '@/shared/structured-address';
 
 const toNumber = (value: Prisma.Decimal | number | null | undefined) =>
   value == null ? 0 : value instanceof Prisma.Decimal ? value.toNumber() : value;
+
+const formatTenantPayslipOfficeAddressLines = (settings: {
+  officeAddressStreetName?: string | null;
+  officeAddressLandmark?: string | null;
+  officeAddressCity?: string | null;
+  officeAddressState?: string | null;
+  officeAddressPostalCode?: string | null;
+  officeAddressCountry?: string | null;
+  registeredAddress?: string | null;
+} | null | undefined) => {
+  const structuredLines = formatPayslipOfficeAddressLines({
+    streetName: settings?.officeAddressStreetName,
+    landmark: settings?.officeAddressLandmark,
+    city: settings?.officeAddressCity,
+    state: settings?.officeAddressState,
+    postalCode: settings?.officeAddressPostalCode,
+    country: settings?.officeAddressCountry
+  });
+
+  return structuredLines.length > 0
+    ? structuredLines
+    : formatPayslipOfficeAddressLines(parseLegacyAddressText(settings?.registeredAddress));
+};
 
 const payslipProfileEmployeeSelect = Prisma.validator<Prisma.EmployeeSelect>()({
   displayName: true,
@@ -1602,7 +1627,14 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
           select: {
             legalCompanyName: true,
             brandingName: true,
-            logoUrl: true
+            logoUrl: true,
+            officeAddressStreetName: true,
+            officeAddressLandmark: true,
+            officeAddressCity: true,
+            officeAddressState: true,
+            officeAddressPostalCode: true,
+            officeAddressCountry: true,
+            registeredAddress: true
           }
         }
       }
@@ -1613,6 +1645,11 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
     const calculationSummary = payrollPayslip.payrollRunEmployee.calculationSummaryJson as
       | {
           reason?: string;
+          company?: {
+            name: string;
+            logoUrl: string | null;
+            officeAddressLines: string[];
+          };
           assignment?: {
             id: string;
             salaryStructureId: string;
@@ -1695,13 +1732,14 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
         runType: payrollPayslip.payrollRunEmployee.payrollRun.runType,
         createdAt: payrollPayslip.payrollRunEmployee.payrollRun.createdAt.toISOString()
       },
-      company: {
+      company: calculationSummary?.company ?? {
         name:
           tenant?.settings?.legalCompanyName ??
           tenant?.settings?.brandingName ??
           tenant?.name ??
           'Company',
-        logoUrl: tenant?.settings?.logoUrl ?? null
+        logoUrl: tenant?.settings?.logoUrl ?? null,
+        officeAddressLines: formatTenantPayslipOfficeAddressLines(tenant?.settings)
       },
       employee: {
         name: payrollPayslip.employee.displayName,
@@ -1749,7 +1787,8 @@ export const getEssEmployeePayslipDetail = async (payslipId: string, session: Te
           tenant?.settings?.brandingName ??
           tenant?.name ??
           'Company',
-        logoUrl: tenant?.settings?.logoUrl ?? null
+        logoUrl: tenant?.settings?.logoUrl ?? null,
+        officeAddressLines: formatTenantPayslipOfficeAddressLines(tenant?.settings)
       },
       employee: null,
       assignment: null,

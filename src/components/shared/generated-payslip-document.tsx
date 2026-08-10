@@ -17,6 +17,7 @@ export type GeneratedPayslipLine = {
 export type GeneratedPayslipProfile = {
   companyName: string;
   companyLogoUrl: string | null;
+  companyAddressLines: string[];
   employeeName: string;
   employeeCode: string | null;
   gender: string | null;
@@ -181,7 +182,7 @@ export function GeneratedPayslipDocument({
   return (
     <div className="generated-payslip-document overflow-x-auto bg-white p-2">
       <div className="min-w-[900px] border-2 border-slate-800 bg-white text-[11px] leading-tight text-slate-950">
-        <header className="grid min-h-20 grid-cols-[190px_1fr_190px] items-end border-b-2 border-slate-800 px-4 py-2">
+        <header className="grid min-h-24 grid-cols-[190px_1fr_190px] items-end border-b-2 border-slate-800 px-4 py-2">
           <div className="self-center">
             {profile.companyLogoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -190,7 +191,16 @@ export function GeneratedPayslipDocument({
               <p className="text-lg font-bold">{profile.companyName}</p>
             )}
           </div>
-          <h3 className="pb-1 text-center text-base font-bold">{profile.companyName}</h3>
+          <div className="self-center px-3 text-center">
+            <h3 className="text-base font-bold">{profile.companyName}</h3>
+            {profile.companyAddressLines.length > 0 ? (
+              <div className="mt-1 space-y-0.5 text-[10px] font-normal leading-tight text-slate-600">
+                {profile.companyAddressLines.slice(0, 2).map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            ) : null}
+          </div>
           <p className="pb-1 text-right font-semibold">{periodLabel}</p>
         </header>
 
