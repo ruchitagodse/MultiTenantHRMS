@@ -15,8 +15,8 @@ import type {
 
 type Option = { id: string; label: string };
 
-const primaryButton = 'btn-primary !rounded-xl !px-4 !py-2.5';
-const secondaryButton = 'btn-secondary !rounded-xl !px-4 !py-2.5';
+const primaryButton = 'btn-primary !rounded-xl !px-4 !py-2.5 hover:underline';
+const secondaryButton = 'btn-secondary !rounded-xl !px-4 !py-2.5 hover:underline';
 const textButton = 'text-sm font-semibold text-blue-700 hover:text-blue-900';
 
 async function send(url: string, method: 'POST' | 'PATCH' | 'DELETE', payload?: Record<string, unknown>) {
@@ -30,7 +30,7 @@ async function send(url: string, method: 'POST' | 'PATCH' | 'DELETE', payload?: 
   if (!response.ok) throw new Error(result?.error?.message ?? 'Request failed');
 }
 
-function Drawer({
+export function Drawer({
   title,
   description,
   pending,
@@ -64,7 +64,7 @@ function Drawer({
         aria-label={`Close ${title}`}
         onClick={pending ? undefined : onClose}
       />
-      <aside className="app-drawer-panel" role="dialog" aria-modal="true" aria-label={title}>
+      <aside className="app-drawer-panel text-left" role="dialog" aria-modal="true" aria-label={title}>
         <div className="flex items-start justify-between gap-4">
           <div>
             <p className="section-label">Project workspace</p>
@@ -329,7 +329,7 @@ export function AddMemberDrawerButton({ projectId, apiBase, employees }: { proje
 
   return (
     <>
-      <button ref={drawer.triggerRef} type="button" className={`hover:underline {primaryButton}`} onClick={() => { setError(null); drawer.setOpen(true); }} disabled={employees.length === 0}>
+      <button ref={drawer.triggerRef} type="button" className={primaryButton} onClick={() => { setError(null); drawer.setOpen(true); }} disabled={employees.length === 0}>
         Add member
       </button>
       {drawer.open ? (
@@ -386,9 +386,9 @@ export function EditMemberNoteDrawerButton({ projectId, apiBase, member, isProje
 
   return (
     <>
-      <button ref={drawer.triggerRef} type="button" className={textButton} onClick={() => { setError(null); drawer.setOpen(true); }}>Edit note</button>
+      <button ref={drawer.triggerRef} type="button" className={`${textButton} hover:underline`} onClick={() => { setError(null); drawer.setOpen(true); }}>Edit</button>
       {drawer.open ? (
-        <Drawer title="Edit member note" description={`Update the project note for ${member.employee.displayName}.`} pending={pending} onClose={drawer.close}>
+        <Drawer title="Edit member" description={`Update the project note for ${member.employee.displayName}.`} pending={pending} onClose={drawer.close}>
           <form onSubmit={onSubmit} className="space-y-5">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Note

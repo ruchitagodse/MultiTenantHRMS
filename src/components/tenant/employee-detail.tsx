@@ -578,6 +578,11 @@ type PayrollSummaryLine = {
 
 type PayrollCalculationSummary = {
   reason?: string;
+  company?: {
+    name: string;
+    logoUrl: string | null;
+    officeAddressLines: string[];
+  };
   assignment?: {
     id: string;
     salaryStructureId: string;
@@ -6540,7 +6545,13 @@ function PayrollTab({
                         <div className="mt-4 border-t border-[color:var(--border)] pt-4">
                           {payslipProfile ? (
                             <GeneratedPayslipDocument
-                              profile={payslipProfile}
+                              profile={{
+                                ...payslipProfile,
+                                companyName: calculationSummary?.company?.name ?? payslipProfile.companyName,
+                                companyLogoUrl: calculationSummary?.company?.logoUrl ?? payslipProfile.companyLogoUrl,
+                                companyAddressLines:
+                                  calculationSummary?.company?.officeAddressLines ?? payslipProfile.companyAddressLines
+                              }}
                               periodLabel={payslip.periodLabel}
                               payMonth={payslip.payMonth}
                               payYear={payslip.payYear}

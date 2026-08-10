@@ -322,6 +322,62 @@ export const removeWorkspaceProjectMember = async (projectId: string, memberId: 
 
 
 const categoryInput = z.object({ name: z.string().trim().min(2).max(180), description: nullableText(5000), shareWithDirectReports: z.boolean().optional() });
+const copyCategoriesInput = z.object({ sourceProjectId: z.string().min(1), categoryIds: z.array(z.string().min(1)).min(1).max(100) });
+
+export const copyWorkspaceProjectCategories = async (projectId: string, input: unknown, ctx: TenantScopedSession) => {
+  if (!await getProjectCategoryManagerAccess(projectId, ctx)) throw new ForbiddenError('Category management permission is required');
+  const data = copyCategoriesInput.parse(input);
+  if (data.sourceProjectId === projectId) throw new ConflictError('Choose a different source project');
+
+  const targetProject = await getManagedProject(projectId, ctx);
+  await getManagedProject(data.sourceProjectId, ctx);
+  const employee = await getEmployeeContext(ctx);
+
+  return prisma.$transaction(async (tx) => {
+    const sourceCategories = await tx.workCategory.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        workspaceProjectId: data.sourceProjectId,
+        id: { in: data.categoryIds },
+        archivedAt: null
+      },
+      select: { id: true, name: true, description: true, shareWithDirectReports: true },
+      orderBy: { name: 'asc' }
+    });
+    const existingCategories = await tx.workCategory.findMany({
+      where: { tenantId: ctx.tenantId, workspaceProjectId: projectId },
+      select: { name: true }
+    });
+    const existingNames = new Set(existingCategories.map((category) => category.name.toLocaleLowerCase()));
+    const skippedNames: string[] = [];
+    const categoriesToCreate = sourceCategories.filter((category) => {
+      const normalizedName = category.name.toLocaleLowerCase();
+      if (existingNames.has(normalizedName)) {
+        skippedNames.push(category.name);
+        return false;
+      }
+      existingNames.add(normalizedName);
+      return true;
+    });
+
+    if (categoriesToCreate.length > 0) {
+      await tx.workCategory.createMany({
+        data: categoriesToCreate.map((category) => ({
+          tenantId: ctx.tenantId,
+          workspaceProjectId: projectId,
+          name: category.name,
+          description: category.description,
+          shareWithDirectReports: category.shareWithDirectReports,
+          createdByMembershipId: ctx.membershipId,
+          createdByEmployeeId: employee?.id ?? targetProject.managerEmployeeId
+        }))
+      });
+    }
+
+    return { createdCount: categoriesToCreate.length, skippedNames, requestedCount: data.categoryIds.length };
+  });
+};
+
 export const createWorkspaceProjectCategory = async (projectId: string, input: unknown, ctx: TenantScopedSession) => {
   const canManageCategories = await getProjectCategoryManagerAccess(projectId, ctx); if (!canManageCategories) throw new ForbiddenError('Category management permission is required'); const project = await getManagedProject(projectId, ctx); const data = categoryInput.parse(input); const employee = await getEmployeeContext(ctx);
   const duplicate = await prisma.workCategory.findFirst({ where: { tenantId: ctx.tenantId, workspaceProjectId: project.id, name: { equals: data.name, mode: 'insensitive' } } });

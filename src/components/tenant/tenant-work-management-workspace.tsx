@@ -13,6 +13,7 @@ import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-tim
 import {
   formatDisplayDateTime
 } from '@/shared/config/date-display';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from 'lucide-react';
 
 type CategorySummary = {
   id: string;
@@ -1303,9 +1304,7 @@ function TeamComplianceView({
                   className="p-2 rounded-xl text-slate-600 hover:bg-slate-200 disabled:opacity-50 disabled:hover:bg-transparent transition"
                   aria-label="Previous day"
                 >
-                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                  </svg>
+                  <ChevronLeft aria-hidden="true" className="h-5 w-5" />
                 </button>
 
                 {/* Date Pills */}
@@ -1337,9 +1336,7 @@ function TeamComplianceView({
                   className="p-2 rounded-xl text-slate-600 hover:bg-slate-200 disabled:opacity-50 disabled:hover:bg-transparent transition"
                   aria-label="Next day"
                 >
-                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                  </svg>
+                  <ChevronRight aria-hidden="true" className="h-5 w-5" />
                 </button>
 
                 {/* Fallback Native Date Picker Icon Button */}
@@ -1356,9 +1353,7 @@ function TeamComplianceView({
                     className="p-2 rounded-xl text-slate-600 hover:bg-slate-200 transition"
                     aria-label="Choose specific date"
                   >
-                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-                    </svg>
+                    <CalendarDays aria-hidden="true" className="h-5 w-5" />
                   </button>
                 </div>
               </div>
@@ -1705,7 +1700,7 @@ function TeamComplianceView({
                                   </div>
                                   <p className="font-semibold text-slate-800 text-sm mt-1 leading-snug line-clamp-2">{task.title}</p>
                                   <p className="text-xs text-slate-500 mt-2">
-                                    ⏱ Logged Today: <strong className="text-slate-800">{loggedHours}h</strong>
+                                    <Clock3 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> Logged Today: <strong className="text-slate-800">{loggedHours}h</strong>
                                     {estimatedHours && ` / Est: ${estimatedHours}h`}
                                   </p>
                                   <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2.5 text-[10px] font-medium text-slate-500 border-t border-slate-100 pt-2">
@@ -1799,7 +1794,7 @@ function TeamComplianceView({
                                     </div>
                                     <p className="font-semibold text-slate-800 text-sm mt-1 leading-snug line-clamp-2">{task.title}</p>
                                     <p className="text-xs text-slate-500 mt-2">
-                                      ⏱ Total Spent: <strong className="text-slate-800">{loggedHours}h</strong>
+                                      <Clock3 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> Total Spent: <strong className="text-slate-800">{loggedHours}h</strong>
                                       {estHours && ` / Est: ${estHours}h`}
                                     </p>
                                     {isOverrun && (
@@ -1862,7 +1857,7 @@ function TeamComplianceView({
                                   </span>
                                   <p className="font-semibold text-slate-800 text-sm mt-1 leading-snug line-clamp-2">{task.title}</p>
                                   <p className="text-xs text-slate-500 mt-2">
-                                    ⏱ Total Spent: <strong className="text-slate-800">{(task.totalTimeLoggedMinutes / 60).toFixed(1)}h</strong>
+                                    <Clock3 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> Total Spent: <strong className="text-slate-800">{(task.totalTimeLoggedMinutes / 60).toFixed(1)}h</strong>
                                     {estHours && ` / Est: ${estHours}h`}
                                   </p>
                                   <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2.5 text-[10px] font-medium text-slate-500 border-t border-slate-100 pt-2">

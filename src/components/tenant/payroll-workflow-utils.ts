@@ -39,7 +39,16 @@ const PERIOD_STATUS_LABELS: Record<string, string> = {
   attendance_frozen: 'Attendance finalized',
   input_frozen: 'Adjustments locked',
   draft_calculated: 'Payroll preview ready',
-  reviewed: 'Approved for closure',
+  approved: 'Approved for closure',
+  finalized: 'Payroll closed'
+};
+
+const PERIOD_CURRENT_STAGES: Record<string, string> = {
+  open: 'Finalize attendance',
+  attendance_frozen: 'Lock adjustments',
+  input_frozen: 'Generate payroll preview',
+  draft_calculated: 'Approve payroll',
+  approved: 'Close payroll',
   finalized: 'Payroll closed'
 };
 
@@ -48,7 +57,7 @@ const PERIOD_NEXT_ACTIONS: Record<string, string | null> = {
   attendance_frozen: 'Lock adjustments',
   input_frozen: 'Generate payroll preview',
   draft_calculated: 'Approve payroll',
-  reviewed: 'Close payroll',
+  approved: 'Close payroll',
   finalized: null
 };
 
@@ -63,12 +72,15 @@ const STATUS_INDEX: Record<string, number> = {
   attendance_frozen: 1,
   input_frozen: 2,
   draft_calculated: 3,
-  reviewed: 4,
+  approved: 4,
   finalized: 5
 };
 
 export const getPayrollPeriodStatusLabel = (status: string) =>
   PERIOD_STATUS_LABELS[status] ?? status.replace(/_/g, ' ');
+
+export const getPayrollPeriodCurrentStage = (status: string) =>
+  PERIOD_CURRENT_STAGES[status] ?? 'Finalize attendance';
 
 export const getPayrollPeriodNextAction = (status: string) =>
   PERIOD_NEXT_ACTIONS[status] ?? null;

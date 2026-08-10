@@ -17,6 +17,7 @@ export type GeneratedPayslipLine = {
 export type GeneratedPayslipProfile = {
   companyName: string;
   companyLogoUrl: string | null;
+  companyAddressLines: string[];
   employeeName: string;
   employeeCode: string | null;
   gender: string | null;
@@ -31,6 +32,20 @@ export type GeneratedPayslipProfile = {
   bankAccountNumber: string | null;
 };
 
+export type GeneratedPayslipAttendance = {
+  monthDays?: number;
+  calendarDays?: number;
+  scheduledWorkingDays?: number;
+  workingDays?: number;
+  payableDays?: number;
+  lopDays?: number;
+  workingDayPayableDays?: number;
+  workingDayLopDays?: number;
+  calendarDayPayableDays?: number;
+  calendarDayLopDays?: number;
+  notes?: string;
+};
+
 type GeneratedPayslipDocumentProps = {
   profile: GeneratedPayslipProfile;
   periodLabel: string;
@@ -40,19 +55,37 @@ type GeneratedPayslipDocumentProps = {
   grossEarnings: number;
   totalDeductions: number;
   netPay: number;
-  attendance: {
-    monthDays?: number;
-    calendarDays?: number;
-    scheduledWorkingDays?: number;
-    workingDays?: number;
-    payableDays?: number;
-    lopDays?: number;
-    workingDayPayableDays?: number;
-    workingDayLopDays?: number;
-    calendarDayPayableDays?: number;
-    calendarDayLopDays?: number;
-    notes?: string;
-  } | null;
+  attendance: GeneratedPayslipAttendance | null;
+};
+
+export const getGeneratedPayslipProrationDisplay = (
+  lines: GeneratedPayslipLine[],
+  attendance: GeneratedPayslipAttendance | null
+) => {
+  const prorationMethod = lines.find((line) => line.prorationMethod)?.prorationMethod ?? 'working_days';
+  const calendarDays = attendance?.calendarDays ?? attendance?.monthDays;
+
+  if (prorationMethod === 'fixed_30_days') {
+    return {
+      method: prorationMethod,
+      basisLabel: 'Fixed Days',
+      basisValue: 30
+    };
+  }
+
+  if (prorationMethod === 'calendar_days') {
+    return {
+      method: prorationMethod,
+      basisLabel: 'Calendar Days',
+      basisValue: calendarDays
+    };
+  }
+
+  return {
+    method: prorationMethod,
+    basisLabel: 'Working Days',
+    basisValue: attendance?.scheduledWorkingDays ?? attendance?.workingDays
+  };
 };
 
 const formatAmount = (value: number) =>
@@ -144,11 +177,12 @@ export function GeneratedPayslipDocument({
   const gender = profile.gender
     ? profile.gender.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
     : 'NA';
+  const prorationDisplay = getGeneratedPayslipProrationDisplay(lines, attendance);
 
   return (
     <div className="generated-payslip-document overflow-x-auto bg-white p-2">
       <div className="min-w-[900px] border-2 border-slate-800 bg-white text-[11px] leading-tight text-slate-950">
-        <header className="grid min-h-20 grid-cols-[190px_1fr_190px] items-end border-b-2 border-slate-800 px-4 py-2">
+        <header className="grid min-h-24 grid-cols-[190px_1fr_190px] items-end border-b-2 border-slate-800 px-4 py-2">
           <div className="self-center">
             {profile.companyLogoUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -157,7 +191,16 @@ export function GeneratedPayslipDocument({
               <p className="text-lg font-bold">{profile.companyName}</p>
             )}
           </div>
-          <h3 className="pb-1 text-center text-base font-bold">{profile.companyName}</h3>
+          <div className="self-center px-3 text-center">
+            <h3 className="text-base font-bold">{profile.companyName}</h3>
+            {profile.companyAddressLines.length > 0 ? (
+              <div className="mt-1 space-y-0.5 text-[10px] font-normal leading-tight text-slate-600">
+                {profile.companyAddressLines.slice(0, 2).map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+              </div>
+            ) : null}
+          </div>
           <p className="pb-1 text-right font-semibold">{periodLabel}</p>
         </header>
 
@@ -185,7 +228,7 @@ export function GeneratedPayslipDocument({
           <div>
             <DetailCell label="Bank Name" value={profile.bankName} />
             <DetailCell label="Bank A/C No" value={profile.bankAccountNumber} />
-            <DetailCell label="Calendar Days" value={attendance?.calendarDays ?? attendance?.monthDays} />
+            <DetailCell label={prorationDisplay.basisLabel} value={prorationDisplay.basisValue} />
             <DetailCell
               label="Working-day Payable"
               value={attendance?.workingDayPayableDays ?? attendance?.payableDays}
@@ -243,8 +286,9 @@ export function GeneratedPayslipDocument({
           <p className="px-2 py-1 font-bold">Net Salary Payable (In Words): {amountInWords(finalNetPay)}</p>
         </section>
       </div>
-      {attendance?.notes ? <p className="px-1 pt-3 text-[11px]"><span className="font-semibold">Note:</span> {attendance.notes}</p> : null}
-      <p className="mt-5 text-center text-[11px] font-bold">This is an auto-generated statement and does not require a signature.</p>
+      <p className="mt-5 text-center text-[11px] font-bold">
+        This is an autogenerated statement and does not require signature.
+      </p>
     </div>
   );
 }

@@ -291,8 +291,14 @@ textarea {
   overflow-x: auto;
 }
 .table-shell thead{
+    position: sticky;
+  top: 0;
+  z-index: 10;
+
   background: var(--surface-muted) !important;
   color: var(--text-muted) !important;
+
+  text-align: left;
 }
   .table-row {
     @apply flex flex-wrap items-start justify-between gap-3 px-5 py-4;

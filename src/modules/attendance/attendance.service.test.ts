@@ -235,6 +235,12 @@ describe('attendanceUtils', () => {
     expect(key).toBe('2026-04-18');
   });
 
+  it('derives the attendance day end in the resolved schedule timezone', () => {
+    expect(
+      attendanceUtils.toBusinessDateEnd('2026-08-06', 'Asia/Kolkata').toISOString()
+    ).toBe('2026-08-06T18:29:59.999Z');
+  });
+
   it('derives the saturday occurrence number in a month', () => {
     expect(attendanceUtils.getOccurrenceNumberInMonth('2026-08-01')).toBe(1);
     expect(attendanceUtils.getOccurrenceNumberInMonth('2026-08-22')).toBe(4);

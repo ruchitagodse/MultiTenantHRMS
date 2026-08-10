@@ -189,6 +189,10 @@ Live HTTP surfaces:
 - when enabled, the monthly late-mark penalty applies on the configured count itself and on each exact multiple of that count; for a count of `3`, penalties occur on late marks `3`, `6`, `9`, and so on
 - late-mark penalty mode may convert the qualifying full-day result to full-day LOP or half-day LOP for reporting and payroll
 - schedule timezone is the attendance-timezone source once schedule assignment is live
+- the employee, department, office, and tenant profile timezone fields do not independently override the resolved work schedule timezone
+- the resolved schedule timezone is copied to the attendance day when the day is created and remains authoritative for that historical day
+- attendance day boundaries, including a stale-session automatic checkout, are calculated in the stored attendance-day timezone
+- if an employee forgets to check out, the session is closed at 23:59:59.999 on that attendance day in the stored attendance-day timezone; the UTC value persisted in the database is only the equivalent instant
 - monthly occurrence rules may override the base weekday rule for the matching occurrence only
 - if no monthly occurrence rule matches a weekday, the normal weekday rule applies
 - schedule assignment uses layered fallback in this order:
@@ -201,8 +205,8 @@ Live HTTP surfaces:
 - attendance must not invent a schedule outside this fallback order once assignment is implemented
 - changing a shift creates a new effective-dated assignment record instead of overwriting history
 - overlapping assignments for the same assignee and date range must be rejected
-- tenant default schedule assignment must exist before employee attendance marking is enabled
-- the current resolver also falls back to an active schedule with `isDefault = true` when no tenant assignment exists; this implementation behavior must be reconciled with the assignment-required rule before attendance is enabled
+- the tenant default schedule is the final fallback and must be active before employee attendance marking is enabled; it may be selected through the tenant assignment or the active schedule marked `isDefault = true`
+- a missing assignment at one level falls through to the next level; a selected schedule with an invalid or missing timezone is a validation error, not a reason to inherit another level's timezone
 - employee-level shift changes may be managed by tenant admins and direct reporting managers only
 - department, office, and tenant assignments remain tenant-admin controlled in the first pass
 - work-schedule resolution must not expose arbitrary coworker schedules to normal employee sessions
@@ -245,7 +249,7 @@ The current implementation emits these events through application logging. They 
 - attendance depends on this module for work schedule assignment, timezone resolution, target-date schedule interpretation, and exact threshold resolution for day classification
 - attendance depends on this module for the configured break allowance and clock-based late-mark policy resolved for the target date
 - the current implementation supports named per-day breaks and logout auto-application, but does not yet implement the schedule-level break allowance or credited attendance-minute calculation
-- office-level resolution currently replaces the resolved schedule timezone with the office timezone when an office assignment wins; this conflicts with the rule that the resolved schedule timezone is authoritative and requires reconciliation
+- attendance-day timezone snapshots must be used for historical attendance calculations even if the employee's schedule, department, office, or tenant configuration changes later
 - leave should later rely on these templates for business-day logic where schedule-aware leave rules are needed
 - employee, department, and office modules are the assignment sources for layered fallback
 - reporting-manager authority depends on a real employee-manager relationship rather than free-text manager names

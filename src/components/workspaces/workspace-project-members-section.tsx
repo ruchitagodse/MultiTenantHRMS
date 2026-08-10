@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { ChangeEvent, useMemo, useTransition } from 'react';
+import type { ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import { WorkspaceMemberActions } from '@/components/workspaces/workspace-member-actions';
@@ -17,6 +18,7 @@ const formatMinutes = (minutes: number) => {
 
 type WorkspaceProjectMembersSectionProps = {
   apiBase: string;
+  actions?: ReactNode;
   basePath: string;
   canManage: boolean;
   currentEmployeeId?: string;
@@ -29,6 +31,7 @@ type WorkspaceProjectMembersSectionProps = {
 
 export function WorkspaceProjectMembersSection({
   apiBase,
+  actions,
   basePath,
   canManage,
   currentEmployeeId = '',
@@ -110,6 +113,7 @@ export function WorkspaceProjectMembersSection({
     <SectionCard
       title="Members"
       description="Add employees involved in this project with an optional note. Roles and allocation are intentionally excluded."
+      actions={actions}
     >
       <WorkspaceProjectFilterControls
         currentEmployeeId={currentEmployeeId}
@@ -142,7 +146,7 @@ export function WorkspaceProjectMembersSection({
               <th className="px-5 py-3 font-semibold">Email</th>
               <th className="px-5 py-3 font-semibold">Hours</th>
               <th className="px-5 py-3 font-semibold">Note</th>
-              <th className="px-5 py-3 text-right font-semibold">Details{canManage ? ' / Action' : ''}</th>
+               <th className="px-5 py-3 text-center font-semibold">Details{canManage ? ' / Action' : ''}</th>
             </tr>
           </thead>
           <tbody>
@@ -166,8 +170,8 @@ export function WorkspaceProjectMembersSection({
                   {formatMinutes(member.totalTimeLoggedMinutes ?? 0)}
                 </td>
                 <td className="max-w-80 px-5 py-4 leading-6 text-slate-600">{member.note ?? 'No note added.'}</td>
-                <td className="px-5 py-4 text-right">
-                  <div className="flex items-start justify-end gap-4">
+                <td className="px-5 py-4 text-center">
+                  <div className="flex items-start justify-center gap-4">
                     <Link
                       href={`${basePath}/projects/${projectId}/members/${member.employee.id}`}
                       className="text-sm font-semibold text-blue-700 hover:underline"

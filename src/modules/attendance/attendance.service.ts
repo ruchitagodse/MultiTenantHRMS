@@ -557,9 +557,6 @@ const toBusinessDate = (businessDateKey: string) =>
 const toBusinessDateReference = (businessDateKey: string) =>
   new Date(`${businessDateKey}T12:00:00.000Z`);
 
-const toBusinessDateEnd = (businessDateKey: string) =>
-  new Date(`${businessDateKey}T23:59:59.999Z`);
-
 const getTimezoneOffsetMinutes = (date: Date, timeZone: string) => {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone,
@@ -601,6 +598,12 @@ const localDateTimeToUtc = (businessDateKey: string, time: string, timeZone: str
   }
 
   return utcDate;
+};
+
+const toBusinessDateEnd = (businessDateKey: string, timeZone: string) => {
+  const end = localDateTimeToUtc(businessDateKey, '23:59', timeZone);
+  end.setUTCSeconds(59, 999);
+  return end;
 };
 
 const breaksOverlap = (
@@ -2343,7 +2346,7 @@ const closeStaleAttendanceSessions = async (
         continue;
       }
 
-      const autoCloseAt = toBusinessDateEnd(day.businessDateKey);
+      const autoCloseAt = toBusinessDateEnd(day.businessDateKey, day.timezone);
 
       const activeBreaks = staleSession.breaks.filter((attendanceBreak) => attendanceBreak.breakEndAt === null);
 
@@ -2745,7 +2748,9 @@ const formatMonthData = async (
 
     const dayState = buildAttendanceState(
       day,
-      day.businessDateKey === currentBusinessDateKey ? referenceNow : toBusinessDateEnd(day.businessDateKey)
+      day.businessDateKey === currentBusinessDateKey
+        ? referenceNow
+        : toBusinessDateEnd(day.businessDateKey, day.timezone)
     );
     const classification = classifyAttendanceDayResult({
       totalWorkedMinutes: dayState.totalWorkedMinutes,
@@ -4315,7 +4320,7 @@ export const getTenantAttendanceWorkspaceData = async (
             day,
             businessDateKey === todayBusinessDateKey
               ? referenceNow
-              : toBusinessDateEnd(businessDateKey)
+              : toBusinessDateEnd(businessDateKey, timezone)
           )
         : null;
       const dayResult =
@@ -6031,10 +6036,15 @@ export const getTenantAttendanceEmployeeDetail = async (
 
       const attendanceDay = dayByDateKey.get(businessDateKey) ?? null;
       const holiday = holidayByDateKey.get(scheduleContext.holidayLookupKey) ?? null;
+      const attendanceDayTimezone =
+        attendanceDay?.timezone ?? scheduleContext.resolution.workSchedule.timezone;
       const dayReference =
         businessDateKey === getBusinessDateKey(new Date(), scheduleContext.resolution.workSchedule.timezone)
           ? new Date()
-          : toBusinessDateEnd(businessDateKey);
+          : toBusinessDateEnd(
+              businessDateKey,
+              attendanceDayTimezone
+            );
 
       return formatAttendanceDay(
         attendanceDay,
@@ -7045,6 +7055,7 @@ export const attendanceUtils = {
   getOccurrenceNumberInMonth,
   getMonthQueryBounds,
   localDateTimeToUtc,
+  toBusinessDateEnd,
   getScheduleDaySnapshot,
   isAttendanceStatusEligibleForLateMark,
   resolveAttendanceReportLateMarkPolicy,

@@ -8,6 +8,7 @@ import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
 import { formatDisplayDateTime } from '@/shared/config/date-display';
 import {
+  getPayrollPeriodCurrentStage,
   getPayrollPeriodJourney,
   getPayrollPeriodNextAction,
   getPayrollPeriodProgress,
@@ -84,18 +85,6 @@ type EmployeeOption = {
 };
 
 const getHalfDayCount = (halfDayDays: number) => Math.round(halfDayDays * 2);
-const getWorkspaceStageLabel = (stage: WorkspaceStage) => {
-  if (stage === 'attendance') {
-    return 'Finalize attendance';
-  }
-
-  if (stage === 'adjustments') {
-    return 'Lock adjustments';
-  }
-
-  return 'Generate payroll preview';
-};
-
 type AdjustmentDirection = 'earning' | 'deduction';
 type InputSortField = 'employeeName' | 'employeeCode' | 'inputType' | 'direction' | 'amountOrValue';
 type RunSortField = 'createdAt' | 'status' | 'employeeCount';
@@ -198,7 +187,7 @@ export function PayrollPeriodDetailWorkspace({
   const [workspaceStage, setWorkspaceStage] = useState<WorkspaceStage>(
     initialData.period.status === 'open'
       ? 'attendance'
-      : initialData.period.status === 'draft_calculated' || initialData.period.status === 'reviewed' || initialData.period.status === 'finalized'
+      : initialData.period.status === 'draft_calculated' || initialData.period.status === 'approved' || initialData.period.status === 'finalized'
         ? 'preview'
         : 'adjustments'
   );
@@ -385,7 +374,7 @@ export function PayrollPeriodDetailWorkspace({
           'period' in response &&
           (response.period.status === 'input_frozen' ||
             response.period.status === 'draft_calculated' ||
-            response.period.status === 'reviewed' ||
+            response.period.status === 'approved' ||
             response.period.status === 'finalized')
         ) {
           setWorkspaceStage('preview');
@@ -1050,8 +1039,8 @@ export function PayrollPeriodDetailWorkspace({
       <div className="grid gap-4 md:grid-cols-3">
         <StatCard
           label="Current stage"
-          value={getWorkspaceStageLabel(workspaceStage)}
-          hint="Where this page is focused right now in the payroll cycle."
+          value={getPayrollPeriodCurrentStage(data.period.status)}
+          hint="The current business stage for this payroll period."
         />
         <StatCard
           label="Next action"

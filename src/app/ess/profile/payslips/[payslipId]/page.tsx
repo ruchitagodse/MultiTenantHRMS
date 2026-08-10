@@ -74,6 +74,7 @@ export default async function EssPayslipDetailPage({ params }: PayslipDetailPage
           profile={{
             companyName: detail.company.name,
             companyLogoUrl: detail.company.logoUrl,
+            companyAddressLines: detail.company.officeAddressLines,
             employeeName: detail.employee.name,
             employeeCode: detail.employee.code,
             gender: detail.employee.gender,
