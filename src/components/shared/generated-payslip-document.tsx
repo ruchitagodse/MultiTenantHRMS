@@ -10,6 +10,8 @@ export type GeneratedPayslipLine = {
   lopDays?: number;
   divisor?: number;
   lopDeduction?: number;
+  salaryEligibleDays?: number;
+  joiningProrationApplied?: boolean;
   plannedAmount: number;
   creditedAmount: number;
 };
@@ -36,6 +38,7 @@ export type GeneratedPayslipAttendance = {
   monthDays?: number;
   calendarDays?: number;
   scheduledWorkingDays?: number;
+  fullPeriodScheduledWorkingDays?: number;
   workingDays?: number;
   payableDays?: number;
   lopDays?: number;
@@ -43,6 +46,12 @@ export type GeneratedPayslipAttendance = {
   workingDayLopDays?: number;
   calendarDayPayableDays?: number;
   calendarDayLopDays?: number;
+  employmentWindowStart?: string;
+  employmentWindowEnd?: string;
+  employmentWindowCalendarDays?: number;
+  preJoiningNonServiceDays?: number;
+  salaryEligibleCalendarDays?: number;
+  salaryEligibleWorkingDays?: number;
   notes?: string;
 };
 
@@ -84,7 +93,10 @@ export const getGeneratedPayslipProrationDisplay = (
   return {
     method: prorationMethod,
     basisLabel: 'Working Days',
-    basisValue: attendance?.scheduledWorkingDays ?? attendance?.workingDays
+    basisValue:
+      attendance?.fullPeriodScheduledWorkingDays ??
+      attendance?.scheduledWorkingDays ??
+      attendance?.workingDays
   };
 };
 

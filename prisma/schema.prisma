@@ -4198,6 +4198,7 @@ model EmployeePersonalDetails {
   dateOfBirth                     DateTime?       @map("date_of_birth")
   gender                          EmployeeGender? @map("gender")
   phone                           String?         @map("phone")
+  personalEmail                   String?         @map("personal_email")
   currentAddressStreetName        String?         @map("current_address_street_name")
   currentAddressLandmark          String?         @map("current_address_landmark")
   currentAddressCity              String?         @map("current_address_city")

@@ -20,6 +20,8 @@ type FrozenAttendanceSummary = {
   employeeName: string;
   employeeCode: string | null;
   monthDays: number;
+  employmentWindowCalendarDays?: number;
+  preJoiningNonServiceDays?: number;
   workingDays: number;
   offDays: number;
   payableDays: number;
@@ -2232,7 +2234,10 @@ export function PayrollPeriodDetailWorkspace({
                         Month days
                       </th>
                       <th className="px-4 py-3 font-semibold">
-                        Working
+                        Pre-joining
+                      </th>
+                      <th className="px-4 py-3 font-semibold">
+                        Window working
                       </th>
                       <th className="px-4 py-3 font-semibold">
                         Off day
@@ -2256,7 +2261,7 @@ export function PayrollPeriodDetailWorkspace({
                         Holiday
                       </th>
                       <th className="px-4 py-3 font-semibold">
-                        Payable
+                        Working payable
                       </th>
                       <th className="px-4 py-3 font-semibold">
                         Late marks
@@ -2270,7 +2275,7 @@ export function PayrollPeriodDetailWorkspace({
                   <tbody>
                     {visibleFreezeRows.length === 0 ? (
                       <tr>
-                        <td colSpan={14} className="px-4 py-8 text-center text-[color:var(--text-muted)]">
+                        <td colSpan={15} className="px-4 py-8 text-center text-[color:var(--text-muted)]">
                           No frozen attendance records match the current filters.
                         </td>
                       </tr>
@@ -2300,6 +2305,9 @@ export function PayrollPeriodDetailWorkspace({
                             </td>
                             <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
                               {summary.monthDays}
+                            </td>
+                            <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
+                              {summary.preJoiningNonServiceDays ?? 0}
                             </td>
                             <td className="border-b border-r border-[color:var(--border-soft)] px-4 py-3 text-center text-slate-700">
                               {summary.workingDays}

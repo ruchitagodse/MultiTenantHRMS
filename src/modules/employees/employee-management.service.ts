@@ -260,6 +260,7 @@ const updateEmployeeSchema = z.object({
     .max(80, 'Last name must be 80 characters or fewer')
     .optional(),
   email: z.string().email().optional(),
+  personalEmail: z.string().trim().email().max(160).optional().nullable(),
   dateOfBirth: z.string().datetime().or(z.string().date()).optional().nullable(),
   gender: employeeGenderSchema.optional().nullable(),
   joinDate: z.string().datetime().or(z.string().date()).optional().nullable(),
@@ -1238,6 +1239,7 @@ const formatEmployeeGeneral = (employee: EmployeeGeneralRecord) => {
     displayName: employee.displayName,
     profilePhotoUrl: employee.profilePhotoUrl,
     workEmail: employee.email,
+    personalEmail: personal?.personalEmail ?? null,
     phone: personal?.phone ?? null,
     dateOfBirth: formatDate(personal?.dateOfBirth ?? null),
     gender: personal?.gender ?? null,
@@ -3610,6 +3612,10 @@ export const updateEmployeeGeneral = async (
     parsedInput.phone === undefined
       ? existingPersonal?.phone
       : normalizePhoneValue(parsedInput.phone);
+  const nextPersonalEmail =
+    parsedInput.personalEmail === undefined
+      ? existingPersonal?.personalEmail ?? null
+      : parsedInput.personalEmail?.trim().toLowerCase() || null;
   const nextCurrentAddressStreetName =
     parsedInput.currentAddressStreetName === undefined
       ? existingPersonal?.currentAddressStreetName
@@ -3706,6 +3712,7 @@ export const updateEmployeeGeneral = async (
       dateOfBirth: nextDateOfBirth,
       gender: nextGender,
       phone: nextPhone,
+      personalEmail: nextPersonalEmail,
       currentAddressStreetName: nextCurrentAddressStreetName,
       currentAddressLandmark: nextCurrentAddressLandmark,
       currentAddressCity: nextCurrentAddressCity,
@@ -3743,6 +3750,7 @@ export const updateEmployeeGeneral = async (
       dateOfBirth: nextDateOfBirth,
       gender: nextGender,
       phone: nextPhone,
+      personalEmail: nextPersonalEmail,
       currentAddressStreetName: nextCurrentAddressStreetName,
       currentAddressLandmark: nextCurrentAddressLandmark,
       currentAddressCity: nextCurrentAddressCity,

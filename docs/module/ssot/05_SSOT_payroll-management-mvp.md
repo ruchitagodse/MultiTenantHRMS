@@ -328,6 +328,11 @@ Recommended route direction in MVP:
 - proration method is owned by the salary component, not by the payroll period or salary structure
 - non-proratable components are credited at their calculated amount and do not receive LOP proration
 - a component's proration method must be snapshotted into the payroll run result so later component-master edits cannot change a draft or finalized result
+- attendance LOP represents unpaid absence only while the employee is in service during the payroll period
+- for an employee who joins after the payroll-period start and on or before the payroll-period end, attendance eligibility starts on the employee's join date
+- dates before a mid-month join date are pre-joining non-service days; they must not be counted or displayed as attendance LOP
+- mid-month joining proration must use a separate joining adjustment / salary-eligible-day value so removing pre-joining dates from LOP cannot result in a full-month salary
+- employees whose join date is on or before the payroll-period start continue through the existing full-month attendance and LOP calculation without a joining adjustment
 
 ### 5A. Salary-component proration methods
 
@@ -350,10 +355,59 @@ The payroll input snapshot must retain, at minimum:
 - calendar-day payable/LOP counts where Calendar Days is enabled
 - working-day payable/LOP counts where Working Days is enabled
 - the policy and component method used to select the numerator and denominator
+- employee employment-window start and end dates used by the frozen summary
+- pre-joining non-service days, stored separately from attendance LOP
+- method-specific salary-eligible days for a mid-month joiner
 
 When a tenant has not configured a method for an existing proratable component, migration must assign `working_days` to preserve current results. New components should default to `working_days`, while the UI must make the method visible and editable.
 
-### 5B. Configuration and calculation plan
+### 5B. Mid-month joining employment window
+
+This rule applies only when an employee's join date falls after the payroll-period start and on or before the payroll-period end. It does not change the existing calculation for employees who were already in service at the start of the period.
+
+For a qualifying mid-month joiner:
+
+- `employment_window_start = max(payroll_period_start, employee_join_date)`
+- `employment_window_end = payroll_period_end`
+- attendance present days, paid leave, holidays, weekly offs, scheduled working days, payable days, and LOP must be evaluated only inside that employment window
+- actual attendance LOP is the unpaid eligible absence inside the employment window; it excludes every date before `employment_window_start`
+- dates from payroll-period start through the day before the join date are `pre_joining_non_service_days`
+- pre-joining non-service days may be retained as joining-adjustment information for proration and explanation, but must not be added to or labelled as attendance LOP
+- payroll must retain both the full-period method divisor and the employee's method-specific salary-eligible days; these values have different meanings and must not overwrite one another
+
+Method-specific treatment for a mid-month joiner:
+
+- `calendar_days`: the divisor remains the actual calendar-day count of the payroll month; the salary-eligible numerator includes payable calendar days from the join date through month-end, including payable weekly offs and holidays, and excludes actual LOP inside that window
+- `fixed_30_days`: the divisor remains 30; the salary-eligible numerator includes payable calendar days from the join date through month-end, including payable weekly offs and holidays, and excludes actual LOP inside that window; the credited component amount must not exceed its full monthly amount
+- `working_days`: the divisor remains the full payroll month's frozen scheduled working-day divisor; the salary-eligible numerator includes payable scheduled working days from the join date through month-end and excludes actual working-day LOP inside that window
+
+For a mid-month joiner, a proratable earning component uses:
+
+`component payable amount = component proration base × (method-specific salary-eligible days ÷ component divisor)`
+
+This joining calculation is separate from the existing full-month LOP-deduction calculation. Non-proratable components continue to follow their existing rule.
+
+Required frozen-summary and payslip/review fields for a mid-month joiner:
+
+- employment-window start and end
+- full-period calendar days and method divisor
+- eligible scheduled working days inside the employment window
+- present days, paid leave, payable weekly offs, and payable holidays inside the employment window
+- actual LOP days inside the employment window
+- pre-joining non-service days / joining adjustment
+- method-specific salary-eligible days used in each prorated component calculation
+
+The user-facing payroll summary and payslip must label these values distinctly. Pre-joining non-service days must never be presented as LOP.
+
+Acceptance examples for `fixed_30_days`:
+
+- July 1-31, employee joins July 27 and has no absence from July 27-31: employment-window days `5`, actual LOP `0`, pre-joining non-service days `26`, salary-eligible days `5`, and proratable earnings `5/30` of the monthly component amount
+- July 1-31, employee is in service for the full month with 30 payable days and 1 actual LOP day: no joining adjustment; the existing deduction remains `1/30`, producing `29/30` of the monthly proratable amount
+- February with 28 calendar days, employee is in service for the full month with 2 actual LOP days: no joining adjustment; the existing deduction remains `2/30`, producing `28/30` of the monthly proratable amount
+
+The mid-month joining rule does not change exit-date handling. Any change to exit proration requires a separately approved policy update.
+
+### 5C. Configuration and calculation plan
 
 Implementation sequence:
 
@@ -364,11 +418,9 @@ Implementation sequence:
 5. Snapshot the resolved proration metadata in `payroll_run_employees.calculation_summary_json` and expose it in payroll review and payslip calculation detail.
 6. Backfill existing components to `working_days`, verify historical/draft runs, and prevent finalized results from being recalculated silently.
 
-Explicit policy decisions required before implementation:
+Remaining explicit policy decisions required before implementation:
 
-- whether Calendar Days LOP includes only scheduled absence dates or can include weekly offs/holidays through joining, exit, or leave rules
-- whether Fixed 30 Days uses working-day LOP or the tenant's calendar-day LOP numerator
-- how partial-month joining, last-working-date, unpaid leave, paid leave, and holidays contribute to each basis-specific numerator
+- how last-working-date / exit proration contributes to each basis-specific numerator; the mid-month joining rule above does not decide exit treatment
 - rounding precision and whether rounding occurs per component or only on the final payroll total
 
 ## 6. Failure Cases
@@ -403,6 +455,12 @@ Audit events required for:
 - proratable and non-proratable components in the same salary structure calculate independently
 - component methods remain reproducible after salary-component configuration changes
 - calendar-day, working-day, paid-leave, holiday, joining, and exit edge cases are covered
+- mid-month joiner working days, holidays, weekly offs, paid leave, payable days, and actual LOP are evaluated only from the join date through period end
+- dates before a mid-month join date are retained as pre-joining non-service days and never included in attendance LOP
+- July 27 joining in a 31-day month with no absence produces 5 salary-eligible days, 0 actual LOP, 26 pre-joining non-service days, and `5/30` earnings under Fixed 30 Days
+- a full-month July employee with 1 actual LOP retains the existing `1/30` Fixed 30 Days deduction
+- a full-month 28-day February employee with 2 actual LOP retains the existing `2/30` Fixed 30 Days deduction
+- joining on the first day of the payroll period does not invoke the mid-month joining adjustment
 - finalized payroll remains locked
 - ESS employee can view only own payslips
 - cross-tenant payroll access is rejected

@@ -108,7 +108,7 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary', () => {
     expect(summary.payableDays).toBe(16);
     expect(summary.halfDayDays).toBe(0);
     expect(summary.lateMarkCount).toBe(2);
-    expect(summary.notes).toContain('frozen before payroll calculation');
+    expect(summary.notes).toContain('Attendance LOP is limited to the employment window');
     expect(summary.monthDays).toBe(30);
     expect(summary.offDays).toBe(4);
   });
@@ -136,7 +136,9 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary', () => {
     expect(summary.workingDayPayableDays).toBe(23);
     expect(summary.workingDayLopDays).toBe(3);
     expect(summary.calendarDayPayableDays).toBe(25);
-    expect(summary.calendarDayLopDays).toBe(6);
+    expect(summary.calendarDayLopDays).toBe(4);
+    expect(summary.preJoiningNonServiceDays).toBe(2);
+    expect(summary.employmentWindowCalendarDays).toBe(28);
     expect(summary.joiningAdjustmentDays).toBe(2);
     expect(summary.exitAdjustmentDays).toBe(1);
   });
@@ -420,6 +422,7 @@ describe('payrollManagementUtils.calculatePayrollComponentProration', () => {
     monthDays: 31,
     calendarDays: 31,
     scheduledWorkingDays: 25,
+    fullPeriodScheduledWorkingDays: 25,
     workingDays: 24,
     offDays: 6,
     weeklyOffDays: 6,
@@ -430,6 +433,12 @@ describe('payrollManagementUtils.calculatePayrollComponentProration', () => {
     workingDayLopDays: 4,
     calendarDayPayableDays: 26,
     calendarDayLopDays: 5,
+    employmentWindowStart: '2026-07-01T00:00:00.000Z',
+    employmentWindowEnd: '2026-07-31T00:00:00.000Z',
+    employmentWindowCalendarDays: 31,
+    preJoiningNonServiceDays: 0,
+    salaryEligibleCalendarDays: 26,
+    salaryEligibleWorkingDays: 21,
     joiningAdjustmentDays: 0,
     exitAdjustmentDays: 0,
     halfDayDays: 1,
@@ -485,6 +494,93 @@ describe('payrollManagementUtils.calculatePayrollComponentProration', () => {
     expect(result.lopDays).toBe(5);
     expect(result.lopDeduction).toBe(5000);
     expect(result.creditedAmount).toBe(25000);
+  });
+
+  it('uses salary-eligible days instead of pre-joining days as LOP for a mid-month joiner', () => {
+    const joiningSummary = payrollManagementUtils.calculateFrozenAttendanceSummary({
+      employeeId: 'emp-joiner',
+      employeeName: 'New Joiner',
+      employeeCode: 'EMP-JOIN',
+      monthDays: 31,
+      workingDays: 5,
+      fullPeriodScheduledWorkingDays: 23,
+      offDays: 0,
+      employmentWindowStart: '2026-07-27T00:00:00.000Z',
+      employmentWindowEnd: '2026-07-31T00:00:00.000Z',
+      employmentWindowCalendarDays: 5,
+      joiningAdjustmentDays: 26,
+      presentDays: 5,
+      halfDayDays: 0,
+      paidLeaveDays: 0,
+      holidayDays: 0,
+      lateMarkCount: 0,
+      periodLabel: 'July 2026'
+    });
+    const result = payrollManagementUtils.calculatePayrollComponentProration({
+      monthlyAmount: 30000,
+      componentType: 'earning',
+      isProratable: true,
+      prorationMethod: 'fixed_30_days',
+      attendanceSummary: joiningSummary
+    });
+    const calendarResult = payrollManagementUtils.calculatePayrollComponentProration({
+      monthlyAmount: 31000,
+      componentType: 'earning',
+      isProratable: true,
+      prorationMethod: 'calendar_days',
+      attendanceSummary: joiningSummary
+    });
+    const workingDayResult = payrollManagementUtils.calculatePayrollComponentProration({
+      monthlyAmount: 23000,
+      componentType: 'earning',
+      isProratable: true,
+      prorationMethod: 'working_days',
+      attendanceSummary: joiningSummary
+    });
+
+    expect(joiningSummary.workingDays).toBe(5);
+    expect(joiningSummary.workingDayLopDays).toBe(0);
+    expect(joiningSummary.calendarDayLopDays).toBe(0);
+    expect(joiningSummary.preJoiningNonServiceDays).toBe(26);
+    expect(joiningSummary.salaryEligibleCalendarDays).toBe(5);
+    expect(result.joiningProrationApplied).toBe(true);
+    expect(result.salaryEligibleDays).toBe(5);
+    expect(result.divisor).toBe(30);
+    expect(result.creditedAmount).toBe(5000);
+    expect(calendarResult.divisor).toBe(31);
+    expect(calendarResult.creditedAmount).toBe(5000);
+    expect(workingDayResult.divisor).toBe(23);
+    expect(workingDayResult.salaryEligibleDays).toBe(5);
+    expect(workingDayResult.creditedAmount).toBe(5000);
+  });
+
+  it('preserves the existing fixed-30 LOP deduction for a full-month February employee', () => {
+    const februarySummary = payrollManagementUtils.calculateFrozenAttendanceSummary({
+      employeeId: 'emp-feb',
+      employeeName: 'February Employee',
+      employeeCode: 'EMP-FEB',
+      monthDays: 28,
+      workingDays: 28,
+      offDays: 0,
+      presentDays: 26,
+      halfDayDays: 0,
+      paidLeaveDays: 0,
+      holidayDays: 0,
+      lateMarkCount: 0,
+      periodLabel: 'February 2026'
+    });
+    const result = payrollManagementUtils.calculatePayrollComponentProration({
+      monthlyAmount: 30000,
+      componentType: 'earning',
+      isProratable: true,
+      prorationMethod: 'fixed_30_days',
+      attendanceSummary: februarySummary
+    });
+
+    expect(februarySummary.workingDayLopDays).toBe(2);
+    expect(result.joiningProrationApplied).toBe(false);
+    expect(result.lopDeduction).toBe(2000);
+    expect(result.creditedAmount).toBe(28000);
   });
 });
 

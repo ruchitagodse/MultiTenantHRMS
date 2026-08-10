@@ -54,6 +54,7 @@ Employee module supports:
 - employee personal tab also stores structured medical-history fields for chronic conditions, medications, procedures, mental health, immunizations, tobacco, alcohol, exercise, wake-up time, sleep time, allergies, and medical notes
 - employee general tab stores professional references as a repeatable typed JSON array so future references can be added without adding new columns or tables
 - employee general address fields include structured current and commute addresses with street, landmark, city, district, state, postal code, and country
+- employee general tab stores separate work and optional personal email addresses in the `Personal and contact info` section
 
 Future-ready but deferred:
 - bulk CSV import final design
@@ -65,6 +66,7 @@ Future-ready but deferred:
 
 Primary tables:
 - `employees`
+- `employee_personal_details`
 
 Minimum fields:
 - `id`
@@ -84,6 +86,7 @@ Minimum fields:
 - `line_manager_name`
 - `manager_employee_id`
 - `phone`
+- `personal_email` (optional, stored on `employee_personal_details`)
 - `timezone`
 - `address`
 - `professional_references` as a JSON array of typed reference objects
@@ -143,6 +146,9 @@ Tenant admin UI surfaces implemented:
 - add employee uses a right-side quick-create drawer in v1
 - employee detail page is the full record view in v1
 - employee detail page is the full record view in v1 and the primary hub for module-owned employee slices
+- work email remains the employee identity/contact email on `employees.email`; personal email is an independent optional contact value on `employee_personal_details.personal_email`
+- personal email must be trimmed, normalized to lowercase, and validated as an email address before persistence
+- when personal email is invalid in the General tab, the field must receive focus, show a red border, and show the inline message `Invalid email`; the section must also show a human-readable validation error
 - employee create is the primary flow for optional tenant login access provisioning in v1
 - employee create/edit must let tenant admins choose the allowed login methods explicitly:
   - Email and Password
@@ -186,6 +192,7 @@ Tenant admin UI surfaces implemented:
 - cross-tenant employee access -> not found
 - invalid department assignment -> conflict/validation error
 - duplicate employee email or code conflicts per tenant rules
+- invalid personal email -> validation error; personal email may be left blank
 - unauthorized employee management attempt -> forbidden
 
 ## 7. Audit Requirements
@@ -207,6 +214,8 @@ The current implementation emits employee audit events through application loggi
 - add employee drawer can create employee and refresh list
 - employee detail route loads correctly
 - personal tab persists primary guardian, secondary guardian, and medical contact person details
+- General tab accepts and persists an optional personal email independently of work email
+- invalid personal email shows field-level error styling and focus behavior
 - general, personal, employment, compliance, banking, exit, and settings tabs each load and save without cross-tab state leakage
 - leave tab loads balance and ledger state correctly
 - employee documents tab loads configured categories and stored employee files
