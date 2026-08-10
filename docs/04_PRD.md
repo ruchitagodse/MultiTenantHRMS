@@ -12,6 +12,9 @@ The first production-ready milestone covers:
 - platform-admin-led tenant onboarding
 - tenant admin setup
 - employee and tenant admin access
+- hire lifecycle management across recruitment, onboarding, contract lifecycle, and placement finance
+- workspaces and work-management for employee operational delivery tasks
+- performance review and appraisal flows through the performance family
 - attendance sessions and breaks
 - leave requests and approvals
 - holidays
@@ -30,6 +33,9 @@ The current stakeholder-focused capability areas for v1 alignment are:
 - Employee Master Data Management
 - Organization Structure Management
 - Document Management
+- Hire Lifecycle Management
+- Work Management
+- Performance Management
 - Attendance Management
 - Leave Management
 
@@ -184,6 +190,31 @@ These capability areas are represented in engineering through one or more techni
 ### FR-011 Auditability
 - Privileged and sensitive actions shall generate audit events.
 
+### FR-015 Hire Lifecycle Management
+- System shall support the Hire pillar across the unified hiring pipeline, onboarding, contract lifecycle, and placement finance according to the approved hire SSOT family.
+- System shall support both internal hiring and client-facing external hiring within one tenant-scoped hire program model.
+- System shall support ESS-primary hire operations through functional-role-gated `/ess/hire` surfaces and governance/configuration through `/app/hire`.
+- System shall support hire masters, client and requisition setup, candidate pipeline, interview progression, selection, offers, onboarding, joining handoff into `employees`, contract management, conversion handling, fee events, invoicing, and payments according to the hire family SSOTs.
+- Hire operations shall remain tenant-scoped, audited, role-gated, and aligned to shared notification, document, employee, and asset contracts.
+
+### FR-016 Exit Lifecycle Management
+- System shall support the Exit pillar through case-led exit operations spanning dashboard, cases, clearance and recovery, settlement and payroll coordination, and documents according to the approved exit SSOT family.
+- Exit shall operate as an orchestration workspace over employee exit facts, asset recovery, payroll settlement readiness, and exit document completion without replacing source-of-truth ownership in underlying modules.
+- Exit completion shall be gated by mandatory obligations and shall not be closable through cosmetic status changes alone.
+- Exit workspace surfaces shall remain tenant-scoped, auditable, and consistent with employee-level exit facts.
+
+### FR-017 Work Management And Workspaces
+- System shall support tenant-scoped workspace clients, projects, project membership, work categories, and employee operational task handling according to the approved `workspaces` and `work-management` SSOTs.
+- System shall support ESS operational work surfaces and tenant-admin governance work surfaces with server-enforced role and membership rules.
+- System shall support planned task dates, estimated effort, time logs, bucket-task behavior, workspace-linked task organization, and task activity history according to the approved work SSOTs.
+- Work operations shall remain tenant-scoped, auditable where required, and integrated with canonical employee and project context without replacing Scrum ownership.
+
+### FR-018 Performance Management
+- System shall support tenant-scoped performance definitions, templates, assignments, employee reviews, manager reviews, HR review actions, score bands, period settings, and dashboard/reporting surfaces according to the approved performance SSOT family.
+- System shall support ESS employee review access, manager direct-report review access, and tenant-admin HR-owned review governance according to server-resolved workflow roles.
+- Performance calculations, completion states, final scores, score bands, and lifecycle processing shall be recalculated server-side and remain tenant-scoped.
+- Performance attachments, review states, and reporting surfaces shall follow the code-backed performance SSOT contracts and avoid documenting unimplemented backlog behavior as live scope.
+
 ### FR-014 Helpdesk Ticketing
 - Employees shall create tenant-scoped helpdesk tickets with category, priority, subject, message, and optional attachments.
 - Ticket workflow shall support `new`, `open`, `in_progress`, `resolved`, and `closed`.
@@ -214,6 +245,9 @@ These capability areas are represented in engineering through one or more techni
 ## 9. Success Criteria for Initial Milestone
 - Tenant can be provisioned by platform admin.
 - Tenant admin can complete setup and create employees.
+- Hire teams can operate the approved hire lifecycle surfaces without breaking tenant, employee, document, asset, notification, or finance integration contracts.
+- Work teams can operate workspace and work-management surfaces according to the approved operational task contracts.
+- Performance reviews can be assigned, progressed, and reported within the approved performance-family boundaries.
 - Employee can sign in and use attendance and leave flows.
 - Tenant admin can review leave and view reports.
 - No cross-tenant data leakage in core flows.

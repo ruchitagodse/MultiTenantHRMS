@@ -1,5 +1,5 @@
 # SSOT - exit-settlement-payroll Module
-## Status: Proposed
+## Status: In Progress
 
 **Module:** `exit-settlement-payroll`
 **Project:** UJustGrow

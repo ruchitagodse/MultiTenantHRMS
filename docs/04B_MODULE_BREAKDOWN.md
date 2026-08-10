@@ -37,28 +37,48 @@ Document ownership split for v1:
 12. `employees`
 13. `document-management`
 
+### Hire Lifecycle Family
+14. `hire`
+15. `hire-masters`
+16. `hire-recruitment`
+17. `hire-onboarding`
+18. `hire-contracts`
+19. `hire-finance`
+
 ### HR Operation Modules
-14. `attendance`
-15. `leave`
-16. `holidays`
-17. `payroll-management`
-18. `notifications`
-19. `announcements`
-20. `notification-preferences`
-21. `hr-documents`
-22. `asset-category-master`
-23. `vendor-master`
-24. `inventory-management`
-25. `asset-management`
-26. `reports`
-27. `scrum-task-management`
-28. `helpdesk`
+20. `attendance`
+21. `leave`
+22. `holidays`
+23. `payroll-management`
+24. `notifications`
+25. `announcements`
+26. `notification-preferences`
+27. `hr-documents`
+28. `asset-category-master`
+29. `vendor-master`
+30. `inventory-management`
+31. `asset-management`
+32. `reports`
+33. `scrum-task-management`
+34. `helpdesk`
+35. `exit`
 
 ### Experience Workspaces
-29. `ess-portal`
+36. `ess-portal`
+
+### Work Delivery Family
+37. `workspaces`
+38. `work-management`
+39. `work-dashboard`
+
+### Grow / Performance Family
+40. `performance`
+41. `performance-contribution`
+42. `performance-attributes`
+43. `performance-dashboards`
 
 ### Commercial and Account Modules
-30. `subscription-billing`
+44. `subscription-billing`
 
 ## 2. Build Order
 1. shared-platform
@@ -74,23 +94,38 @@ Document ownership split for v1:
 11. memberships-users
 12. employees
 13. document-management
-14. holidays
-15. ess-portal
-16. attendance
-17. leave
-18. payroll-management
-19. notifications
-20. announcements
-21. notification-preferences
-22. subscription-billing
-23. hr-documents
-24. asset-category-master
-25. vendor-master
-26. inventory-management
-27. asset-management
-28. reports
-29. scrum-task-management
-30. helpdesk
+14. hire
+15. hire-masters
+16. hire-recruitment
+17. hire-onboarding
+18. hire-contracts
+19. hire-finance
+20. holidays
+21. ess-portal
+22. attendance
+23. leave
+24. payroll-management
+25. notifications
+26. announcements
+27. notification-preferences
+28. subscription-billing
+29. hr-documents
+30. asset-category-master
+31. vendor-master
+32. inventory-management
+33. asset-management
+34. reports
+35. scrum-task-management
+36. helpdesk
+37. exit
+38. workspaces
+39. work-management
+40. work-dashboard
+41. performance
+42. performance-contribution
+43. performance-attributes
+44. performance-dashboards
+45. subscription-billing
 
 ## 2A. Capability To Module Mapping
 
@@ -102,9 +137,13 @@ Document ownership split for v1:
 | Document Management | `employees`, `hr-documents`, `asset-management`, `document-management` (shared metadata backbone), employee/leave document integrations |
 | Attendance Management | `attendance`, `work-schedules`, `offices` |
 | Leave Management | `leave`, `holidays`, `notifications` |
+| Hire Lifecycle Management | `hire`, `hire-masters`, `hire-recruitment`, `hire-onboarding`, `hire-contracts`, `hire-finance`, `employees`, `document-management`, `asset-management`, `notifications` |
+| Work Management | `workspaces`, `work-management`, `work-dashboard`, `employees` |
 | Internal Communication | `announcements`, `notifications`, `notification-preferences`, `ess-portal` |
 | Helpdesk and Employee Support | `helpdesk`, `notifications`, `email-templates`, `ess-portal` |
 | Employee Self-Service / Manager Self-Service | `ess-portal`, `attendance`, `leave`, `employees` |
+| Exit Lifecycle Management | `exit`, `employees`, `asset-management`, `payroll-management`, `document-management`, `notifications` |
+| Performance Management | `performance`, `performance-contribution`, `performance-attributes`, `performance-dashboards`, `employees`, `scrum-task-management` |
 | Scrum Project Execution | `scrum-task-management`, `employees`, `memberships-users`, `work-schedules`, `holidays`, `leave`, `notifications`, `reports` |
 
 ## 3. Module Purpose Summary
@@ -123,6 +162,12 @@ Document ownership split for v1:
 | work-schedules | reusable tenant work schedule templates | shared-platform, tenant-resolution, tenant-settings |
 | memberships-users | users and memberships linkage | shared-platform, auth-session, tenant-resolution |
 | employees | employee HR records, invite/create flow, employee document categories, and employee-profile document flows | shared-platform, memberships-users, departments |
+| hire | tenant-scoped Hire pillar spine covering unified hiring, onboarding, contract lifecycle, and placement finance orchestration | shared-platform, auth-session, tenant-resolution, tenant-settings, memberships-users, employees |
+| hire-masters | hire-specific masters, client entity, round config, document matrix, and commercial reference data | hire, departments, job-titles, offices |
+| hire-recruitment | requisitions, candidate pipeline, screening, interviews, selection, and offers | hire, hire-masters, notifications |
+| hire-onboarding | pre-joining, documentation, joining, induction, system/asset allocation, and onboarding completion | hire, hire-masters, hire-recruitment, employees, hr-documents, document-management, asset-management |
+| hire-contracts | placements, contracts, conversions, and hire-owned offboarding for deployments | hire, hire-masters, hire-recruitment, hire-onboarding, hire-finance, employees, asset-management |
+| hire-finance | fee events, billing configuration, invoicing, payments, GST/TDS handling, and receivables reporting for hire placements | hire, hire-masters, hire-recruitment, hire-contracts, notifications |
 | ess-portal | employee and reporting-manager self-service shell, routing, and workspace entry points | auth-session, employees, work-schedules, attendance, leave |
 | document-management | shared tenant-scoped document metadata, file association, and storage/access primitives reused by employees and hr-documents | shared-platform, tenant-resolution, memberships-users, employees |
 | attendance | explicit attendance login/logout, attendance day, sessions, breaks | shared-platform, employees, tenant-resolution |
@@ -140,6 +185,14 @@ Document ownership split for v1:
 | reports | attendance and leave summaries | attendance, leave, holidays, employees |
 | scrum-task-management | tenant-scoped Scrum projects, backlog, sprints, boards, tasks, time logs, capacity, and Scrum reports | shared-platform, auth-session, tenant-resolution, memberships-users, employees, work-schedules, holidays, leave, notifications, reports |
 | helpdesk | tenant-scoped support ticketing with categories, priorities, activity timeline, and role-based ticket workflow for employee, manager, and tenant-admin surfaces | shared-platform, auth-session, tenant-resolution, memberships-users, employees, notifications |
+| exit | tenant-scoped exit orchestration family covering dashboard, cases, clearance/recovery, settlement/payroll coordination, and documents | shared-platform, tenant-resolution, tenant-settings, memberships-users, employees, document-management, hr-documents, asset-management, notifications, payroll-management |
+| workspaces | tenant-scoped delivery clients, projects, project membership, and project activity/category context for operational work | shared-platform, auth-session, tenant-resolution, memberships-users, employees |
+| work-management | tenant-scoped employee operational task assignment, bucket flow, planned task dates, effort tracking, and time logs | shared-platform, tenant-resolution, employees, workspaces |
+| work-dashboard | tenant-admin work dashboard aggregating cross-module operational visibility and action routing | employees, attendance, leave, payroll-management, hr-documents, helpdesk, announcements, memberships-users, departments |
+| performance | tenant-scoped performance review core covering definitions, templates, assignments, workflow, typed persistence, and lifecycle | shared-platform, auth-session, tenant-resolution, memberships-users, employees |
+| performance-contribution | contribution/evidence boundary for performance reviews and related scoring input contracts | performance, scrum-task-management, employees |
+| performance-attributes | configurable attribute definitions, columns, validation, computed columns, and attachment values for performance reviews | performance |
+| performance-dashboards | tenant, team, ESS, and review-state performance reporting/dashboard surfaces | performance, performance-attributes, performance-contribution, employees |
 
 ## 4. Reuse vs Rewrite Guidance from `hrms`
 
@@ -198,29 +251,51 @@ Current module SSOT sequence:
 10. `module/ssot/05_SSOT_work-schedules.md`
 11. `module/ssot/05_SSOT_memberships-users.md`
 12. `module/ssot/05_SSOT_employees.md`
-13. `module/ssot/05_SSOT_ess-portal.md`
-14. `module/ssot/05_SSOT_document-management.md`
-15. `module/ssot/05_SSOT_holidays.md`
-16. `module/ssot/05_SSOT_attendance.md`
-17. `module/ssot/05_SSOT_leave.md`
-18. `module/ssot/05_SSOT_payroll-management-mvp.md`
-19. `module/ssot/05_SSOT_payroll-management-continuation.md`
-20. `module/ssot/05_SSOT_notifications.md`
-21. `module/ssot/05_SSOT_announcements.md`
-22. `module/ssot/05_SSOT_notification-preferences.md`
-23. `module/ssot/05_SSOT_subscription-billing.md`
-24. `module/ssot/05_SSOT_hr-documents.md`
-25. `module/ssot/05_SSOT_asset-category-master.md`
-26. `module/ssot/05_SSOT_vendor-master.md`
-27. `module/ssot/05_SSOT_inventory-management.md`
-28. `module/ssot/05_SSOT_asset-management.md`
-29. `module/ssot/05_SSOT_reports.md`
-30. `module/ssot/05_SSOT_scrum-task-management.md`
-31. `module/ssot/05_SSOT_helpdesk.md`
+13. `module/ssot/05_SSOT_hire.md`
+14. `module/ssot/05_SSOT_hire-masters.md`
+15. `module/ssot/05_SSOT_hire-recruitment.md`
+16. `module/ssot/05_SSOT_hire-onboarding.md`
+17. `module/ssot/05_SSOT_hire-contracts.md`
+18. `module/ssot/05_SSOT_hire-finance.md`
+19. `module/ssot/05_SSOT_ess-portal.md`
+20. `module/ssot/05_SSOT_document-management.md`
+21. `module/ssot/05_SSOT_holidays.md`
+22. `module/ssot/05_SSOT_attendance.md`
+23. `module/ssot/05_SSOT_leave.md`
+24. `module/ssot/05_SSOT_payroll-management-mvp.md`
+25. `module/ssot/05_SSOT_payroll-management-continuation.md`
+26. `module/ssot/05_SSOT_notifications.md`
+27. `module/ssot/05_SSOT_announcements.md`
+28. `module/ssot/05_SSOT_notification-preferences.md`
+29. `module/ssot/05_SSOT_subscription-billing.md`
+30. `module/ssot/05_SSOT_hr-documents.md`
+31. `module/ssot/05_SSOT_asset-category-master.md`
+32. `module/ssot/05_SSOT_vendor-master.md`
+33. `module/ssot/05_SSOT_inventory-management.md`
+34. `module/ssot/05_SSOT_asset-management.md`
+35. `module/ssot/05_SSOT_exit.md`
+36. `module/ssot/05_SSOT_exit-dashboard.md`
+37. `module/ssot/05_SSOT_exit-cases.md`
+38. `module/ssot/05_SSOT_exit-clearance-recovery.md`
+39. `module/ssot/05_SSOT_exit-settlement-payroll.md`
+40. `module/ssot/05_SSOT_exit-documents.md`
+41. `module/ssot/05_SSOT_reports.md`
+42. `module/ssot/05_SSOT_scrum-task-management.md`
+43. `module/ssot/05_SSOT_workspaces.md`
+44. `module/ssot/05_SSOT_work-management.md`
+45. `module/ssot/05_SSOT_work-dashboard.md`
+46. `module/ssot/05_SSOT_helpdesk.md`
+47. `module/ssot/05_SSOT_performance.md`
+48. `module/ssot/05_SSOT_performance-contribution.md`
+49. `module/ssot/05_SSOT_performance-attributes.md`
+50. `module/ssot/05_SSOT_performance-dashboards.md`
 
 ## 7. Main Risks
 - copying `hrms` behaviors too literally into tenant-first SaaS
 - under-specifying platform admin vs tenant admin boundaries
+- letting hire-family scope drift out of sync across PRD, index, RTM, and implementation status notes
+- leaving work/workspaces/performance in code-backed SSOTs while under-linking them in the project control docs
 - storage/provider decisions still pending for some document flows
 - delayed decisions around attachments/storage
+- exit-family status and ownership drifting between documentation and active implementation
 - letting Scrum project roles bypass tenant membership and employee-source-of-truth rules

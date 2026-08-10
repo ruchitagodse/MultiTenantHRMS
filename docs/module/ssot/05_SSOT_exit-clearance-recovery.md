@@ -1,5 +1,5 @@
 # SSOT - exit-clearance-recovery Module
-## Status: Proposed
+## Status: In Progress
 
 **Module:** `exit-clearance-recovery`
 **Project:** UJustGrow

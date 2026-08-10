@@ -1,5 +1,5 @@
 # SSOT - hire-masters Module
-## Status: Draft
+## Status: Active
 
 **Module:** `hire-masters`
 **Project:** UJustGrow

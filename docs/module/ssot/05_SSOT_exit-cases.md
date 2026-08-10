@@ -1,5 +1,5 @@
 # SSOT - exit-cases Module
-## Status: Proposed
+## Status: In Progress
 
 **Module:** `exit-cases`
 **Project:** UJustGrow

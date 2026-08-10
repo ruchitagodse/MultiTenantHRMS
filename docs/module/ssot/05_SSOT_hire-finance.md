@@ -1,5 +1,5 @@
 # SSOT - hire-finance Module (M16–M17)
-## Status: Draft
+## Status: Active
 
 **Module:** `hire-finance`
 **Project:** UJustGrow

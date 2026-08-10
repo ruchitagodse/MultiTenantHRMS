@@ -1,5 +1,5 @@
 # SSOT - exit-dashboard Module
-## Status: Proposed
+## Status: In Progress
 
 **Module:** `exit-dashboard`
 **Project:** UJustGrow

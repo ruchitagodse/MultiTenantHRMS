@@ -1,5 +1,5 @@
 # SSOT - hire-onboarding Module (M7–M12)
-## Status: Draft
+## Status: Active
 
 **Module:** `hire-onboarding`
 **Project:** UJustGrow
