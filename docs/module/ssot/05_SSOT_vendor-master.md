@@ -1,5 +1,5 @@
 # SSOT - vendor-master Module
-## Status: Proposed
+## Status: Implemented (owner-confirmed 10-Aug-2026; reconciled from Proposed)
 
 **Module:** `vendor-master`  
 **Project:** UJustGrow  

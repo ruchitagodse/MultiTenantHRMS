@@ -1,4 +1,5 @@
 # SSOT - workspaces Module
+## Status: Implemented (owner-confirmed 10-Aug-2026; status added, previously unlabeled)
 
 **Module:** `workspaces`
 
