@@ -1,6 +1,7 @@
 export {
   archiveHrDocument,
   createHrDocument,
+  editHrDocument,
   getHrDocumentById,
   hrDocumentUtils,
   listHrDocumentVersions,

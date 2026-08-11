@@ -139,6 +139,11 @@ type TenantWorkspacePayload = {
     id: string;
     projectCode: string;
     name: string;
+    client: {
+      id: string;
+      clientCode: string;
+      displayName: string;
+    };
     members?: Array<{ employeeId: string | null }>;
     workCategories: Array<{ id: string; name: string }>;
   }>;
@@ -346,10 +351,12 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const [pageError, setPageError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [assigneeFilter, setAssigneeFilter] = useState<string[]>([]);
+  const [clientFilter, setClientFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
   const [dateFilterType, setDateFilterType] = useState<'work_log' | 'work_date'>('work_log');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
+  const [dateFrom, setDateFrom] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dateTo, setDateTo] = useState(() => new Date().toISOString().slice(0, 10));
 
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
   const [timeLogModalOpen, setTimeLogModalOpen] = useState(false);
@@ -432,13 +439,126 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
       ? matchingWorkLogEntries(task).reduce((total, entry) => total + entry.minutesSpent, 0)
       : task.totalTimeLoggedMinutes;
 
+  const clientOptions = useMemo(() => {
+    const clients = new Map<string, { value: string; label: string }>();
+    workspace.workspaceProjects.forEach((project) => {
+      clients.set(project.client.id, {
+        value: project.client.id,
+        label: `${project.client.clientCode} · ${project.client.displayName}`
+      });
+    });
+    return Array.from(clients.values()).sort((left, right) => left.label.localeCompare(right.label));
+  }, [workspace.workspaceProjects]);
+
+  const filteredProjects = useMemo(() => {
+    return workspace.workspaceProjects.filter(
+      (project) => clientFilter.length === 0 || clientFilter.includes(project.client.id)
+    );
+  }, [clientFilter, workspace.workspaceProjects]);
+
+  const projectOptions = useMemo(
+    () =>
+      filteredProjects.map((project) => ({
+        value: project.id,
+        label: `${project.projectCode} · ${project.name}`
+      })),
+    [filteredProjects]
+  );
+
+  const categoryOptions = useMemo(() => {
+    const categories = new Map<string, { value: string; label: string; secondaryLabel?: string }>();
+    workspace.categories.forEach((category) => {
+      if (
+        projectFilter.length > 0 &&
+        (!category.workspaceProjectId || !projectFilter.includes(category.workspaceProjectId))
+      ) {
+        return;
+      }
+
+      if (
+        clientFilter.length > 0 &&
+        (!category.workspaceProjectId ||
+          !filteredProjects.some((project) => project.id === category.workspaceProjectId))
+      ) {
+        return;
+      }
+
+      const project = category.workspaceProjectId
+        ? workspace.workspaceProjects.find((item) => item.id === category.workspaceProjectId)
+        : null;
+      categories.set(category.id, {
+        value: category.id,
+        label: category.name,
+        secondaryLabel: project?.projectCode
+      });
+    });
+    return Array.from(categories.values()).sort((left, right) => left.label.localeCompare(right.label));
+  }, [clientFilter, filteredProjects, projectFilter, workspace.categories]);
+
+  const employeeOptions = useMemo(() => {
+    const matchingEmployeeIds = new Set(
+      activeTasks
+        .filter((task) => {
+          const project = task.workspaceProjectId
+            ? workspace.workspaceProjects.find((item) => item.id === task.workspaceProjectId)
+            : null;
+
+          return (
+            (clientFilter.length === 0 || Boolean(project && clientFilter.includes(project.client.id))) &&
+            (projectFilter.length === 0 || Boolean(task.workspaceProjectId && projectFilter.includes(task.workspaceProjectId))) &&
+            (categoryFilter.length === 0 || Boolean(task.category?.id && categoryFilter.includes(task.category.id)))
+          );
+        })
+        .map((task) => task.assignee.employeeId)
+        .filter(Boolean)
+    );
+
+    return workspace.employees
+      .filter((employee) => matchingEmployeeIds.has(employee.id))
+      .map((employee) => ({ value: employee.id, label: employee.displayName }));
+  }, [
+    activeTasks,
+    categoryFilter,
+    clientFilter,
+    projectFilter,
+    workspace.employees,
+    workspace.workspaceProjects
+  ]);
+
+  useEffect(() => {
+    const projectIds = new Set(filteredProjects.map((project) => project.id));
+    setProjectFilter((selected) => selected.filter((projectId) => projectIds.has(projectId)));
+  }, [filteredProjects]);
+
+  useEffect(() => {
+    const categoryIds = new Set(categoryOptions.map((category) => category.value));
+    setCategoryFilter((selected) => selected.filter((categoryId) => categoryIds.has(categoryId)));
+  }, [categoryOptions]);
+
+  useEffect(() => {
+    const employeeIds = new Set(employeeOptions.map((employee) => employee.value));
+    setAssigneeFilter((selected) => selected.filter((employeeId) => employeeIds.has(employeeId)));
+  }, [employeeOptions]);
+
   const filteredTasks = useMemo(() => {
     return activeTasks.filter((task) => {
       if (assigneeFilter.length > 0 && !assigneeFilter.includes(task.assignee.employeeId)) {
         return false;
       }
 
+      const project = task.workspaceProjectId
+        ? workspace.workspaceProjects.find((item) => item.id === task.workspaceProjectId)
+        : null;
+
+      if (clientFilter.length > 0 && (!project || !clientFilter.includes(project.client.id))) {
+        return false;
+      }
+
       if (projectFilter.length > 0 && (!task.workspaceProjectId || !projectFilter.includes(task.workspaceProjectId))) {
+        return false;
+      }
+
+      if (categoryFilter.length > 0 && (!task.category?.id || !categoryFilter.includes(task.category.id))) {
         return false;
       }
 
@@ -464,7 +584,18 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
 
       return true;
     });
-  }, [activeTasks, assigneeFilter, dateFilterType, dateFrom, dateTo, hasDateRange, projectFilter]);
+  }, [
+    activeTasks,
+    assigneeFilter,
+    categoryFilter,
+    clientFilter,
+    dateFilterType,
+    dateFrom,
+    dateTo,
+    hasDateRange,
+    projectFilter,
+    workspace.workspaceProjects
+  ]);
 
   const workedOnDateLabel = (task: TaskSummary) => {
     const matchingEntries = matchingWorkLogEntries(task);
@@ -490,7 +621,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
 
   const resetView = () => {
     setAssigneeFilter([]);
+    setClientFilter([]);
     setProjectFilter([]);
+    setCategoryFilter([]);
     setDateFilterType('work_log');
     setDateFrom('');
     setDateTo('');
@@ -725,22 +858,50 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
 
             <div className="mt-6">
               <div className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="min-w-0">
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  <div className="grid min-w-0 gap-2">
+                    <FormLabel>Client</FormLabel>
+                    <CheckboxDropdown
+                      label="Client"
+                      placeholder="Select clients"
+                      selectedValues={clientFilter}
+                      onChange={setClientFilter}
+                      clearable
+                      options={clientOptions}
+                    />
+                  </div>
+                  <div className="grid min-w-0 gap-2">
+                    <FormLabel>Project</FormLabel>
+                    <CheckboxDropdown
+                      label="Project"
+                      placeholder="Select projects"
+                      selectedValues={projectFilter}
+                      onChange={setProjectFilter}
+                      clearable
+                      options={projectOptions}
+                    />
+                  </div>
+                  <div className="grid min-w-0 gap-2">
+                    <FormLabel>Category</FormLabel>
+                    <CheckboxDropdown
+                      label="Category"
+                      placeholder="Select categories"
+                      selectedValues={categoryFilter}
+                      onChange={setCategoryFilter}
+                      clearable
+                      options={categoryOptions}
+                    />
+                  </div>
+                  <div className="grid min-w-0 gap-2">
+                    <FormLabel>Employee</FormLabel>
                     <CheckboxDropdown
                       label="Employee"
                       placeholder="All employees"
                       selectedValues={assigneeFilter}
                       onChange={setAssigneeFilter}
                       clearable
-                      options={workspace.employees.map((employee) => ({
-                        value: employee.id,
-                        label: employee.displayName
-                      }))}
+                      options={employeeOptions}
                     />
-                  </div>
-                  <div className="min-w-0">
-                    <CheckboxDropdown label="Project" placeholder="Select projects" selectedValues={projectFilter} onChange={setProjectFilter} clearable options={workspace.workspaceProjects.map((project) => ({ value: project.id, label: `${project.projectCode} · ${project.name}` }))} />
                   </div>
                 </div>
                 <div className="grid items-start gap-4 sm:grid-cols-3">
@@ -817,9 +978,12 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
 
             <div className="mt-4 rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-white p-4 md:p-5">
               {filteredTasks.length === 0 ? (
-                <p className="py-16 text-center text-sm text-slate-500">
-                  No tasks matched this view.
-                </p>
+                <div className="py-16 text-center">
+                  <p className="text-sm font-semibold text-slate-700">No tasks found for this date and filter selection.</p>
+                  <p className="mt-2 text-sm text-slate-500">
+                    Try changing the date range or choosing different Client, Project, Category, or Employee options.
+                  </p>
+                </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-slate-200 text-sm">

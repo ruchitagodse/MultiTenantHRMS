@@ -1878,6 +1878,13 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
         id: true,
         projectCode: true,
         name: true,
+        client: {
+          select: {
+            id: true,
+            clientCode: true,
+            displayName: true
+          }
+        },
         members: {
           where: { removedAt: null },
           select: { employeeId: true }

@@ -3,6 +3,7 @@ import type { TenantScopedSession } from '@/modules/auth-session/types';
 import {
   archiveTenantDocument,
   createTenantDocumentRecord,
+  editTenantDocumentRecord,
   getTenantDocumentById,
   listEssTenantDocuments,
   listTenantDocumentVersions,
@@ -180,6 +181,34 @@ export const updateHrDocument = async (
       storagePath: parsed.storagePath,
       mimeType: parsed.mimeType,
       fileSizeBytes: parsed.fileSizeBytes
+    },
+    session
+  );
+
+  return decorateWithKind(document, nextKind);
+};
+
+export const editHrDocument = async (
+  input: z.input<typeof updateHrDocumentSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = updateHrDocumentSchema.parse(input);
+  ensureTenantAdmin(parsed.tenantId, session);
+
+  const existing = await getTenantDocumentById(parsed.documentId, parsed.tenantId, session);
+  const currentKind = decorateWithKind(existing).documentKind;
+  const nextKind = parsed.documentKind ?? currentKind;
+
+  const document = await editTenantDocumentRecord(
+    {
+      tenantId: parsed.tenantId,
+      documentId: parsed.documentId,
+      title: parsed.title,
+      description:
+        parsed.description === undefined
+          ? undefined
+          : appendKindTag(parsed.description, nextKind),
+      visibleToEmployee: parsed.visibleToEmployee
     },
     session
   );
