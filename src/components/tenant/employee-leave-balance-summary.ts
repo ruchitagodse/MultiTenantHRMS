@@ -48,8 +48,7 @@ const buildSummaryRow = (
     balance.openingBalance +
     balance.correction +
     balance.carryForward +
-    balance.accrued +
-    balance.released;
+    balance.accrued;
 
   return {
     id,

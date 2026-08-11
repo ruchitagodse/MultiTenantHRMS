@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { buildEmployeeLeaveBalanceSummaryRows } from './employee-leave-balance-summary';
 
 describe('buildEmployeeLeaveBalanceSummaryRows', () => {
-  it('keeps loss of pay informational instead of double-counting it in total debit', () => {
+  it('keeps released and loss of pay informational instead of including them in credits or debits', () => {
     const rows = buildEmployeeLeaveBalanceSummaryRows({
       balance: {
         openingBalance: 2,
         carryForward: 0,
         accrued: 7,
-        released: 0,
+        released: 2,
         correction: 0,
         availablePaid: 1,
         pendingReserved: 0,
@@ -23,7 +23,7 @@ describe('buildEmployeeLeaveBalanceSummaryRows', () => {
           openingBalance: 2,
           carryForward: 0,
           accrued: 3,
-          released: 0,
+          released: 1,
           correction: 0,
           availablePaid: 0,
           pendingReserved: 0,
@@ -37,7 +37,7 @@ describe('buildEmployeeLeaveBalanceSummaryRows', () => {
           openingBalance: 0,
           carryForward: 0,
           accrued: 4,
-          released: 0,
+          released: 1,
           correction: 0,
           availablePaid: 1,
           pendingReserved: 0,
