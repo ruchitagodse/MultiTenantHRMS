@@ -5,6 +5,7 @@ import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
+import { LeaveAccrualManager } from '@/components/tenant/leave-accrual-manager';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
 type LeaveRequest = {
@@ -246,6 +247,7 @@ export function LeaveManager({
   const createPreviewRequestIdRef = useRef(0);
   const [createPending, startCreateTransition] = useTransition();
   const [createError, setCreateError] = useState<string | null>(null);
+  const [activeSection, setActiveSection] = useState<'requests' | 'accrual'>('requests');
 
   const startAction = useCallback((actionId: string) => {
     setLoadingActionIds((current) => new Set(current).add(actionId));
@@ -713,6 +715,28 @@ export function LeaveManager({
 
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Leave workspace tabs">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'requests'}
+          onClick={() => setActiveSection('requests')}
+          className={activeSection === 'requests' ? 'btn-primary' : 'btn-secondary'}
+        >
+          Leave requests
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeSection === 'accrual'}
+          onClick={() => setActiveSection('accrual')}
+          className={activeSection === 'accrual' ? 'btn-primary' : 'btn-secondary'}
+        >
+          Accrual
+        </button>
+      </div>
+
+      {activeSection === 'accrual' ? <LeaveAccrualManager /> : <>
       <div className="grid gap-4 xl:grid-cols-3">
         <StatCard
           label="Pending"
@@ -1529,6 +1553,7 @@ export function LeaveManager({
           </aside>
         </>
       ) : null}
+      </>}
     </div>
   );
 }

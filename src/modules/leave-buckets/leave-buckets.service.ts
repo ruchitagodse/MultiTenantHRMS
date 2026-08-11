@@ -508,6 +508,9 @@ export const updateLeaveBucket = async (
     parsedInput.code === undefined
       ? existingBucket.code
       : normalizeCode(parsedInput.code);
+  const nextStatus = parsedInput.status ?? existingBucket.status;
+  const nextCreditFrequency =
+    parsedInput.creditFrequency ?? existingBucket.creditFrequency;
   const nextCarryForwardEnabled =
     parsedInput.carryForwardEnabled ?? existingBucket.carryForwardEnabled;
   const nextCarryForwardLimit =
@@ -516,6 +519,15 @@ export const updateLeaveBucket = async (
       : parsedInput.carryForwardLimit;
 
   assertCarryForwardConsistency(nextCarryForwardEnabled, nextCarryForwardLimit);
+
+  if (
+    existingBucket.isDefault &&
+    (nextStatus !== LeaveBucketStatus.active ||
+      nextCreditFrequency === LeaveBucketCreditFrequency.none)
+  ) {
+    throw new ValidationError('The default leave bucket must remain active and accrual-enabled');
+  }
+
   await assertUniqueLeaveBucket({
     db: prisma,
     tenantId: parsedInput.tenantId,
@@ -531,8 +543,8 @@ export const updateLeaveBucket = async (
     data: {
       name: nextName,
       code: nextCode,
-      status: parsedInput.status ?? existingBucket.status,
-      creditFrequency: parsedInput.creditFrequency ?? existingBucket.creditFrequency,
+      status: nextStatus,
+      creditFrequency: nextCreditFrequency,
       creditTiming: parsedInput.creditTiming ?? existingBucket.creditTiming,
       creditCount: parsedInput.creditCount ?? existingBucket.creditCount,
       carryForwardEnabled: nextCarryForwardEnabled,
@@ -545,6 +557,58 @@ export const updateLeaveBucket = async (
   });
 
   return formatLeaveBucket(updatedBucket as Parameters<typeof formatLeaveBucket>[0]);
+};
+
+export const setDefaultLeaveBucket = async (
+  tenantId: string,
+  bucketId: string,
+  ctx: LeaveBucketContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+
+  const bucket = await prisma.leaveBucket.findFirst({
+    where: {
+      tenantId,
+      id: bucketId
+    }
+  });
+
+  if (!bucket) {
+    throw new NotFoundError('Leave bucket', bucketId);
+  }
+
+  if (bucket.status !== LeaveBucketStatus.active) {
+    throw new ValidationError('Only active leave buckets can be made default');
+  }
+
+  if (bucket.creditFrequency === LeaveBucketCreditFrequency.none) {
+    throw new ValidationError('A bucket with accrual frequency none cannot be made default');
+  }
+
+  const defaultBucket = await prisma.$transaction(async (tx) => {
+    await tx.leaveBucket.updateMany({
+      where: {
+        tenantId,
+        isDefault: true,
+        id: { not: bucketId }
+      },
+      data: {
+        isDefault: false
+      }
+    });
+
+    return tx.leaveBucket.update({
+      where: {
+        id: bucketId
+      },
+      data: {
+        isDefault: true
+      }
+    });
+  });
+
+  return formatLeaveBucket(defaultBucket as Parameters<typeof formatLeaveBucket>[0]);
 };
 
 export const getLeaveBucketById = async (

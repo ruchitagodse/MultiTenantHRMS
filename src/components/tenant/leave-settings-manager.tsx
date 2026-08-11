@@ -763,6 +763,7 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
   const [isSavingPolicy, setIsSavingPolicy] = useState(false);
   const [isSavingLeaveType, setIsSavingLeaveType] = useState(false);
   const [isSavingBucket, setIsSavingBucket] = useState(false);
+  const [isSettingDefaultBucketId, setIsSettingDefaultBucketId] = useState<string | null>(null);
 
   const loadSettings = useCallback(async () => {
     setIsLoadingSettings(true);
@@ -1101,6 +1102,30 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
         );
       } finally {
         setIsSavingBucket(false);
+      }
+    })();
+  };
+
+  const makeBucketDefault = (bucket: LeaveBucket) => {
+    if (bucket.isDefault || isSettingDefaultBucketId) return;
+    setStatusMessage(null);
+    setPageError(null);
+    setIsSettingDefaultBucketId(bucket.id);
+    void (async () => {
+      try {
+        const response = await requestJson<{ leaveBucket: LeaveBucket }>(
+          `/api/tenant/leave-settings/buckets/${bucket.id}/default`,
+          { method: 'POST' }
+        );
+        setBuckets((current) => sortLeaveBuckets(current.map((currentBucket) => ({
+          ...currentBucket,
+          isDefault: currentBucket.id === response.leaveBucket.id
+        }))));
+        setStatusMessage(`${response.leaveBucket.name} is now the default leave bucket.`);
+      } catch (error) {
+        setPageError(error instanceof Error ? error.message : 'Unable to change the default bucket');
+      } finally {
+        setIsSettingDefaultBucketId(null);
       }
     })();
   };
@@ -1999,6 +2024,16 @@ export function LeaveSettingsManager({ initialData }: LeaveSettingsManagerProps)
                           {bucket.yearlyBalanceCap ?? 'Not set'}
                         </td>
                         <td className="px-6 py-5 text-right align-top">
+                          {!bucket.isDefault ? (
+                            <button
+                              type="button"
+                              onClick={() => makeBucketDefault(bucket)}
+                              disabled={isSettingDefaultBucketId !== null}
+                              className="btn-secondary !mr-2 !rounded-full !px-4 !py-2"
+                            >
+                              {isSettingDefaultBucketId === bucket.id ? 'Setting...' : 'Make default'}
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             onClick={() => {

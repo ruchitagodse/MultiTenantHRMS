@@ -10,6 +10,7 @@ import { toErrorResponse } from '@/shared/http/error-response';
 
 type RunAccrualBody = {
   asOfDate?: string | null;
+  accrualMonthKey?: string | null;
 };
 
 export async function POST(request: NextRequest) {
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest) {
     const body = (await request.json().catch(() => ({}))) as RunAccrualBody;
     const asOfDate = body.asOfDate ? new Date(body.asOfDate) : new Date();
 
-    const result = await runTenantAccrualRefresh(tenant.tenantId, session, asOfDate);
+    const result = await runTenantAccrualRefresh(tenant.tenantId, session, asOfDate, body.accrualMonthKey ?? undefined);
 
     return NextResponse.json({
       run: result

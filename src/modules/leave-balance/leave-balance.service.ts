@@ -653,7 +653,7 @@ const ensureBucketAccruals = async (
   policy: LeaveBalancePolicy,
   bucket: LeaveBucketConfig,
   asOfDate: Date,
-  options: { allowHistoricalBackfill?: boolean } = {}
+  options: { allowHistoricalBackfill?: boolean; targetAccrualMonthKey?: string } = {}
 ) => {
   if (!policy.accrualEnabled || bucket.creditFrequency === 'none' || bucket.creditCount <= 0) {
     return;
@@ -706,8 +706,14 @@ const ensureBucketAccruals = async (
       }
     });
 
-    const isHistoricalPosting = postingDate < asOfDate;
-    if (!existingRun && (!isHistoricalPosting || options.allowHistoricalBackfill)) {
+    // Compare calendar dates, not timestamps. A posting scheduled for today
+    // is valid throughout the day, even though its posting date is midnight.
+    const isHistoricalPosting = toDateKey(postingDate) < toDateKey(asOfDate);
+    if (
+      !existingRun &&
+      (!isHistoricalPosting || options.allowHistoricalBackfill) &&
+      (!options.targetAccrualMonthKey || options.targetAccrualMonthKey === accrualMonthKey)
+    ) {
       const currentLedger = await tx.leaveBalanceLedger.findMany({
         where: {
           tenantId: context.tenantId,
@@ -774,7 +780,7 @@ const refreshEmployeeLeaveBucketBalanceSnapshot = async (
   asOfDate: Date,
   policy: LeaveBalancePolicy,
   bucket: LeaveBucketConfig,
-  options: { allowHistoricalBackfill?: boolean } = {}
+  options: { allowHistoricalBackfill?: boolean; targetAccrualMonthKey?: string } = {}
 ): Promise<LeaveBucketBalanceSummary> => {
   const employee = await getEmployeeForAccounting(tx, tenantId, employeeId);
   const leaveYear = getPolicyLeaveYear(asOfDate, policy);
@@ -953,7 +959,7 @@ export const refreshEmployeeLeaveBalanceSnapshot = async (
   employeeId: string,
   asOfDate: Date,
   policy: LeaveBalancePolicy,
-  options: { allowHistoricalBackfill?: boolean } = {}
+  options: { allowHistoricalBackfill?: boolean; targetAccrualMonthKey?: string } = {}
 ) => {
   await ensureEmployeeLeaveBucketHistory(tx, tenantId, employeeId);
   const { buckets } = await ensureTenantLeaveBuckets(tx, tenantId);

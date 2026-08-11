@@ -941,7 +941,8 @@ export {
 export const runTenantAccrualRefresh = async (
   tenantId: string,
   ctx: LeaveSettingsContext,
-  asOfDate = new Date()
+  asOfDate = new Date(),
+  accrualMonthKey?: string
 ) => {
   ensureTenantAdmin(ctx);
   ensureTenantScope(tenantId, ctx);
@@ -954,9 +955,8 @@ export const runTenantAccrualRefresh = async (
   const employees = await prisma.employee.findMany({
     where: {
       tenantId,
-      employmentStatus: {
-        not: 'terminated'
-      }
+      employeeStatus: { in: ['active', 'probation'] },
+      employmentStatus: 'active'
     },
     select: {
       id: true
@@ -967,7 +967,8 @@ export const runTenantAccrualRefresh = async (
   for (const employee of employees) {
     await prisma.$transaction((tx) =>
       refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employee.id, asOfDate, policy, {
-        allowHistoricalBackfill: true
+        allowHistoricalBackfill: true,
+        targetAccrualMonthKey: accrualMonthKey
       })
     );
   }
@@ -976,6 +977,7 @@ export const runTenantAccrualRefresh = async (
     actorUserId: ctx.userId,
     tenantId,
     asOfDate: asOfDate.toISOString(),
+    accrualMonthKey: accrualMonthKey ?? null,
     employeeCount: employees.length
   });
 
@@ -984,6 +986,102 @@ export const runTenantAccrualRefresh = async (
     asOfDate: asOfDate.toISOString(),
     processedEmployees: employees.length
   };
+};
+
+const parseAccrualMonthKey = (accrualMonthKey: string) => {
+  const match = /^(\d{4})-(\d{2})$/.exec(accrualMonthKey);
+  const year = match ? Number(match[1]) : NaN;
+  const month = match ? Number(match[2]) : NaN;
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    throw new ValidationError('accrualMonthKey must use YYYY-MM format');
+  }
+  return { year, month };
+};
+
+export const previewTenantAccrualRefresh = async (
+  tenantId: string,
+  ctx: LeaveSettingsContext,
+  accrualMonthKey: string,
+  asOfDate = new Date()
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+  const { year, month } = parseAccrualMonthKey(accrualMonthKey);
+  const policy = await getEffectiveLeavePolicy(tenantId);
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const postingDate = new Date(Date.UTC(year, month - 1, Math.min(policy.accrualYearStartDay, daysInMonth)));
+
+  const [employees, buckets, existingRuns] = await Promise.all([
+    prisma.employee.findMany({
+      where: { tenantId, employmentStatus: 'active' },
+      select: { id: true, displayName: true, employeeCode: true, employeeStatus: true, employmentStatus: true, actualConfirmationDate: true },
+      orderBy: { displayName: 'asc' }
+    }),
+    prisma.leaveBucket.findMany({
+      where: { tenantId, status: 'active' },
+      select: { id: true, name: true, code: true, creditFrequency: true, creditCount: true }
+    }),
+    prisma.leaveAccrualRun.findMany({
+      where: { tenantId, accrualMonthKey },
+      select: { employeeId: true, bucketId: true }
+    })
+  ]);
+
+  const existing = new Set(existingRuns.map((run) => `${run.employeeId}:${run.bucketId ?? 'none'}`));
+  const monthOffset = (year - (month < policy.accrualYearStartMonth ? year - 1 : year)) * 12 + month - policy.accrualYearStartMonth;
+  const bucketDue = (frequency: string) => {
+    const step = frequency === 'quarterly' ? 3 : frequency === 'yearly' ? 12 : 1;
+    return frequency !== 'none' && monthOffset >= 0 && monthOffset % step === 0;
+  };
+  const eligibleDate = (confirmationDate: Date | null) => {
+    if (!confirmationDate) return null;
+    const start = new Date(Date.UTC(confirmationDate.getUTCFullYear(), confirmationDate.getUTCMonth(), 1));
+    return policy.accrualStartsAfterProbation && confirmationDate.getUTCDate() !== 1
+      ? new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1))
+      : start;
+  };
+
+  const rows = employees.map((employee) => {
+    let reason: string | null = null;
+    if (employee.employeeStatus !== 'active' && employee.employeeStatus !== 'probation') reason = 'Employee status is not eligible';
+    else if (!policy.accrualEnabled) reason = 'Accrual is disabled';
+    else if (!eligibleDate(employee.actualConfirmationDate) || postingDate < eligibleDate(employee.actualConfirmationDate) || postingDate > asOfDate) reason = postingDate > asOfDate ? 'Selected accrual date is in the future' : 'Probation is not complete for this accrual month';
+    const pendingBuckets = reason ? [] : buckets.filter((bucket) => bucketDue(bucket.creditFrequency) && !existing.has(`${employee.id}:${bucket.id}`));
+    const bucketAmounts = Object.fromEntries(pendingBuckets.map((bucket) => [bucket.id, Number(bucket.creditCount)]));
+    const amount = Object.values(bucketAmounts).reduce((total, value) => total + value, 0);
+    const status = reason ? 'not_applicable' : amount > 0 ? 'pending' : 'processed';
+    return { ...employee, status, reason: reason ?? (status === 'processed' ? 'Accrual already processed for this month' : null), amount, bucketAmounts };
+  });
+
+  return {
+    accrualMonthKey,
+    postingDate: postingDate.toISOString(),
+    buckets: buckets.map((bucket) => ({ id: bucket.id, name: bucket.name, code: bucket.code })),
+    rows,
+    eligibleCount: rows.filter((row) => row.status !== 'not_applicable').length,
+    pendingCount: rows.filter((row) => row.status === 'pending').length,
+    excludedCount: rows.filter((row) => row.status === 'not_applicable').length
+  };
+};
+
+export const runEmployeeAccrualForMonth = async (
+  tenantId: string,
+  ctx: LeaveSettingsContext,
+  employeeId: string,
+  accrualMonthKey: string,
+  asOfDate = new Date()
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+  const policy = await getEffectiveLeavePolicy(tenantId);
+  const employee = await prisma.employee.findFirst({ where: { id: employeeId, tenantId }, select: { employeeStatus: true, employmentStatus: true } });
+  if (!employee) throw new NotFoundError('Employee', employeeId);
+  if (!['active', 'probation'].includes(employee.employeeStatus) || employee.employmentStatus !== 'active') throw new ValidationError('Employee is not eligible for accrual');
+  return prisma.$transaction(async (tx) => {
+    await refreshEmployeeLeaveBalanceSnapshot(tx, tenantId, employeeId, asOfDate, policy, { allowHistoricalBackfill: true, targetAccrualMonthKey: accrualMonthKey });
+    const runs = await tx.leaveAccrualRun.findMany({ where: { tenantId, employeeId, accrualMonthKey } });
+    return { employeeId, runs: runs.map((run) => ({ id: run.id, amount: Number(run.amount), status: run.status })) };
+  });
 };
 
 export const getEffectiveLeavePolicy = async (tenantId: string) => {
