@@ -1043,9 +1043,10 @@ export const previewTenantAccrualRefresh = async (
 
   const rows = employees.map((employee) => {
     let reason: string | null = null;
+    const employeeEligibleDate = eligibleDate(employee.actualConfirmationDate);
     if (employee.employeeStatus !== 'active' && employee.employeeStatus !== 'probation') reason = 'Employee status is not eligible';
     else if (!policy.accrualEnabled) reason = 'Accrual is disabled';
-    else if (!eligibleDate(employee.actualConfirmationDate) || postingDate < eligibleDate(employee.actualConfirmationDate) || postingDate > asOfDate) reason = postingDate > asOfDate ? 'Selected accrual date is in the future' : 'Probation is not complete for this accrual month';
+    else if (!employeeEligibleDate || postingDate < employeeEligibleDate || postingDate > asOfDate) reason = postingDate > asOfDate ? 'Selected accrual date is in the future' : 'Probation is not complete for this accrual month';
     const pendingBuckets = reason ? [] : buckets.filter((bucket) => bucketDue(bucket.creditFrequency) && !existing.has(`${employee.id}:${bucket.id}`));
     const bucketAmounts = Object.fromEntries(pendingBuckets.map((bucket) => [bucket.id, Number(bucket.creditCount)]));
     const amount = Object.values(bucketAmounts).reduce((total, value) => total + value, 0);
