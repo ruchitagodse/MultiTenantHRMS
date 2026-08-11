@@ -53,3 +53,5 @@ tsconfig.tsbuildinfo
 *.staging
 next-env.d.ts
 next-env.d.ts
+prisma/migrations/20260806000000_remove_asset_serial_number_uniqueness/migration.sql
+/prisma/migrations
