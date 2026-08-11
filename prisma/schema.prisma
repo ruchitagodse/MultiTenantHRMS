@@ -282,6 +282,44 @@ enum HireOffboardingStatus {
   completed
 }
 
+enum ExitCaseStatus {
+  initiated
+  in_progress
+  pending_clearance
+  pending_settlement
+  pending_documents
+  completed
+  cancelled
+}
+
+enum AssetOwnership {
+  company
+  agency
+  client
+}
+
+enum ExitClearanceStatus {
+  not_started
+  in_progress
+  blocked
+  completed
+}
+
+enum ExitSettlementStatus {
+  not_started
+  draft
+  under_review
+  approved
+  paid
+}
+
+enum ExitDocumentStatus {
+  missing
+  ready
+  issued
+  archived
+}
+
 enum HireInductionType {
   hr
   functional
@@ -1051,6 +1089,16 @@ model Tenant {
   hireAssetAllocations                   HireAssetAllocation[]
   hireOnboardingCompletions              HireOnboardingCompletion[]
   hireOffboardings                       HireOffboarding[]
+  exitCases                              ExitCase[]
+  exitCaseNotes                          ExitCaseNote[]
+  exitClearances                         ExitClearance[]
+  exitClearanceAssets                    ExitClearanceAsset[]
+  exitClearanceDepartments               ExitClearanceDepartment[]
+  exitClearanceAccessItems               ExitClearanceAccess[]
+  exitClearanceEvidence                  ExitClearanceEvidence[]
+  exitSettlements                        ExitSettlement[]
+  exitSettlementAdjustments              ExitSettlementAdjustment[]
+  exitDocuments                          ExitDocument[]
   employees                              Employee[]
   employeeRejoinChains                   EmployeeRejoinChain[]
   settings                               TenantSettings?
@@ -1719,6 +1767,14 @@ model Membership {
   approvedHireInvoices              HireInvoice[]                    @relation("HireInvoiceApprovedByMembership")
   recordedHirePayments              HirePayment[]                    @relation("HirePaymentRecordedByMembership")
   createdHireCreditNotes            HireCreditNote[]                 @relation("HireCreditNoteCreatedByMembership")
+  assignedExitCases                 ExitCase[]                       @relation("ExitCaseOwner")
+  authoredExitCaseNotes             ExitCaseNote[]                   @relation("ExitCaseNoteAuthor")
+  completedExitClearances           ExitClearance[]                  @relation("ExitClearanceCompletedBy")
+  recoveredExitClearanceAssets      ExitClearanceAsset[]             @relation("ExitClearanceAssetRecoveredBy")
+  completedExitClearanceDepartments ExitClearanceDepartment[]        @relation("ExitClearanceDepartmentCompletedBy")
+  completedExitClearanceAccessItems ExitClearanceAccess[]            @relation("ExitClearanceAccessCompletedBy")
+  approvedExitSettlements          ExitSettlement[]                 @relation("ExitSettlementApprovedBy")
+  createdExitSettlementAdjustments ExitSettlementAdjustment[]       @relation("ExitSettlementAdjustmentCreatedBy")
 
   @@index([tenantId, userId])
   @@index([tenantId, userId, archivedAt])
@@ -2637,6 +2693,253 @@ model HireOffboarding {
   @@map("hire_offboardings")
 }
 
+model ExitCase {
+  id                      String         @id @default(cuid())
+  tenantId                String         @map("tenant_id")
+  employeeId              String         @map("employee_id")
+  exitReason              String         @map("exit_reason")
+  resignationDate         DateTime?      @map("resignation_date")
+  noticePeriodDays        Int?           @map("notice_period_days")
+  noticeTreatment         String         @default("normal") @map("notice_treatment")
+  earlyReleaseReason      String?        @map("early_release_reason")
+  proposedLastWorkingDay  DateTime?      @map("proposed_last_working_day")
+  confirmedLastWorkingDay DateTime?      @map("confirmed_last_working_day")
+  caseOwnerMembershipId   String?        @map("case_owner_membership_id")
+  retentionOutcome        String?        @map("retention_outcome")
+  retentionNotes          String?        @map("retention_notes")
+  retentionAcknowledgedAt DateTime?      @map("retention_acknowledged_at")
+  resignationAcceptanceSentAt DateTime?  @map("resignation_acceptance_sent_at")
+  clientNotifiedAt        DateTime?      @map("client_notified_at")
+  clientInvolved          Boolean        @default(false) @map("client_involved")
+  clientContactName       String?        @map("client_contact_name")
+  clientContactEmail      String?        @map("client_contact_email")
+  assetHandoverAt         DateTime?      @map("asset_handover_at")
+  exitInterviewAt         DateTime?      @map("exit_interview_at")
+  exitInterviewCompletedAt DateTime?     @map("exit_interview_completed_at")
+  exitInterviewNotes      String?        @map("exit_interview_notes")
+  exitProcessLocation     String?        @map("exit_process_location")
+  status                  ExitCaseStatus @default(initiated)
+  remarks                 String?
+  createdAt               DateTime       @default(now()) @map("created_at")
+  updatedAt               DateTime       @updatedAt @map("updated_at")
+
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee  Employee    @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  caseOwner Membership? @relation("ExitCaseOwner", fields: [caseOwnerMembershipId], references: [id], onDelete: SetNull)
+  notes     ExitCaseNote[]
+  clearance ExitClearance?
+  settlement ExitSettlement?
+  documents ExitDocument[]
+
+  @@index([tenantId, employeeId, status])
+  @@index([tenantId, status, confirmedLastWorkingDay])
+  @@index([tenantId, caseOwnerMembershipId])
+  @@map("exit_cases")
+}
+
+model ExitDocument {
+  id            String             @id @default(cuid())
+  tenantId      String             @map("tenant_id")
+  exitCaseId    String             @map("exit_case_id")
+  documentId    String?            @map("document_id")
+  documentType  String             @map("document_type")
+  status        ExitDocumentStatus @default(missing)
+  isGenerated   Boolean            @default(false) @map("is_generated")
+  issuedAt      DateTime?          @map("issued_at")
+  archivedAt    DateTime?          @map("archived_at")
+  createdAt     DateTime           @default(now()) @map("created_at")
+  updatedAt     DateTime           @updatedAt @map("updated_at")
+
+  tenant   Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  exitCase ExitCase    @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
+  document TenantDocument? @relation(fields: [documentId], references: [id], onDelete: SetNull)
+
+  @@unique([exitCaseId, documentType])
+  @@index([tenantId, status])
+  @@map("exit_documents")
+}
+
+model ExitSettlement {
+  id                      String               @id @default(cuid())
+  tenantId                String               @map("tenant_id")
+  exitCaseId              String               @unique @map("exit_case_id")
+  confirmedLastWorkingDay DateTime             @map("confirmed_last_working_day")
+  grossEarningsAmount     Decimal              @default(0) @map("gross_earnings_amount") @db.Decimal(12, 2)
+  grossRecoveryAmount     Decimal              @default(0) @map("gross_recovery_amount") @db.Decimal(12, 2)
+  netSettlementAmount     Decimal              @default(0) @map("net_settlement_amount") @db.Decimal(12, 2)
+  status                  ExitSettlementStatus @default(not_started)
+  paymentDate             DateTime?            @map("payment_date")
+  paymentReference        String?              @map("payment_reference")
+  paymentMode             String?              @map("payment_mode")
+  chequeNumber            String?              @map("cheque_number")
+  noticeLeaveAdjustmentDays Int                @default(0) @map("notice_leave_adjustment_days")
+  leaveEncashmentDays     Int                  @default(0) @map("leave_encashment_days")
+  approvedAt              DateTime?            @map("approved_at")
+  approvedByMembershipId  String?              @map("approved_by_membership_id")
+  createdAt               DateTime             @default(now()) @map("created_at")
+  updatedAt               DateTime             @updatedAt @map("updated_at")
+
+  tenant     Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  exitCase   ExitCase                   @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
+  approvedBy Membership?                @relation("ExitSettlementApprovedBy", fields: [approvedByMembershipId], references: [id], onDelete: SetNull)
+  adjustments ExitSettlementAdjustment[]
+
+  @@index([tenantId, status])
+  @@map("exit_settlements")
+}
+
+model ExitSettlementAdjustment {
+  id                       String         @id @default(cuid())
+  tenantId                 String         @map("tenant_id")
+  exitSettlementId         String         @map("exit_settlement_id")
+  adjustmentType           String         @map("adjustment_type")
+  amount                   Decimal        @map("amount") @db.Decimal(12, 2)
+  note                     String
+  createdByMembershipId    String         @map("created_by_membership_id")
+  createdAt                DateTime       @default(now()) @map("created_at")
+
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  settlement  ExitSettlement @relation(fields: [exitSettlementId], references: [id], onDelete: Cascade)
+  createdBy   Membership     @relation("ExitSettlementAdjustmentCreatedBy", fields: [createdByMembershipId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, exitSettlementId, createdAt])
+  @@map("exit_settlement_adjustments")
+}
+
+model ExitClearance {
+  id         String              @id @default(cuid())
+  tenantId   String              @map("tenant_id")
+  exitCaseId String              @unique @map("exit_case_id")
+  status     ExitClearanceStatus @default(not_started)
+  blockedReason String?          @map("blocked_reason")
+  completedAt DateTime?          @map("completed_at")
+  completedByMembershipId String? @map("completed_by_membership_id")
+  createdAt  DateTime            @default(now()) @map("created_at")
+  updatedAt  DateTime            @updatedAt @map("updated_at")
+
+  tenant      Tenant                         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  exitCase    ExitCase                       @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
+  completedBy Membership?                    @relation("ExitClearanceCompletedBy", fields: [completedByMembershipId], references: [id], onDelete: SetNull)
+  assets      ExitClearanceAsset[]
+  departments ExitClearanceDepartment[]
+  accessItems ExitClearanceAccess[]
+
+  @@index([tenantId, status])
+  @@map("exit_clearances")
+}
+
+model ExitClearanceAsset {
+  id                   String              @id @default(cuid())
+  tenantId             String              @map("tenant_id")
+  exitClearanceId      String              @map("exit_clearance_id")
+  allocationId         String              @map("allocation_id")
+  isMandatory          Boolean             @default(true) @map("is_mandatory")
+  status               ExitClearanceStatus @default(not_started)
+  recoveryNote         String?             @map("recovery_note")
+  recoveredAt          DateTime?           @map("recovered_at")
+  recoveredByMembershipId String?          @map("recovered_by_membership_id")
+  documentId           String?             @map("document_id")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  tenant      Tenant                    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  clearance   ExitClearance             @relation(fields: [exitClearanceId], references: [id], onDelete: Cascade)
+  allocation  EmployeeAssetAllocation   @relation(fields: [allocationId], references: [id], onDelete: Restrict)
+  recoveredBy Membership?               @relation("ExitClearanceAssetRecoveredBy", fields: [recoveredByMembershipId], references: [id], onDelete: SetNull)
+  document    TenantDocument?           @relation("ExitClearanceAssetEvidence", fields: [documentId], references: [id], onDelete: SetNull)
+  evidence    ExitClearanceEvidence[]   @relation("ExitClearanceAssetEvidenceItems")
+
+  @@unique([exitClearanceId, allocationId])
+  @@index([tenantId, status])
+  @@map("exit_clearance_assets")
+}
+
+model ExitClearanceDepartment {
+  id                  String              @id @default(cuid())
+  tenantId            String              @map("tenant_id")
+  exitClearanceId     String              @map("exit_clearance_id")
+  departmentKey       String              @map("department_key")
+  status              ExitClearanceStatus @default(not_started)
+  note                String?
+  completedAt         DateTime?           @map("completed_at")
+  completedByMembershipId String?         @map("completed_by_membership_id")
+  documentId          String?             @map("document_id")
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
+
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  clearance   ExitClearance  @relation(fields: [exitClearanceId], references: [id], onDelete: Cascade)
+  completedBy Membership?    @relation("ExitClearanceDepartmentCompletedBy", fields: [completedByMembershipId], references: [id], onDelete: SetNull)
+  document    TenantDocument? @relation("ExitClearanceDepartmentEvidence", fields: [documentId], references: [id], onDelete: SetNull)
+  evidence    ExitClearanceEvidence[] @relation("ExitClearanceDepartmentEvidenceItems")
+
+  @@unique([exitClearanceId, departmentKey])
+  @@map("exit_clearance_departments")
+}
+
+model ExitClearanceAccess {
+  id                  String              @id @default(cuid())
+  tenantId            String              @map("tenant_id")
+  exitClearanceId     String              @map("exit_clearance_id")
+  systemKey           String              @map("system_key")
+  isMandatory         Boolean             @default(true) @map("is_mandatory")
+  status              ExitClearanceStatus @default(not_started)
+  note                String?
+  completedAt         DateTime?           @map("completed_at")
+  completedByMembershipId String?         @map("completed_by_membership_id")
+  documentId          String?             @map("document_id")
+  createdAt           DateTime            @default(now()) @map("created_at")
+  updatedAt           DateTime            @updatedAt @map("updated_at")
+
+  tenant      Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  clearance   ExitClearance  @relation(fields: [exitClearanceId], references: [id], onDelete: Cascade)
+  completedBy Membership?    @relation("ExitClearanceAccessCompletedBy", fields: [completedByMembershipId], references: [id], onDelete: SetNull)
+  document    TenantDocument? @relation("ExitClearanceAccessEvidence", fields: [documentId], references: [id], onDelete: SetNull)
+  evidence    ExitClearanceEvidence[] @relation("ExitClearanceAccessEvidenceItems")
+
+  @@unique([exitClearanceId, systemKey])
+  @@map("exit_clearance_access")
+}
+
+model ExitClearanceEvidence {
+  id           String   @id @default(cuid())
+  tenantId     String   @map("tenant_id")
+  documentId   String   @map("document_id")
+  assetId      String?  @map("asset_id")
+  departmentId String?  @map("department_id")
+  accessId     String?  @map("access_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  tenant     Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  document   TenantDocument          @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  asset      ExitClearanceAsset?     @relation("ExitClearanceAssetEvidenceItems", fields: [assetId], references: [id], onDelete: Cascade)
+  department ExitClearanceDepartment? @relation("ExitClearanceDepartmentEvidenceItems", fields: [departmentId], references: [id], onDelete: Cascade)
+  access     ExitClearanceAccess?    @relation("ExitClearanceAccessEvidenceItems", fields: [accessId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, documentId])
+  @@unique([departmentId, documentId])
+  @@unique([accessId, documentId])
+  @@index([tenantId, createdAt])
+  @@map("exit_clearance_evidence")
+}
+
+model ExitCaseNote {
+  id                 String   @id @default(cuid())
+  tenantId           String   @map("tenant_id")
+  exitCaseId         String   @map("exit_case_id")
+  body               String
+  authorMembershipId String?  @map("author_membership_id")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  tenant   Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  exitCase ExitCase    @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
+  author   Membership? @relation("ExitCaseNoteAuthor", fields: [authorMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, exitCaseId, createdAt])
+  @@map("exit_case_notes")
+}
+
 model HireInduction {
   id               String                        @id @default(cuid())
   tenantId         String                        @map("tenant_id")
@@ -3137,6 +3440,7 @@ model Employee {
   hirePlacements                       HirePlacement[]
   hireContracts                        HireContract[]
   hireOffboardings                     HireOffboarding[]
+  exitCases                            ExitCase[]
   department                           Department?                           @relation(fields: [departmentId], references: [id], onDelete: SetNull)
   officeRecord                         Office?                               @relation(fields: [officeId], references: [id], onDelete: SetNull)
   jobTitleRecord                       JobTitle?                             @relation(fields: [jobTitleId], references: [id], onDelete: SetNull)
@@ -4636,6 +4940,12 @@ model TenantDocument {
   createdByMembershipId String    @map("created_by_membership_id")
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  exitDocuments         ExitDocument[]
+  clearanceAssets       ExitClearanceAsset[]            @relation("ExitClearanceAssetEvidence")
+  clearanceDepartments  ExitClearanceDepartment[]       @relation("ExitClearanceDepartmentEvidence")
+  clearanceAccesses     ExitClearanceAccess[]           @relation("ExitClearanceAccessEvidence")
+  clearanceEvidence     ExitClearanceEvidence[]
   archivedAt            DateTime? @map("archived_at")
 
   tenant                         Tenant                          @relation(fields: [tenantId], references: [id], onDelete: Cascade)
@@ -4708,6 +5018,7 @@ model Asset {
   assetCategoryId         String?              @map("asset_category_id")
   assetCategory           String               @map("asset_category")
   assetCode               String               @map("asset_code")
+  ownership               AssetOwnership       @default(company)
   serialNumber            String?              @map("serial_number")
   currentUserDisplayName  String?              @map("current_user_display_name")
   previousUserDisplayName String?              @map("previous_user_display_name")
@@ -4978,6 +5289,7 @@ model EmployeeAssetAllocation {
   replacementOfAllocation EmployeeAssetAllocation?  @relation("AssetAllocationReplacement", fields: [replacementOfAllocationId], references: [id], onDelete: SetNull)
   replacementAllocations  EmployeeAssetAllocation[] @relation("AssetAllocationReplacement")
   events                  EmployeeAssetEvent[]
+  exitClearanceAssets     ExitClearanceAsset[]
 
   @@index([tenantId, employeeId, status, allocationDate])
   @@index([tenantId, assetId, status, allocationDate])

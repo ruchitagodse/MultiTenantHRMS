@@ -1279,7 +1279,9 @@ const evaluateCompletionForCase = async (tenantId: string, onboardingCaseId: str
   const assetsApplicable = supportsAssetAllocationForCategory(onboardingCase.employeeCategory);
   const assetsAcknowledged = assetsApplicable
     ? onboardingCase.assetAllocations.length > 0 &&
-      onboardingCase.assetAllocations.every((allocation) => allocation.status === 'acknowledged')
+      onboardingCase.assetAllocations.every(
+        (allocation) => allocation.status === 'allocated' || allocation.status === 'acknowledged'
+      )
     : true;
 
   const snapshot = buildCompletionSnapshot({

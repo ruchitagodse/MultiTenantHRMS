@@ -1,6 +1,7 @@
 import {
   MembershipRole,
   MembershipStatus,
+  ExitCaseStatus,
   Prisma
 } from '@prisma/client';
 import { z } from 'zod';
@@ -2363,10 +2364,16 @@ export const getEmployeeTabDataById = async (
 
   if (tab === 'exit') {
     const employee = await getEmployeeRecordBySelect(employeeId, tenantId, employeeExitSelect);
+    const exitCase = await prisma.exitCase.findFirst({
+      where: { tenantId, employeeId },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true, exitReason: true, status: true, confirmedLastWorkingDay: true, caseOwner: { select: { user: { select: { displayName: true } } } } }
+    });
 
     return {
       shell: formatEmployeeShell(employee),
-      exit: formatEmployeeExit(employee)
+      exit: formatEmployeeExit(employee),
+      exitCase: exitCase ? { id: exitCase.id, exitReason: exitCase.exitReason, status: exitCase.status, confirmedLastWorkingDay: exitCase.confirmedLastWorkingDay?.toISOString() ?? null, ownerName: exitCase.caseOwner?.user.displayName ?? null } : null
     };
   }
 
@@ -4333,6 +4340,17 @@ export const updateEmployeeExit = async (
     parsedInput.employeeId,
     parsedInput.tenantId
   );
+  const openExitCase = await prisma.exitCase.findFirst({
+    where: {
+      tenantId: parsedInput.tenantId,
+      employeeId: existingEmployee.id,
+      status: { not: ExitCaseStatus.completed }
+    },
+    select: { id: true }
+  });
+  if (openExitCase) {
+    throw new ConflictError('Exit details are controlled by the open Exit Case. Update the case instead.');
+  }
 
   const nextResignationDate =
     parsedInput.resignationDate === undefined

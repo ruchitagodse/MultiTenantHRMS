@@ -93,7 +93,16 @@ const navigationGroups = [
   },
   {
     label: 'Exit',
-    items: [{ label: 'Exit', icon: 'shield' as const }]
+    items: [
+      {
+        label: 'Exit',
+        icon: 'shield' as const,
+        children: [
+          { label: 'Dashboard', href: '/app/exit', icon: 'home' as const },
+          { label: 'Exit cases', href: '/app/exit/cases', icon: 'folder' as const }
+        ]
+      }
+    ]
   },
   {
     label: 'System',

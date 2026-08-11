@@ -447,7 +447,9 @@ const deriveCompletionSnapshotFromCase = (selectedCase: OnboardingCase | null): 
     : true;
   const assetsAcknowledged = assetsApplicable
     ? selectedCase.assetAllocations.length > 0 &&
-      selectedCase.assetAllocations.every((asset) => asset.status === 'acknowledged')
+      selectedCase.assetAllocations.every(
+        (asset) => asset.status === 'allocated' || asset.status === 'acknowledged'
+      )
     : true;
   const managerOrSpocConfirmed =
     selectedCase.track === 'light' ? true : (selectedCompletion?.managerOrSpocConfirmed ?? false);
@@ -1539,7 +1541,7 @@ export function HireOnboardingManager() {
       applicable: inductionApplicable
     },
     {
-      label: 'Assets acknowledged',
+      label: 'Assets allocated',
       done: selectedCompletionSnapshot.assetsAcknowledged,
       applicable: assetsApplicable
     },
@@ -1564,8 +1566,8 @@ export function HireOnboardingManager() {
           return 'Joining is not recorded yet';
         case 'Induction complete':
           return 'Required induction is not complete yet';
-        case 'Assets acknowledged':
-          return 'Assets or access are not fully acknowledged';
+        case 'Assets allocated':
+          return 'Assets or access are not fully allocated';
         case 'Manager / SPOC confirmed':
           return 'Manager or SPOC confirmation is still pending';
         case 'HR closed':
@@ -2686,7 +2688,6 @@ export function HireOnboardingManager() {
                                 <option value="approved">Approved</option>
                                 <option value="provisioned">Provisioned</option>
                                 <option value="allocated">Allocated</option>
-                                <option value="acknowledged">Acknowledged</option>
                               </select>
                               <FieldError message={formErrors.status} />
                             </label>
@@ -2741,7 +2742,6 @@ export function HireOnboardingManager() {
                                   </div>
                                   <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)] md:grid-cols-2">
                                     <p><span className="font-semibold text-slate-700">Issued:</span> {formatDate(asset.issuedAt)}</p>
-                                    <p><span className="font-semibold text-slate-700">Acknowledged:</span> {formatDate(asset.acknowledgedAt)}</p>
                                   </div>
                                   <div className="mt-4 flex flex-wrap gap-3">
                                     <button
@@ -2773,21 +2773,6 @@ export function HireOnboardingManager() {
                                     >
                                       {actionLoading === `asset:${asset.id}` ? <InlineSpinner /> : null}
                                       Mark allocated
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        updateAssetStatus(asset.id, {
-                                          status: 'acknowledged',
-                                          issuedAt: toDateInputValue(asset.issuedAt) || toDateInputValue(new Date().toISOString()),
-                                          acknowledgedAt: toDateInputValue(new Date().toISOString())
-                                        })
-                                      }
-                                      disabled={actionLoading !== null}
-                                      className="btn-primary inline-flex items-center gap-2"
-                                    >
-                                      {actionLoading === `asset:${asset.id}` ? <InlineSpinner /> : null}
-                                      Acknowledge
                                     </button>
                                   </div>
                                 </div>

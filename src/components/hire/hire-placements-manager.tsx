@@ -244,7 +244,9 @@ export function HirePlacementsManager() {
                           {placement.employee.employeeCode ?? placement.employee.displayName}
                         </Link>
                       </>
-                    ) : null}
+                    ) : (
+                      <span className="font-semibold text-amber-700">Employee record unavailable</span>
+                    )}
                   </p>
                   {placement.candidateRequisition.candidate.isFlagged ? (
                     <div className="mt-2">

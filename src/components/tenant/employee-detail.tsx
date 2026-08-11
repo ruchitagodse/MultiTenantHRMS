@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
+import { ExitSettlementWorkspace } from '@/components/tenant/exit-settlement-workspace';
+import { ExitDocumentsWorkspace } from '@/components/tenant/exit-documents-workspace';
 import { buildEmployeeLeaveBalanceSummaryRows } from '@/components/tenant/employee-leave-balance-summary';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
@@ -481,6 +483,14 @@ type ExitTabData = {
   fullAndFinalSettlementDate: string | null;
   experienceLetterSerialNumber: string | null;
   relievingLetterSerialNumber: string | null;
+};
+
+type LinkedExitCase = {
+  id: string;
+  exitReason: string;
+  status: string;
+  confirmedLastWorkingDay: string | null;
+  ownerName: string | null;
 };
 
 type SettingsTabData = {
@@ -1368,6 +1378,7 @@ export function EmployeeDetail({
     experienceLetterSerialNumber: '',
     relievingLetterSerialNumber: ''
   });
+  const [linkedExitCase, setLinkedExitCase] = useState<LinkedExitCase | null>(null);
   const [settingsForm, setSettingsForm] = useState<SettingsForm>({
     loginAccessEnabled: false,
     loginEmail: initialGeneral?.workEmail ?? '',
@@ -1763,6 +1774,7 @@ export function EmployeeDetail({
           }
 
           if (tab === 'exit' && response.exit) {
+            setLinkedExitCase((response as any).exitCase ?? null);
             setExitForm({
               employmentStatus: response.exit.employmentStatus,
               resignationDate: response.exit.resignationDate?.slice(0, 10) ?? '',
@@ -3347,6 +3359,7 @@ export function EmployeeDetail({
         <ExitTab
           error={tabState.exit.error}
           form={exitForm}
+          linkedExitCase={linkedExitCase}
           isEditing={editingTabs.exit}
           saving={savingSection === 'exit'}
           onChange={(patch) => { setExitForm((current) => ({ ...current, ...patch })); }}
@@ -6939,6 +6952,7 @@ function PayrollTab({
 type ExitTabProps = {
   error: string | null;
   form: ExitForm;
+  linkedExitCase: LinkedExitCase | null;
   isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<ExitForm>) => void;
@@ -6947,9 +6961,156 @@ type ExitTabProps = {
   onSave: () => void;
 };
 
+function ExitClearanceSection({ exitCaseId }: { exitCaseId: string }) {
+  const [clearance, setClearance] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/tenant/exit/cases/${exitCaseId}/clearance`, { credentials: 'include' })
+      .then((res) => {
+        if (!res.ok) throw new Error('Failed to load clearance');
+        return res.json();
+      })
+      .then((data) => {
+        if (active) {
+          if (data.clearance) setClearance(data.clearance);
+          else if (data.error) setError(data.error.message ?? 'Unknown error');
+        }
+      })
+      .catch((e) => {
+        if (active) setError(e.message);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [exitCaseId]);
+
+  if (loading) {
+    return (
+      <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-[color:var(--text-muted)]" role="status" aria-live="polite">
+        <span className="h-8 w-8 animate-spin rounded-full border-4 border-slate-200 border-t-[color:var(--brand)]" aria-hidden="true" />
+        Loading clearance checklist...
+      </div>
+    );
+  }
+
+  if (error) {
+    return <p className="feedback-error">{error}</p>;
+  }
+
+  if (!clearance) {
+    return <p className="feedback-error">No clearance checklist found.</p>;
+  }
+
+  const renderStatusBadge = (status: string) => {
+    const classes = 
+      status === 'completed' ? 'bg-emerald-100 text-emerald-800' :
+      status === 'blocked' ? 'bg-rose-100 text-rose-800' :
+      status === 'in_progress' ? 'bg-sky-100 text-sky-800' : 'bg-slate-100 text-slate-800';
+    return (
+      <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${classes}`}>
+        {status.replaceAll('_', ' ')}
+      </span>
+    );
+  };
+
+  const renderSection = (title: string, items: any[], typeLabel: string) => {
+    return (
+      <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 bg-white">
+        <h3 className="font-semibold text-slate-900">{title} ({items.length})</h3>
+        {items.length ? (
+          <div className="mt-3 overflow-x-auto">
+            <table className="min-w-full border-separate border-spacing-0 text-left text-xs">
+              <thead>
+                <tr className="bg-slate-100 text-slate-600">
+                  <th className="rounded-l-lg px-3 py-3 font-semibold">Item</th>
+                  <th className="px-3 py-3 font-semibold">Details</th>
+                  <th className="px-3 py-3 font-semibold">Evidence</th>
+                  <th className="px-3 py-3 font-semibold">Note</th>
+                  <th className="rounded-r-lg px-3 py-3 font-semibold">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {items.map((item) => {
+                  const evidence = item.evidence ?? (item.document ? [{ id: item.document.id, document: item.document }] : []);
+                  const detail = item.allocation 
+                    ? `Code ${item.allocation.asset.assetCode} · Allocated ${new Date(item.allocation.allocationDate).toLocaleDateString('en-IN')} · Condition ${item.allocation.asset.conditionStatus.replaceAll('_', ' ')}` 
+                    : item.systemKey === 'hrms_attendance' 
+                    ? 'Disables HRMS login and attendance access.' 
+                    : 'Clearance item for department/access.';
+
+                  const label = item.allocation?.asset.assetName 
+                    ? `${item.allocation.asset.assetName} (${item.allocation.asset.ownership ?? 'company'})` 
+                    : item.departmentKey 
+                    ? item.departmentKey.replaceAll('_', ' ') 
+                    : item.systemKey 
+                    ? item.systemKey.replaceAll('_', ' ') 
+                    : typeLabel;
+
+                  return (
+                    <tr key={item.id} className="align-top text-slate-700">
+                      <td className="border-b border-slate-200 px-3 py-4 font-semibold text-slate-900 capitalize">
+                        {label}
+                        {item.isMandatory === false ? <p className="mt-1 font-normal text-slate-500">Optional</p> : null}
+                      </td>
+                      <td className="border-b border-slate-200 px-3 py-4 max-w-xs leading-relaxed text-[color:var(--text-muted)]">
+                        {detail}
+                      </td>
+                      <td className="border-b border-slate-200 px-3 py-4">
+                        {evidence.length ? (
+                          <div className="space-y-1">
+                            {evidence.map((entry: any, idx: number) => (
+                              <a key={entry.id} href={entry.document.fileUrl} target="_blank" rel="noreferrer" className="block font-semibold text-emerald-700 hover:underline">
+                                Evidence {idx + 1}: {entry.document.fileName}
+                              </a>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-slate-500">Not attached</span>
+                        )}
+                      </td>
+                      <td className="border-b border-slate-200 px-3 py-4 max-w-xs leading-relaxed text-slate-600">
+                        {item.note ?? item.recoveryNote ?? '-'}
+                      </td>
+                      <td className="border-b border-slate-200 px-3 py-4">
+                        {renderStatusBadge(item.status)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-[color:var(--text-muted)]">No items found.</p>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <SectionCard
+        title="Clearance checklist"
+        description={`Clearance status: ${clearance.status.replaceAll('_', ' ')}`}
+      >
+        <div className="space-y-6">
+          {renderSection('Asset recovery', clearance.assets, 'Asset')}
+          {renderSection('Department clearance', clearance.departments, 'Department')}
+          {renderSection('Access deprovisioning', clearance.accessItems ?? [], 'Access')}
+        </div>
+      </SectionCard>
+    </div>
+  );
+}
+
 function ExitTab({
   error,
   form,
+  linkedExitCase,
   isEditing,
   saving,
   onChange,
@@ -6957,100 +7118,164 @@ function ExitTab({
   onCancelEdit,
   onSave
 }: ExitTabProps) {
+  const [subTab, setSubTab] = useState<'details' | 'clearance' | 'settlement' | 'documents'>('details');
+
   return (
-    <SectionCard
-      title="Exit details"
-      description="Keep resignation and settlement fields isolated from active employment data."
-      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
-    >
-      {renderTabFeedback(error)}
-      <div className="relative">
-        {renderSavingOverlay(saving, 'Saving exit details...')}
-        {renderReadOnlyOverlay(isEditing, saving)}
-        <div className={getSectionInteractionClass(saving, isEditing)}>
-          <fieldset disabled={!isEditing || saving} className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Employment status
-              <select
-                value={form.employmentStatus}
-                onChange={(event) =>
-                  { onChange({ employmentStatus: event.target.value as EmploymentStatus }); }
-                }
-                className="control-input"
-              >
-                <option value="active">Active</option>
-                <option value="inactive">Inactive</option>
-                <option value="resigned">Resigned</option>
-                <option value="terminated">Terminated</option>
-                <option value="absconding">Absconding</option>
-              </select>
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Resignation date
-              <FormattedDateInput
-                value={form.resignationDate}
-                onChange={(event) => { onChange({ resignationDate: event.target.value }); }}
-                className="control-input"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Last working day
-              <FormattedDateInput
-                value={form.lastWorkingDay}
-                onChange={(event) => { onChange({ lastWorkingDay: event.target.value }); }}
-                className="control-input"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              F&F settlement date
-              <FormattedDateInput
-                value={form.fullAndFinalSettlementDate}
-                onChange={(event) =>
-                  { onChange({ fullAndFinalSettlementDate: event.target.value }); }
-                }
-                className="control-input"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Experience letter serial number
-              <input
-                value={form.experienceLetterSerialNumber}
-                onChange={(event) =>
-                  { onChange({ experienceLetterSerialNumber: event.target.value }); }
-                }
-                className="control-input"
-                placeholder="e.g. EXP-2026-001"
-              />
-            </label>
-            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              Relieving letter serial number
-              <input
-                value={form.relievingLetterSerialNumber}
-                onChange={(event) =>
-                  { onChange({ relievingLetterSerialNumber: event.target.value }); }
-                }
-                className="control-input"
-                placeholder="e.g. REL-2026-001"
-              />
-            </label>
-          </div>
-          </fieldset>
-          {isEditing ? (
-            <div className="mt-4">
-              <button
-                type="button"
-                onClick={onSave}
-                disabled={saving}
-                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {saving ? 'Saving...' : 'Save Exit'}
-              </button>
+    <div className="space-y-6">
+      {linkedExitCase ? (
+        <div className="mb-5 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm text-slate-700">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="font-semibold text-slate-900">Linked Exit Case</p>
+              <p className="mt-1">{linkedExitCase.exitReason} · {linkedExitCase.status.replaceAll('_', ' ')}{linkedExitCase.confirmedLastWorkingDay ? ` · confirmed LWD ${formatDisplayDate(linkedExitCase.confirmedLastWorkingDay)}` : ''}{linkedExitCase.ownerName ? ` · owner ${linkedExitCase.ownerName}` : ''}</p>
             </div>
-          ) : null}
-        </div>
+            <Link href={`/app/exit/cases/${linkedExitCase.id}`} className="btn-secondary no-underline">Open Exit Case Page</Link>
           </div>
-    </SectionCard>
+          <p className="mt-2 text-xs text-slate-600">Operational clearance, settlement, and documents are managed in the Exit Case to keep this employee record as the single source of employment data.</p>
+        </div>
+      ) : null}
+
+      {linkedExitCase ? (
+        <div className="surface-card p-2 rounded-xl flex flex-wrap gap-2 border border-[color:var(--border)] mb-4">
+          <button
+            type="button"
+            onClick={() => setSubTab('details')}
+            className={`tab-button ${subTab === 'details' ? 'tab-button-active' : ''}`}
+          >
+            Exit details
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('clearance')}
+            className={`tab-button ${subTab === 'clearance' ? 'tab-button-active' : ''}`}
+          >
+            Clearance Checklist
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('settlement')}
+            className={`tab-button ${subTab === 'settlement' ? 'tab-button-active' : ''}`}
+          >
+            Final Settlement
+          </button>
+          <button
+            type="button"
+            onClick={() => setSubTab('documents')}
+            className={`tab-button ${subTab === 'documents' ? 'tab-button-active' : ''}`}
+          >
+            Exit Documents
+          </button>
+        </div>
+      ) : null}
+
+      {(!linkedExitCase || subTab === 'details') && (
+        <SectionCard
+          title="Exit details"
+          description="Keep resignation and settlement fields isolated from active employment data."
+          actions={!linkedExitCase ? renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit }) : undefined}
+        >
+          {renderTabFeedback(error)}
+          <div className="relative">
+            {renderSavingOverlay(saving, 'Saving exit details...')}
+            {renderReadOnlyOverlay(isEditing, saving)}
+            <div className={getSectionInteractionClass(saving, isEditing)}>
+              <fieldset disabled={!isEditing || saving} className="space-y-4">
+              <div className="grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Employment status
+                  <select
+                    value={form.employmentStatus}
+                    onChange={(event) =>
+                      { onChange({ employmentStatus: event.target.value as EmploymentStatus }); }
+                    }
+                    className="control-input"
+                  >
+                    <option value="active">Active</option>
+                    <option value="inactive">Inactive</option>
+                    <option value="resigned">Resigned</option>
+                    <option value="terminated">Terminated</option>
+                    <option value="absconding">Absconding</option>
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Resignation date
+                  <FormattedDateInput
+                    value={form.resignationDate}
+                    onChange={(event) => { onChange({ resignationDate: event.target.value }); }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Last working day
+                  <FormattedDateInput
+                    value={form.lastWorkingDay}
+                    onChange={(event) => { onChange({ lastWorkingDay: event.target.value }); }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  F&F settlement date
+                  <FormattedDateInput
+                    value={form.fullAndFinalSettlementDate}
+                    onChange={(event) =>
+                      { onChange({ fullAndFinalSettlementDate: event.target.value }); }
+                    }
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Experience letter serial number
+                  <input
+                    value={form.experienceLetterSerialNumber}
+                    onChange={(event) =>
+                      { onChange({ experienceLetterSerialNumber: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. EXP-2026-001"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Relieving letter serial number
+                  <input
+                    value={form.relievingLetterSerialNumber}
+                    onChange={(event) =>
+                      { onChange({ relievingLetterSerialNumber: event.target.value }); }
+                    }
+                    className="control-input"
+                    placeholder="e.g. REL-2026-001"
+                  />
+                </label>
+              </div>
+              </fieldset>
+              {isEditing ? (
+                <div className="mt-4">
+                  <button
+                    type="button"
+                    onClick={onSave}
+                    disabled={saving}
+                    className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {saving ? 'Saving...' : 'Save Exit'}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </SectionCard>
+      )}
+
+      {linkedExitCase && subTab === 'clearance' && (
+        <ExitClearanceSection exitCaseId={linkedExitCase.id} />
+      )}
+
+      {linkedExitCase && subTab === 'settlement' && (
+        <ExitSettlementWorkspace exitCaseId={linkedExitCase.id} />
+      )}
+
+      {linkedExitCase && subTab === 'documents' && (
+        <ExitDocumentsWorkspace exitCaseId={linkedExitCase.id} />
+      )}
+    </div>
   );
 }
 
