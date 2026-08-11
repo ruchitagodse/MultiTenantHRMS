@@ -1,5 +1,5 @@
 # SSOT - asset-management Improvement Staging
-## Status: Proposed / Working Draft
+## Status: Implemented (owner-confirmed 10-Aug-2026; reconciled from Proposed / Working Draft)
 
 **Module:** `asset-management`  
 **Project:** UJustGrow  

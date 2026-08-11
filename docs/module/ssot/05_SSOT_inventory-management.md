@@ -1,5 +1,5 @@
 # SSOT - inventory-management Module
-## Status: Proposed
+## Status: Implemented (owner-confirmed 10-Aug-2026; reconciled from Proposed)
 
 **Module:** `inventory-management`  
 **Project:** UJustGrow  

@@ -1,5 +1,5 @@
 # SSOT - work-dashboard Module
-## Status: Proposed
+## Status: Implemented (owner-confirmed 10-Aug-2026; reconciled from Proposed)
 
 **Module:** `work-dashboard`
 **Primary UI:** `/app`

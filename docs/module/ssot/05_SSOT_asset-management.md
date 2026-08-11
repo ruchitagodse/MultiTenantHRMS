@@ -1,5 +1,5 @@
 # SSOT - asset-management Module
-## Status: In Progress (Migration-Safe Asset Category Rollout Active)
+## Status: Implemented (owner-confirmed 10-Aug-2026; reconciled from In Progress — Migration-Safe Asset Category Rollout)
 
 **Module:** `asset-management`  
 **Project:** UJustGrow  
