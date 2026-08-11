@@ -514,6 +514,76 @@ export const updateTenantDocumentRecord = async (
   return formatTenantDocument(document);
 };
 
+export const editTenantDocumentRecord = async (
+  input: z.input<typeof updateTenantDocumentSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = updateTenantDocumentSchema.parse(input);
+  assertTenantScope(parsed.tenantId, session);
+  assertTenantAdmin(session);
+
+  const existing = await prisma.tenantDocument.findFirst({
+    where: {
+      id: parsed.documentId,
+      tenantId: parsed.tenantId,
+      archivedAt: null
+    }
+  });
+
+  if (!existing) {
+    throw new NotFoundError('Tenant document', parsed.documentId);
+  }
+
+  const document = await prisma.tenantDocument.update({
+    where: { id: existing.id },
+    data: {
+      title: parsed.title?.trim() ?? existing.title,
+      description:
+        parsed.description === undefined
+          ? existing.description
+          : normalizeValue(parsed.description),
+      fileName: parsed.fileName ?? existing.fileName,
+      fileUrl: parsed.fileUrl ?? existing.fileUrl,
+      storagePath: parsed.storagePath ?? existing.storagePath,
+      mimeType: parsed.mimeType === undefined ? existing.mimeType : normalizeValue(parsed.mimeType),
+      fileSizeBytes: parsed.fileSizeBytes ?? existing.fileSizeBytes,
+      visibleToEmployee: parsed.visibleToEmployee ?? existing.visibleToEmployee
+    }
+  });
+
+  const latestVersion = await prisma.tenantDocumentVersion.findFirst({
+    where: { tenantDocumentId: document.id },
+    orderBy: { versionNumber: 'desc' }
+  });
+
+  if (latestVersion) {
+    await prisma.tenantDocumentVersion.update({
+      where: { id: latestVersion.id },
+      data: {
+        title: document.title,
+        description: document.description,
+        fileName: document.fileName,
+        fileUrl: document.fileUrl,
+        storagePath: document.storagePath,
+        mimeType: document.mimeType,
+        fileSizeBytes: document.fileSizeBytes,
+        visibleToEmployee: document.visibleToEmployee
+      }
+    });
+  }
+
+  logger.info({
+    service: 'document-management',
+    auditEvent: true,
+    message: 'Tenant document edited',
+    tenantId: parsed.tenantId,
+    actorUserId: session.userId,
+    documentId: document.id
+  });
+
+  return formatTenantDocument(document);
+};
+
 export const archiveTenantDocument = async (
   documentId: string,
   tenantId: string,

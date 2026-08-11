@@ -52,6 +52,9 @@ type TenantDocumentHistoryResponse = {
   versions: TenantDocumentVersion[];
 };
 
+type DrawerMode = 'create' | 'edit' | 'version';
+type CloseConfirmation = 'form' | 'history' | null;
+
 type ErrorResponse = {
   error?: {
     message?: unknown;
@@ -129,6 +132,9 @@ export function TenantDocumentsManager() {
   const [file, setFile] = useState<File | null>(null);
   const [visibleToEmployee, setVisibleToEmployee] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerMode, setDrawerMode] = useState<DrawerMode | null>(null);
+  const [drawerDocument, setDrawerDocument] = useState<TenantDocument | null>(null);
+  const [closeConfirmation, setCloseConfirmation] = useState<CloseConfirmation>(null);
   const [editingDocumentId, setEditingDocumentId] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyDocument, setHistoryDocument] = useState<TenantDocument | null>(null);
@@ -156,20 +162,44 @@ export function TenantDocumentsManager() {
   }, []);
 
   const resetForm = () => {
+    setCloseConfirmation(null);
     setTitle('');
     setDescription('');
     setFile(null);
     setVisibleToEmployee(true);
     setEditingDocumentId(null);
+    setDrawerMode(null);
+    setDrawerDocument(null);
     setDrawerOpen(false);
   };
 
   const resetHistoryDrawer = () => {
+    setCloseConfirmation(null);
     setHistoryOpen(false);
     setHistoryDocument(null);
     setHistoryVersions([]);
     setHistoryError(null);
     setHistoryLoading(false);
+  };
+
+  const requestFormClose = () => {
+    setCloseConfirmation('form');
+  };
+
+  const requestHistoryClose = () => {
+    setCloseConfirmation('history');
+  };
+
+  const cancelCloseConfirmation = () => {
+    setCloseConfirmation(null);
+  };
+
+  const confirmClose = () => {
+    if (closeConfirmation === 'form') {
+      resetForm();
+    } else if (closeConfirmation === 'history') {
+      resetHistoryDrawer();
+    }
   };
 
   const openCreateDrawer = () => {
@@ -180,6 +210,8 @@ export function TenantDocumentsManager() {
     setFile(null);
     setVisibleToEmployee(true);
     setEditingDocumentId(null);
+    setDrawerMode('create');
+    setDrawerDocument(null);
     setDrawerOpen(true);
   };
 
@@ -191,6 +223,21 @@ export function TenantDocumentsManager() {
     setFile(null);
     setVisibleToEmployee(document.visibleToEmployee);
     setEditingDocumentId(document.id);
+    setDrawerMode('edit');
+    setDrawerDocument(document);
+    setDrawerOpen(true);
+  };
+
+  const openVersionDrawer = (document: TenantDocument) => {
+    setError(null);
+    setStatusMessage(null);
+    setTitle(document.title);
+    setDescription(document.description ?? '');
+    setFile(null);
+    setVisibleToEmployee(document.visibleToEmployee);
+    setEditingDocumentId(document.id);
+    setDrawerMode('version');
+    setDrawerDocument(document);
     setDrawerOpen(true);
   };
 
@@ -226,6 +273,36 @@ export function TenantDocumentsManager() {
       setError('Select a document to update.');
       return;
     }
+    setStatusMessage(null);
+    setError(null);
+    startTransition(async () => {
+      try {
+        await requestJson<{ document: TenantDocument }>(
+          `/api/tenant/hr-documents/${editingDocumentId}`,
+          {
+            method: 'PATCH',
+            body: JSON.stringify({
+              title,
+              description,
+              visibleToEmployee,
+              documentKind: 'policy'
+            })
+          }
+        );
+        setStatusMessage('HR Policies updated.');
+        resetForm();
+        loadDocuments();
+      } catch (updateError) {
+        setError(updateError instanceof Error ? updateError.message : 'Unable to update HR Policies');
+      }
+    });
+  };
+
+  const addDocumentVersion = () => {
+    if (!editingDocumentId) {
+      setError('Select a document to update.');
+      return;
+    }
     if (!file) {
       setError('Select a new file before adding a version.');
       return;
@@ -241,19 +318,28 @@ export function TenantDocumentsManager() {
         formData.set('visibleToEmployee', String(visibleToEmployee));
         formData.set('documentKind', 'policy');
         formData.set('file', file);
-        await requestMultipart<{ document: TenantDocument }>(
-          `/api/tenant/hr-documents/${editingDocumentId}`, 'PATCH', formData
+        await requestForm<{ document: TenantDocument }>(
+          `/api/tenant/hr-documents/${editingDocumentId}/versions`,
+          formData
         );
         setStatusMessage('New HR Policies version added.');
         resetForm();
         loadDocuments();
-      } catch (updateError) {
-        setError(updateError instanceof Error ? updateError.message : 'Unable to update HR Policies');
+      } catch (versionError) {
+        setError(versionError instanceof Error ? versionError.message : 'Unable to add HR Policies version');
       }
     });
   };
 
   const deleteDocument = (documentId: string) => {
+    const confirmed = window.confirm(
+      'Remove this HR Policy? This will remove the current policy and its previous versions.'
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
     setStatusMessage(null);
     setError(null);
     startTransition(async () => {
@@ -286,7 +372,7 @@ export function TenantDocumentsManager() {
         setHistoryVersions(response.versions);
       } catch (loadError) {
         setHistoryError(
-          loadError instanceof Error ? loadError.message : 'Unable to load edit history'
+          loadError instanceof Error ? loadError.message : 'Unable to load versions'
         );
       } finally {
         setHistoryLoading(false);
@@ -352,7 +438,7 @@ export function TenantDocumentsManager() {
                 <th className="px-4 py-3 font-semibold">Latest version</th>
                 <th className="px-4 py-3 font-semibold">Visibility</th>
                 <th className="px-4 py-3 font-semibold">Size</th>
-                <th className="px-4 py-3 font-semibold">View</th>
+                <th className="px-4 py-3 font-semibold">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -397,9 +483,7 @@ export function TenantDocumentsManager() {
                           </a>
                         <button
                           type="button"
-                          onClick={() => {
-                            loadDocumentHistory(document);
-                          }}
+                          onClick={() => openEditDrawer(document)}
                           className="btn-secondary !rounded-full !px-4 !py-2"
                         >
                           Edit
@@ -411,7 +495,7 @@ export function TenantDocumentsManager() {
                           }}
                           className="btn-secondary !rounded-full !px-4 !py-2"
                         >
-                          History
+                          Versions
                         </button>
                         <button
                           type="button"
@@ -438,18 +522,24 @@ export function TenantDocumentsManager() {
             type="button"
             aria-label="Close add document drawer"
             className="app-drawer-backdrop"
-            onClick={resetForm}
+            onClick={requestFormClose}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Quick add</p>
                 <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  {editingDocumentId ? 'Add new HR Policies version' : 'Add HR Policies'}
+                  {drawerMode === 'version'
+                    ? 'Add new HR Policies version'
+                    : drawerMode === 'edit'
+                      ? 'Edit HR Policies'
+                      : 'Add HR Policies'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  {editingDocumentId
+                  {drawerMode === 'version'
                     ? 'Upload a replacement file to create the next version.'
+                    : drawerMode === 'edit'
+                      ? 'Update the policy details without creating a new version.'
                     : 'Upload a policy, handbook, or HR notice for tenant and ESS visibility.'}
                 </p>
               </div>
@@ -472,28 +562,50 @@ export function TenantDocumentsManager() {
                     />
                 </label>
 
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>{editingDocumentId ? 'New file' : 'File'}</FormLabel>
-                  <input
-                    type="file"
-                    accept={DOCUMENT_UPLOAD_ACCEPT}
-                    className="control-input"
-                    onChange={(event) => {
-                      const selectedFile = event.target.files?.[0] ?? null;
-                      const validationError = selectedFile
-                        ? getDocumentUploadValidationError(selectedFile)
-                        : null;
-                      setError(validationError);
-                      setFile(validationError ? null : selectedFile);
-                    }}
-                  />
-                </label>
+                {drawerMode !== 'edit' ? (
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel required>{drawerMode === 'version' ? 'New file' : 'File'}</FormLabel>
+                    <input
+                      type="file"
+                      accept={DOCUMENT_UPLOAD_ACCEPT}
+                      required
+                      className="control-input"
+                      onChange={(event) => {
+                        const selectedFile = event.target.files?.[0] ?? null;
+                        const validationError = selectedFile
+                          ? getDocumentUploadValidationError(selectedFile)
+                          : null;
+                        setError(validationError);
+                        setFile(validationError ? null : selectedFile);
+                      }}
+                    />
+                  </label>
+                ) : null}
               </div>
 
-              <p className="text-xs text-[color:var(--text-muted)]">
-                {editingDocumentId ? 'Upload a file to add the next version. ' : ''}
-                Allowed: {DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL}. Maximum size: {DOCUMENT_UPLOAD_MAX_SIZE_LABEL}.
-              </p>
+              {drawerDocument ? (
+                <div className="rounded-xl border border-[color:var(--border)] bg-slate-50 px-4 py-3 text-sm">
+                  <p className="font-medium text-slate-900">Current file</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-[color:var(--text-muted)]">{drawerDocument.fileName}</span>
+                    <a
+                      href={drawerDocument.fileUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-medium text-slate-900 underline"
+                    >
+                      Open current file
+                    </a>
+                  </div>
+                </div>
+              ) : null}
+
+              {drawerMode !== 'edit' ? (
+                <p className="text-xs text-[color:var(--text-muted)]">
+                  {drawerMode === 'version' ? 'Upload a file to add the next version. ' : ''}
+                  Allowed: {DOCUMENT_UPLOAD_ALLOWED_TYPES_LABEL}. Maximum size: {DOCUMENT_UPLOAD_MAX_SIZE_LABEL}.
+                </p>
+              ) : null}
 
               {file ? (
                 <p className="text-sm text-[color:var(--text-muted)]">Selected: {file.name}</p>
@@ -525,17 +637,27 @@ export function TenantDocumentsManager() {
               <div className="flex flex-wrap gap-3">
                 <button
                   type="button"
-                  onClick={editingDocumentId ? updateDocument : uploadDocument}
+                  onClick={
+                    drawerMode === 'version'
+                      ? addDocumentVersion
+                      : drawerMode === 'edit'
+                        ? updateDocument
+                        : uploadDocument
+                  }
                   className="btn-primary"
                   disabled={pending}
                 >
                   {pending
-                    ? editingDocumentId
+                    ? drawerMode === 'version'
                       ? 'Adding version...'
-                      : 'Uploading...'
-                    : editingDocumentId
+                      : drawerMode === 'edit'
+                        ? 'Updating...'
+                        : 'Uploading...'
+                    : drawerMode === 'version'
                       ? 'Add new version'
-                      : 'Upload HR Policies'}
+                      : drawerMode === 'edit'
+                        ? 'Update HR Policies'
+                        : 'Upload HR Policies'}
                 </button>
                 <button type="button" onClick={resetForm} className="btn-secondary">
                   Cancel
@@ -553,9 +675,9 @@ export function TenantDocumentsManager() {
         <>
           <button
             type="button"
-            aria-label="Close edit history drawer"
+            aria-label="Close versions drawer"
             className="app-drawer-backdrop"
-            onClick={resetHistoryDrawer}
+            onClick={requestHistoryClose}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -584,7 +706,7 @@ export function TenantDocumentsManager() {
 
                   const latestDocument = historyDocument;
                   resetHistoryDrawer();
-                  openEditDrawer(latestDocument);
+                  openVersionDrawer(latestDocument);
                 }}
                 className="btn-primary"
                 disabled={!historyDocument}
@@ -600,11 +722,11 @@ export function TenantDocumentsManager() {
 
             <div className="mt-8">
               {historyLoading ? (
-                <p className="text-sm text-[color:var(--text-muted)]">Loading version history...</p>
+                <p className="text-sm text-[color:var(--text-muted)]">Loading versions...</p>
               ) : historyError ? (
                 <p className="feedback-error">{historyError}</p>
               ) : historyVersions.length === 0 ? (
-                <p className="text-sm text-[color:var(--text-muted)]">No version history found.</p>
+                <p className="text-sm text-[color:var(--text-muted)]">No versions found.</p>
               ) : (
                 <div className="table-shell overflow-x-auto">
                   <table className="min-w-full text-sm">
@@ -667,6 +789,32 @@ export function TenantDocumentsManager() {
             </div>
           </aside>
         </>
+      ) : null}
+
+      {closeConfirmation ? (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/30 px-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="close-confirmation-title"
+            className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl"
+          >
+            <h2 id="close-confirmation-title" className="text-xl font-semibold text-slate-900">
+              Close this panel?
+            </h2>
+            <p className="mt-2 text-sm leading-6 text-[color:var(--text-muted)]">
+              Any changes or selections in this panel will be discarded.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-end gap-3">
+              <button type="button" onClick={cancelCloseConfirmation} className="btn-secondary">
+                Keep editing
+              </button>
+              <button type="button" onClick={confirmClose} className="btn-accent">
+                Discard changes
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
     </div>
   );

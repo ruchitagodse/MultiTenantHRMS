@@ -1,6 +1,7 @@
 export {
   archiveTenantDocument,
   createTenantDocumentRecord,
+  editTenantDocumentRecord,
   getTenantDocumentById,
   listEssTenantDocuments,
   listTenantDocumentVersions,

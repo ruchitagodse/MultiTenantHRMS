@@ -5,10 +5,9 @@ import {
 } from '@/modules/auth-session';
 import {
   archiveHrDocument,
+  editHrDocument,
   getHrDocumentById,
-  updateHrDocument
 } from '@/modules/hr-documents';
-import { uploadDocumentFile } from '@/modules/document-management';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
@@ -54,51 +53,15 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const { documentId } = await params;
-    const formData = await request.formData();
-    const fileEntry = formData.get('file');
-
-    if (!(fileEntry instanceof File)) {
-      throw new ValidationError('A replacement file is required to add a new version');
-    }
-
-    const uploadedFile = await uploadDocumentFile({
-      tenantId: tenant.tenantId,
-      scope: 'documents',
-      file: fileEntry,
-      fallbackName: 'document'
-    });
-    const readString = (key: string) => {
-      const value = formData.get(key);
-      return typeof value === 'string' ? value : undefined;
-    };
-    const readBoolean = (key: string) => {
-      const value = readString(key);
-      return value === undefined ? undefined : value === 'true';
-    };
-    const body = {
-      title: readString('title'),
-      description: readString('description'),
-      visibleToEmployee: readBoolean('visibleToEmployee'),
-      documentKind: readString('documentKind') as UpdateHrDocumentBody['documentKind'],
-      fileName: uploadedFile.fileName,
-      fileUrl: uploadedFile.fileUrl,
-      storagePath: uploadedFile.storagePath,
-      mimeType: uploadedFile.mimeType,
-      fileSizeBytes: uploadedFile.fileSizeBytes
-    };
-    const document = await updateHrDocument(
+    const body = (await request.json()) as UpdateHrDocumentBody;
+    const document = await editHrDocument(
       {
         tenantId: tenant.tenantId,
         documentId,
         title: body.title,
         description: body.description,
         visibleToEmployee: body.visibleToEmployee,
-        documentKind: body.documentKind,
-        fileName: body.fileName,
-        fileUrl: body.fileUrl,
-        storagePath: body.storagePath,
-        mimeType: body.mimeType,
-        fileSizeBytes: body.fileSizeBytes
+        documentKind: body.documentKind
       },
       session
     );

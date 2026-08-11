@@ -1108,6 +1108,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
     // Keep My To-Do in planning order: overdue, today, tomorrow, upcoming, then undated.
     return result.sort((a, b) => {
+      if (a.status === 'completed' && b.status === 'completed') {
+        const completedAtA = a.completedAt ? new Date(a.completedAt).getTime() : 0;
+        const completedAtB = b.completedAt ? new Date(b.completedAt).getTime() : 0;
+        if (completedAtA !== completedAtB) {
+          return completedAtB - completedAtA;
+        }
+      }
+
       const dueBucket = (task: TaskBase) => {
         if (!task.dueDate) return 4;
         const dueDateKey = dateKeyInTimeZone(task.dueDate, workspace.timeZone);

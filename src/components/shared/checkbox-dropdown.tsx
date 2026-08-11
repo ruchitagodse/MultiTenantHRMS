@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-type CheckboxDropdownOption = { value: string; label: string };
+type CheckboxDropdownOption = { value: string; label: string; secondaryLabel?: string };
 
 type CheckboxDropdownProps = {
   label: string;
@@ -77,7 +77,12 @@ export function CheckboxDropdown({
           {options.map((option) => (
             <label key={option.value} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-700 hover:bg-slate-50">
               <input type="checkbox" checked={selectedValues.includes(option.value)} onChange={() => toggleValue(option.value)} className="h-4 w-4 rounded border-slate-300 text-[color:var(--brand)]" />
-              <span>{option.label}</span>
+              <span className="min-w-0 truncate">
+                {option.label}
+                {option.secondaryLabel ? (
+                  <span className="ml-2 text-xs text-slate-400">{option.secondaryLabel}</span>
+                ) : null}
+              </span>
             </label>
           ))}
         </div>
