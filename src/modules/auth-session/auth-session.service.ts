@@ -189,32 +189,20 @@ const activateApprovedEmployeeMembership = async ({
     }
   }
 
-  const membership = await prisma.membership.upsert({
-    where: {
-      tenantId_userId: {
-        tenantId,
-        userId
-      }
-    },
-    update: {
-      role: accessRole,
-      status: 'active'
-    },
-    create: {
-      tenantId,
-      userId,
-      role: accessRole,
-      status: 'active'
-    },
-    include: {
-      tenant: {
-        include: {
-          settings: true,
-          onboardingInvite: true
-        }
-      }
-    }
+  const activeMembership = await prisma.membership.findFirst({
+    where: { tenantId, userId, archivedAt: null },
+    select: { id: true }
   });
+  const membership = activeMembership
+    ? await prisma.membership.update({
+        where: { id: activeMembership.id },
+        data: { role: accessRole, status: 'active' },
+        include: { tenant: { include: { settings: true, onboardingInvite: true } } }
+      })
+    : await prisma.membership.create({
+        data: { tenantId, userId, role: accessRole, status: 'active' },
+        include: { tenant: { include: { settings: true, onboardingInvite: true } } }
+      });
 
   await prisma.employee.update({
     where: {
@@ -307,13 +295,8 @@ const createTenantSession = async (
     tenantId,
     normalizedIdentityEmail
   );
-  let membership = await prisma.membership.findUnique({
-    where: {
-      tenantId_userId: {
-        tenantId,
-        userId: user.id
-      }
-    },
+  let membership = await prisma.membership.findFirst({
+    where: { tenantId, userId: user.id, archivedAt: null },
     include: {
         tenant: {
           include: {
@@ -346,18 +329,8 @@ const createTenantSession = async (
         invite &&
         invite.initialAdminEmail.toLowerCase() === normalizedIdentityEmail
       ) {
-        membership = await prisma.membership.upsert({
-          where: {
-            tenantId_userId: {
-              tenantId,
-              userId: user.id
-            }
-          },
-          update: {
-            role: 'tenant_admin',
-            status: 'active'
-          },
-          create: {
+        membership = await prisma.membership.create({
+          data: {
             tenantId,
             userId: user.id,
             role: 'tenant_admin',
