@@ -606,7 +606,7 @@ describe('attendanceUtils', () => {
     expect(scheduledBreaks).toHaveLength(0);
   });
 
-  it('does not auto-apply a scheduled break when an existing break overlaps it', () => {
+  it('does not auto-apply a scheduled break when a completed break fulfils it by sequence', () => {
     const session = createSession('2026-04-20T03:30:00.000Z', null, [
       createBreak('2026-04-20T07:20:00.000Z', '2026-04-20T07:40:00.000Z')
     ]);
@@ -644,6 +644,34 @@ describe('attendanceUtils', () => {
             sortOrder: 0,
             autoApplyOnLogout: true
           }
+        ]
+      }
+    });
+
+    expect(scheduledBreaks).toHaveLength(0);
+  });
+
+  it('treats a second completed break outside its scheduled window as the second scheduled break', () => {
+    const session = createSession('2026-04-20T03:30:00.000Z', null, [
+      createBreak('2026-04-20T06:30:00.000Z', '2026-04-20T06:50:00.000Z'),
+      createBreak('2026-04-20T12:00:00.000Z', '2026-04-20T12:20:00.000Z')
+    ]);
+    const scheduledBreaks = attendanceUtils.getAutoLogoutScheduledBreaks({
+      session,
+      businessDateKey: '2026-04-20',
+      timezone: 'Asia/Kolkata',
+      logoutAt: new Date('2026-04-20T13:30:00.000Z'),
+      scheduleDay: {
+        weekday: 'monday', label: 'Monday', enabled: true, dailyMinutes: 480,
+        dailyHoursLabel: '8h 00m', startTime: '09:00', endTime: '18:00',
+        fullDayMinimumMinutes: null, fullDayMinimumLabel: null,
+        halfDayMinimumMinutes: null, halfDayMinimumLabel: null,
+        inheritsScheduleThresholds: true, resolvedFullDayMinimumMinutes: 420,
+        resolvedFullDayMinimumLabel: '7h 00m', resolvedHalfDayMinimumMinutes: 240,
+        resolvedHalfDayMinimumLabel: '4h 00m', occurrenceNumber: null,
+        breaks: [
+          { id: 'break-one', name: 'Break 1', startTime: '13:00', endTime: '13:15', durationMinutes: 15, durationLabel: '0h 15m', sortOrder: 0, autoApplyOnLogout: true },
+          { id: 'break-two', name: 'Break 2', startTime: '16:00', endTime: '16:20', durationMinutes: 20, durationLabel: '0h 20m', sortOrder: 1, autoApplyOnLogout: true }
         ]
       }
     });

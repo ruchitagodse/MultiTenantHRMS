@@ -152,13 +152,6 @@ const localDateTimeToUtc = (businessDateKey: string, time: string, timeZone: str
   return utcDate;
 };
 
-const breaksOverlap = (
-  firstStartAt: Date,
-  firstEndAt: Date,
-  secondStartAt: Date,
-  secondEndAt: Date
-) => firstStartAt < secondEndAt && secondStartAt < firstEndAt;
-
 const formatCurrentDate = (value: Date, timeZone: string) =>
   new Intl.DateTimeFormat('en-GB', {
     day: '2-digit',
@@ -318,21 +311,22 @@ const buildMissingLogoutBreakRows = (
 
   const businessDateKey = today.businessDateKey;
   const loginAt = new Date(activeSession.loginAt);
-  const existingBreaks = activeSession.breaks.flatMap((attendanceBreak) => {
+  const completedBreakCount = activeSession.breaks.filter((attendanceBreak) => {
     if (!attendanceBreak.breakStartAt || !attendanceBreak.breakEndAt) {
+      return false;
+    }
+
+    return new Date(attendanceBreak.breakEndAt) > new Date(attendanceBreak.breakStartAt);
+  }).length;
+
+  return today.scheduleDay.breaks.flatMap((scheduledBreak, scheduledBreakIndex) => {
+    if (!scheduledBreak.autoApplyOnLogout) {
       return [];
     }
 
-    return [
-      {
-        breakStartAt: new Date(attendanceBreak.breakStartAt),
-        breakEndAt: new Date(attendanceBreak.breakEndAt)
-      }
-    ];
-  });
-
-  return today.scheduleDay.breaks.flatMap((scheduledBreak) => {
-    if (!scheduledBreak.autoApplyOnLogout) {
+    // Breaks are flexible: completed breaks satisfy the scheduled break in the
+    // same sequence even when their actual time differs from the schedule.
+    if (scheduledBreakIndex < completedBreakCount) {
       return [];
     }
 
@@ -348,19 +342,6 @@ const buildMissingLogoutBreakRows = (
     );
 
     if (breakStartAt < loginAt || breakEndAt > logoutAt || breakEndAt <= breakStartAt) {
-      return [];
-    }
-
-    const alreadyRecorded = existingBreaks.some((attendanceBreak) =>
-      breaksOverlap(
-        breakStartAt,
-        breakEndAt,
-        attendanceBreak.breakStartAt,
-        attendanceBreak.breakEndAt
-      )
-    );
-
-    if (alreadyRecorded) {
       return [];
     }
 

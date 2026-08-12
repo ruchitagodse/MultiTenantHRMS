@@ -1,8 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { PageHeader, SectionCard } from "@/components/ui/workspace-primitives";
+import { formatDisplayDate, formatDisplayDateTime } from "@/shared/config/date-display";
+import { ExitDocumentsWorkspace } from "@/components/tenant/exit-documents-workspace";
+import { ExitSettlementWorkspace } from "@/components/tenant/exit-settlement-workspace";
 
 type ExitCase = {
   id: string;
@@ -36,6 +39,13 @@ type ExitCase = {
     createdAt: string;
   }>;
 };
+type AuditEvent = { id: string; module: string; action: string; summary: string; actorRole: string | null; createdAt: string; beforeData: unknown; afterData: unknown; metadata: unknown };
+type ClearanceOverview = {
+  status: string;
+  assets: Array<{ id: string; status: string; isMandatory: boolean; allocation?: { asset: { assetName: string } } }>;
+  departments: Array<{ id: string; status: string; departmentKey: string }>;
+  accessItems: Array<{ id: string; status: string; isMandatory: boolean; systemKey: string }>;
+};
 const date = (value: string | null) => value?.slice(0, 10) ?? "";
 const dateTime = (value: string | null) => value ? new Date(value).toISOString().slice(0, 16) : "";
 const asIso = (value: string) => value ? new Date(value).toISOString() : null;
@@ -65,24 +75,40 @@ export function ExitCaseDetailWorkspace({
   initialTab = 'details',
   onCaseUpdated,
   onBack,
+  onSaved,
 }: {
   initialCase: ExitCase;
   owners: Array<{ id: string; label: string }>;
   initialTab?: 'details' | 'notes' | 'sop';
   onCaseUpdated?: (exitCase: ExitCase) => void;
   onBack?: () => void;
+  onSaved?: () => void;
 }) {
   const [exitCase, setExitCase] = useState(initialCase);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
   const [pending, startTransition] = useTransition();
-  const [activeTab, setActiveTab] = useState<'details' | 'notes' | 'sop'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'details' | 'notes' | 'sop' | 'clearance' | 'settlement' | 'documents' | 'audit'>(initialTab);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
   const tabs = [
     { key: "details" as const, label: "Case details" },
     { key: "notes" as const, label: "Ownership and notes" },
-    { key: "sop" as const, label: "SOP planning and communication" }
+    { key: "sop" as const, label: "SOP planning and communication" },
+    { key: "clearance" as const, label: "Clearance" },
+    { key: "settlement" as const, label: "Settlement" },
+    { key: "documents" as const, label: "Documents" },
+    { key: "audit" as const, label: "Audit log" }
   ];
+  useEffect(() => {
+    if (activeTab !== 'audit') return;
+    setAuditLoading(true);
+    request<{ auditEvents: AuditEvent[] }>(`/api/tenant/exit/cases/${exitCase.id}/audit`)
+      .then((result) => setAuditEvents(result.auditEvents))
+      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Unable to load audit log.'))
+      .finally(() => setAuditLoading(false));
+  }, [activeTab, exitCase.id]);
   const [form, setForm] = useState({
     exitReason: exitCase.exitReason,
     resignationDate: date(exitCase.resignationDate),
@@ -103,9 +129,12 @@ export function ExitCaseDetailWorkspace({
     exitInterviewNotes: exitCase.exitInterviewNotes ?? "",
     exitProcessLocation: exitCase.exitProcessLocation ?? "",
   });
-  const retentionIsPending = form.retentionOutcome === "pending";
-  const retentionIsComplete = form.retentionOutcome === "retained";
-  const exitIsProceeding = form.retentionOutcome === "declined" || form.retentionOutcome === "not_applicable";
+  const retentionAvailable = form.exitReason.trim().toLowerCase() === "resignation";
+  const effectiveRetentionOutcome = retentionAvailable ? form.retentionOutcome : "not_applicable";
+  const retentionIsPending = effectiveRetentionOutcome === "pending";
+  const retentionIsComplete = effectiveRetentionOutcome === "retained";
+  const exitIsProceeding = effectiveRetentionOutcome === "declined" || effectiveRetentionOutcome === "not_applicable";
+  const exitInterviewRequired = form.exitReason.trim().toLowerCase() === "resignation";
   const update = () =>
     startTransition(async () => {
       try {
@@ -121,7 +150,7 @@ export function ExitCaseDetailWorkspace({
               resignationDate: form.resignationDate || null,
               proposedLastWorkingDay: form.proposedLastWorkingDay || null,
               remarks: form.remarks || null,
-              retentionOutcome: form.retentionOutcome === "not_applicable" ? "not_applicable" : form.retentionOutcome,
+              retentionOutcome: retentionAvailable ? form.retentionOutcome : "not_applicable",
               retentionNotes: form.retentionNotes || null,
               retentionAcknowledgedAt: asIso(form.retentionAcknowledgedAt),
               resignationAcceptanceSentAt: asIso(form.resignationAcceptanceSentAt),
@@ -141,6 +170,7 @@ export function ExitCaseDetailWorkspace({
         onCaseUpdated?.(result.exitCase);
         setNotice("Case details saved.");
         setError(null);
+        onSaved?.();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Unable to save case.");
       }
@@ -347,6 +377,11 @@ export function ExitCaseDetailWorkspace({
                 }}
               >
                 <option value="">Unassigned</option>
+                {exitCase.caseOwner && !owners.some((owner) => owner.id === exitCase.caseOwnerMembershipId) ? (
+                  <option value={exitCase.caseOwnerMembershipId ?? ""}>
+                    {exitCase.caseOwner.displayName ?? "Assigned owner"}
+                  </option>
+                ) : null}
                 {owners.map((owner) => (
                   <option key={owner.id} value={owner.id}>
                     {owner.label}
@@ -381,7 +416,7 @@ export function ExitCaseDetailWorkspace({
                   <p className="text-sm text-slate-800">{item.body}</p>
                   <p className="mt-2 text-xs text-[color:var(--text-muted)]">
                     {item.author?.displayName ?? "System"} ·{" "}
-                    {date(item.createdAt)}
+                    {formatDisplayDate(item.createdAt).replaceAll("-", "/")}
                   </p>
                 </div>
               ))}
@@ -393,21 +428,57 @@ export function ExitCaseDetailWorkspace({
       {activeTab === "sop" && (
         <SectionCard
           title="SOP planning and communication"
-          description="Record the retention decision, formal communication, and exit-day schedule before clearance starts."
+          description={retentionAvailable ? "Record the retention decision, formal communication, and exit-day schedule before clearance starts." : "Record termination or absconding communication and exit-day schedule before clearance starts."}
         >
           <div className="grid gap-4 md:grid-cols-2">
-            <label className="grid gap-2 text-sm">Retention outcome
+            {retentionAvailable ? <label className="grid gap-2 text-sm">Retention outcome
               <select className="control-input" value={form.retentionOutcome} onChange={(e) => setForm({ ...form, retentionOutcome: e.target.value as typeof form.retentionOutcome })}>
                 <option value="pending">Retention discussion pending</option><option value="retained">Employee retained</option><option value="declined">Employee declined retention</option><option value="not_applicable">Not applicable</option>
               </select>
-            </label>
+            </label> : <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 md:col-span-2"><p className="font-semibold">Retention is not applicable</p><p className="mt-1">This is a {form.exitReason === "termination" ? "termination" : "absconding"} exit. Continue with communication, asset handover, access deprovision, settlement, and documents.</p></div>}
             {retentionIsComplete ? <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 md:col-span-2"><p className="font-semibold">Employee retained</p><p className="mt-1">Saving this decision cancels the exit case. No exit communication, handover, clearance, or interview is required.</p></div> : null}
             {retentionIsPending ? <><label className="grid gap-2 text-sm">Retention acknowledgement received<input type="datetime-local" className="control-input" value={form.retentionAcknowledgedAt} onChange={(e) => setForm({ ...form, retentionAcknowledgedAt: e.target.value })} /></label><label className="grid gap-2 text-sm md:col-span-2">Retention notes<textarea className="control-input min-h-24" value={form.retentionNotes} onChange={(e) => setForm({ ...form, retentionNotes: e.target.value })} placeholder="Discussion summary, employee response, and next steps" /></label></> : null}
-            {exitIsProceeding ? <><label className="grid gap-2 text-sm">Resignation acceptance sent<input type="datetime-local" className="control-input" value={form.resignationAcceptanceSentAt} onChange={(e) => setForm({ ...form, resignationAcceptanceSentAt: e.target.value })} /></label><label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" checked={form.clientInvolved} onChange={(e) => setForm({ ...form, clientInvolved: e.target.checked, clientContactName: e.target.checked ? form.clientContactName : "", clientContactEmail: e.target.checked ? form.clientContactEmail : "", clientNotifiedAt: e.target.checked ? form.clientNotifiedAt : "" })} /> This employee has a client relationship that needs exit communication/access removal.</label>{form.clientInvolved ? <><label className="grid gap-2 text-sm">Client contact name<input className="control-input" value={form.clientContactName} onChange={(e) => setForm({ ...form, clientContactName: e.target.value })} /></label><label className="grid gap-2 text-sm">Client contact email<input className="control-input" type="email" value={form.clientContactEmail} onChange={(e) => setForm({ ...form, clientContactEmail: e.target.value })} /></label><label className="grid gap-2 text-sm">Client notified<input type="datetime-local" className="control-input" value={form.clientNotifiedAt} onChange={(e) => setForm({ ...form, clientNotifiedAt: e.target.value })} /></label></> : null}<label className="grid gap-2 text-sm">Asset handover appointment<input type="datetime-local" className="control-input" value={form.assetHandoverAt} onChange={(e) => setForm({ ...form, assetHandoverAt: e.target.value })} /></label><label className="grid gap-2 text-sm">Exit interview appointment<input type="datetime-local" className="control-input" value={form.exitInterviewAt} onChange={(e) => setForm({ ...form, exitInterviewAt: e.target.value })} /></label><label className="grid gap-2 text-sm">Exit process location<input className="control-input" placeholder="UJustBe office or agreed location" value={form.exitProcessLocation} onChange={(e) => setForm({ ...form, exitProcessLocation: e.target.value })} /></label><label className="grid gap-2 text-sm">Exit interview completed<input type="datetime-local" className="control-input" value={form.exitInterviewCompletedAt} onChange={(e) => setForm({ ...form, exitInterviewCompletedAt: e.target.value })} /></label><label className="grid gap-2 text-sm md:col-span-2">Exit interview summary<textarea className="control-input min-h-24" value={form.exitInterviewNotes} onChange={(e) => setForm({ ...form, exitInterviewNotes: e.target.value })} placeholder="Key feedback, management discussion, and follow-up actions" /></label><label className="grid gap-2 text-sm md:col-span-2">Exit communication notes<textarea className="control-input min-h-24" value={form.retentionNotes} onChange={(e) => setForm({ ...form, retentionNotes: e.target.value })} placeholder="Communication context and follow-up actions" /></label></> : null}
+            {exitIsProceeding ? <>
+              <label className="grid gap-2 text-sm">Resignation acceptance sent<input type="datetime-local" className="control-input" value={form.resignationAcceptanceSentAt} onChange={(e) => setForm({ ...form, resignationAcceptanceSentAt: e.target.value })} /></label>
+              <label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" checked={form.clientInvolved} onChange={(e) => setForm({ ...form, clientInvolved: e.target.checked, clientContactName: e.target.checked ? form.clientContactName : "", clientContactEmail: e.target.checked ? form.clientContactEmail : "", clientNotifiedAt: e.target.checked ? form.clientNotifiedAt : "" })} /> This employee has a client relationship that needs exit communication/access removal.</label>
+              {form.clientInvolved ? <><label className="grid gap-2 text-sm">Client contact name<input className="control-input" value={form.clientContactName} onChange={(e) => setForm({ ...form, clientContactName: e.target.value })} /></label><label className="grid gap-2 text-sm">Client contact email<input className="control-input" type="email" value={form.clientContactEmail} onChange={(e) => setForm({ ...form, clientContactEmail: e.target.value })} /></label><label className="grid gap-2 text-sm">Client notified<input type="datetime-local" className="control-input" value={form.clientNotifiedAt} onChange={(e) => setForm({ ...form, clientNotifiedAt: e.target.value })} /></label></> : null}
+              <label className="grid gap-2 text-sm">Asset handover appointment<input type="datetime-local" className="control-input" value={form.assetHandoverAt} onChange={(e) => setForm({ ...form, assetHandoverAt: e.target.value })} /></label>
+              {exitInterviewRequired ? <><label className="grid gap-2 text-sm">Exit interview appointment<input type="datetime-local" className="control-input" value={form.exitInterviewAt} onChange={(e) => setForm({ ...form, exitInterviewAt: e.target.value })} /></label><label className="grid gap-2 text-sm">Exit interview completed<input type="datetime-local" className="control-input" value={form.exitInterviewCompletedAt} onChange={(e) => setForm({ ...form, exitInterviewCompletedAt: e.target.value })} /></label><label className="grid gap-2 text-sm md:col-span-2">Exit interview summary<textarea className="control-input min-h-24" value={form.exitInterviewNotes} onChange={(e) => setForm({ ...form, exitInterviewNotes: e.target.value })} placeholder="Key feedback, management discussion, and follow-up actions" /></label></> : null}
+              <label className="grid gap-2 text-sm">Exit process location<input className="control-input" placeholder="UJustBe office or agreed location" value={form.exitProcessLocation} onChange={(e) => setForm({ ...form, exitProcessLocation: e.target.value })} /></label>
+              <label className="grid gap-2 text-sm md:col-span-2">Exit communication notes<textarea className="control-input min-h-24" value={form.retentionNotes} onChange={(e) => setForm({ ...form, retentionNotes: e.target.value })} placeholder="Communication context and follow-up actions" /></label>
+            </> : null}
           </div>
-          <div className="mt-5 flex flex-wrap gap-3"><button type="button" className="btn-primary" disabled={pending} onClick={update}>{retentionIsComplete ? "Save and cancel exit" : "Save SOP planning"}</button>{exitIsProceeding ? <button type="button" className="btn-secondary" disabled={pending} onClick={sendResignationAcceptance}>Send resignation acceptance</button> : null}{exitIsProceeding && form.clientInvolved ? <button type="button" className="btn-secondary" disabled={pending || !form.clientContactEmail} onClick={sendClientNotification}>Send client LWD notification</button> : null}</div>
+          <div className="mt-5 flex flex-wrap gap-3"><button type="button" className="btn-primary" disabled={pending} onClick={update}>{retentionIsComplete ? "Save and cancel exit" : "Save SOP planning"}</button>{exitIsProceeding && retentionAvailable ? <button type="button" className="btn-secondary" disabled={pending} onClick={sendResignationAcceptance}>Send resignation acceptance</button> : null}{exitIsProceeding && form.clientInvolved ? <button type="button" className="btn-secondary" disabled={pending || !form.clientContactEmail} onClick={sendClientNotification}>Send client LWD notification</button> : null}</div>
         </SectionCard>
       )}
+
+      {activeTab === "audit" && (
+        <SectionCard title="Audit log" description="A complete case timeline across retention, acknowledgements, documents, clearance, settlement, and closure.">
+          {auditLoading ? <p className="text-sm text-[color:var(--text-muted)]">Loading audit events...</p> : auditEvents.length ? <div className="space-y-3">{auditEvents.map((event) => <article key={event.id} className="rounded-xl border border-[color:var(--border)] p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold text-slate-900">{event.summary}</p><p className="mt-1 text-sm text-[color:var(--text-muted)]">{event.action.replaceAll('.', ' · ').replaceAll('_', ' ')}</p></div><p className="text-sm text-[color:var(--text-muted)]">{formatDisplayDateTime(event.createdAt).replaceAll('-', '/')} · {event.actorRole?.replaceAll('_', ' ') ?? 'System'}</p></div></article>)}</div> : <p className="text-sm text-[color:var(--text-muted)]">No audit events have been recorded yet.</p>}
+        </SectionCard>
+      )}
+
+      {activeTab === "clearance" && <ExitClearanceOverviewTab exitCaseId={exitCase.id} />}
+      {activeTab === "settlement" && <ExitSettlementWorkspace exitCaseId={exitCase.id} />}
+      {activeTab === "documents" && <ExitDocumentsWorkspace exitCaseId={exitCase.id} />}
     </div>
   );
+}
+
+function ExitClearanceOverviewTab({ exitCaseId }: { exitCaseId: string }) {
+  const [clearance, setClearance] = useState<ClearanceOverview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    request<{ clearance: ClearanceOverview }>(`/api/tenant/exit/cases/${exitCaseId}/clearance`)
+      .then((result) => setClearance(result.clearance))
+      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : 'Unable to load clearance.'));
+  }, [exitCaseId]);
+  if (error) return <p className="feedback-error">{error}</p>;
+  if (!clearance) return <p className="text-sm text-[color:var(--text-muted)]">Loading clearance checklist...</p>;
+  const groups = [
+    ['Asset recovery', clearance.assets.map((item) => ({ label: item.allocation?.asset.assetName ?? 'Asset', status: item.status, required: item.isMandatory }))],
+    ['Department no-dues', clearance.departments.map((item) => ({ label: item.departmentKey.replaceAll('_', ' '), status: item.status, required: true }))],
+    ['Access deprovision', clearance.accessItems.map((item) => ({ label: item.systemKey.replaceAll('_', ' '), status: item.status, required: item.isMandatory }))]
+  ];
+  return <SectionCard title="Clearance" description={`Current clearance status: ${clearance.status.replaceAll('_', ' ')}.`}><div className="space-y-5">{groups.map(([title, items]) => <div key={title as string} className="rounded-xl border border-[color:var(--border)] p-4"><h3 className="font-semibold text-slate-900">{title as string}</h3><div className="mt-3 space-y-2">{(items as Array<{ label: string; status: string; required: boolean }>).map((item) => <div key={item.label} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm"><span className="capitalize text-slate-800">{item.label}{!item.required ? ' · optional' : ''}</span><span className={item.status === 'completed' ? 'font-semibold text-emerald-700' : 'font-semibold text-amber-700'}>{item.status.replaceAll('_', ' ')}</span></div>)}</div></div>)}</div></SectionCard>;
 }
