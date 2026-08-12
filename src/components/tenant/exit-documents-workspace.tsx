@@ -13,11 +13,14 @@ type Item = {
   issuedAt: string | null;
   archivedAt: string | null;
   document: { id: string; fileName: string; fileUrl: string } | null;
+  isRequired: boolean;
 };
 
 const documentTooltips: Record<string, string> = {
   resignation_letter: 'The employee’s formal resignation submitted to begin the exit process.',
   resignation_acceptance_letter: 'The employer’s written acknowledgement and acceptance of the resignation.',
+  termination_letter: 'Formal notice confirming the termination decision and effective date.',
+  absconding_no_contact_notice: 'Documents the no-contact process and the employee’s absconding status.',
   relieving_letter: 'Confirms the employee has been released from duties after completing exit requirements.',
   experience_letter: 'Summarises the employee’s role and employment period.',
   final_settlement_sheet: 'Records final salary, deductions, recoveries, and net settlement.',
@@ -162,8 +165,8 @@ export function ExitDocumentsWorkspace({ exitCaseId, onBack }: { exitCaseId: str
       {notice ? <p className="feedback-success">{notice}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
       <SectionCard
-        title="Required documents"
-        description="Upload each required file; files are stored in the platform document repository and tracked for readiness."
+        title="Exit documents"
+        description="Required documents block readiness; optional documents can still be uploaded when relevant."
       >
         {loading ? (
           <div className="flex min-h-48 flex-col items-center justify-center gap-3 text-sm text-[color:var(--text-muted)]" role="status" aria-live="polite">
@@ -175,10 +178,11 @@ export function ExitDocumentsWorkspace({ exitCaseId, onBack }: { exitCaseId: str
             <div key={item.documentType} className="rounded-xl border border-[color:var(--border)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <p className="flex items-center gap-1 font-semibold capitalize text-slate-900">{item.documentType.replaceAll('_', ' ')}<span className="inline-flex size-4 cursor-help items-center justify-center rounded-full border border-slate-400 text-[10px] font-bold text-slate-600" title={documentTooltips[item.documentType] ?? 'Required document for this exit case.'} aria-label={`About ${item.documentType.replaceAll('_', ' ')}`}>i</span></p>
+                  <p className="flex items-center gap-1 font-semibold capitalize text-slate-900">{item.documentType.replaceAll('_', ' ')}{item.isRequired ? <span className="text-red-600" title="Required to complete this exit case" aria-label="Required">*</span> : null}<span className="inline-flex size-4 cursor-help items-center justify-center rounded-full border border-slate-400 text-[10px] font-bold text-slate-600" title={documentTooltips[item.documentType] ?? 'Required document for this exit case.'} aria-label={`About ${item.documentType.replaceAll('_', ' ')}`}>i</span></p>
                   <p className="text-sm text-[color:var(--text-muted)]">
                     Status: <span className="capitalize font-medium" title="Shows whether this document is missing, ready, issued, or archived.">{item.status.replaceAll('_', ' ')}</span>
                   </p>
+                  {!item.isRequired ? <p className="mt-1 text-xs font-medium text-slate-500">Optional document</p> : null}
                   {item.document ? (
                     <p className="mt-1 flex items-center gap-2 text-sm">
                       <a

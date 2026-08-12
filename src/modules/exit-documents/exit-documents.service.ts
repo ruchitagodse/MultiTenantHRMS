@@ -5,24 +5,22 @@ import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, NotFoundError } from '@/shared/errors';
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
 import { createTenantDocumentRecord } from '@/modules/document-management';
+import { writeAuditEvent } from '@/shared/audit/audit-writer';
+import { getExitDocumentPolicy } from './exit-document-policy.service';
 
 type Context = TenantScopedSession;
-export const requiredExitDocumentTypes = [
-  'resignation_letter',
-  'resignation_acceptance_letter',
-  'relieving_letter',
-  'experience_letter',
-  'final_settlement_sheet',
-  'asset_handover_form',
-  'exit_interview_form',
-  'no_dues_acknowledgement',
-  'payment_acknowledgement',
-  'cheque_copy'
-] as const;
+export const getExitDocumentTypes = (exitReason: string) => {
+  const common = ['final_settlement_sheet', 'asset_handover_form', 'no_dues_acknowledgement', 'payment_acknowledgement', 'cheque_copy'];
+  if (exitReason === 'termination') return ['termination_letter', 'relieving_letter', 'experience_letter', ...common];
+  if (exitReason === 'absconding') return ['absconding_no_contact_notice', ...common];
+  return ['resignation_letter', 'resignation_acceptance_letter', 'relieving_letter', 'experience_letter', 'exit_interview_form', ...common];
+};
 
 const ensureAdmin = (ctx: Context) => {
   if (ctx.role !== 'tenant_admin') throw new ForbiddenError('Tenant admin session required for exit document management');
 };
+const audit = (action: string, exitCaseId: string, tenantId: string, documentType: string, ctx: Context) =>
+  writeAuditEvent(prisma, { tenantId, module: 'exit-documents', action, entityType: 'exit_case', entityId: exitCaseId, summary: `Exit document ${action.replace('exit.document.', '').replaceAll('_', ' ')}`, actor: { userId: ctx.userId, membershipId: ctx.membershipId, role: ctx.role }, metadata: { documentType } });
 
 const getCase = async (exitCaseId: string, tenantId: string) => {
   const item = await prisma.exitCase.findFirst({ where: { id: exitCaseId, tenantId }, select: { id: true, status: true, exitReason: true, confirmedLastWorkingDay: true, proposedLastWorkingDay: true, employee: true } });
@@ -32,10 +30,11 @@ const getCase = async (exitCaseId: string, tenantId: string) => {
 
 export const getExitDocumentReadiness = async (exitCaseId: string, tenantId: string, ctx: Context) => {
   ensureAdmin(ctx);
-  await getCase(exitCaseId, tenantId);
+  const exitCase = await getCase(exitCaseId, tenantId);
+  const policy = await getExitDocumentPolicy(tenantId, ctx);
   const records = await prisma.exitDocument.findMany({ where: { exitCaseId, tenantId }, include: { document: { select: { id: true, fileName: true, fileUrl: true } } }, orderBy: { documentType: 'asc' } });
   const byType = new Map(records.map((item) => [item.documentType, item]));
-  const documents = requiredExitDocumentTypes.map((documentType) => {
+  const documents = getExitDocumentTypes(exitCase.exitReason).map((documentType) => {
     const record = byType.get(documentType);
     return record ? {
       documentType,
@@ -44,7 +43,8 @@ export const getExitDocumentReadiness = async (exitCaseId: string, tenantId: str
       isGenerated: record.isGenerated,
       issuedAt: record.issuedAt ? record.issuedAt.toISOString() : null,
       archivedAt: record.archivedAt ? record.archivedAt.toISOString() : null,
-      document: record.document ? { id: record.document.id, fileName: record.document.fileName, fileUrl: record.document.fileUrl } : null
+      document: record.document ? { id: record.document.id, fileName: record.document.fileName, fileUrl: record.document.fileUrl } : null,
+      isRequired: policy[documentType] !== false
     } : {
       documentType,
       status: ExitDocumentStatus.missing,
@@ -52,10 +52,11 @@ export const getExitDocumentReadiness = async (exitCaseId: string, tenantId: str
       isGenerated: false,
       issuedAt: null,
       archivedAt: null,
-      document: null
+      document: null,
+      isRequired: policy[documentType] !== false
     };
   });
-  return { documents, ready: documents.every((item) => item.status === ExitDocumentStatus.ready || item.status === ExitDocumentStatus.issued) };
+  return { documents, ready: documents.every((item) => !item.isRequired || item.status === ExitDocumentStatus.ready || item.status === ExitDocumentStatus.issued) };
 };
 
 export const linkExitDocument = async (exitCaseId: string, tenantId: string, documentType: string, documentId: string, ctx: Context) => {
@@ -64,18 +65,22 @@ export const linkExitDocument = async (exitCaseId: string, tenantId: string, doc
   if (exitCase.status === ExitCaseStatus.completed || exitCase.status === ExitCaseStatus.cancelled) throw new ConflictError('Closed exit cases cannot be changed');
   const document = await prisma.tenantDocument.findFirst({ where: { id: documentId, tenantId }, select: { id: true } });
   if (!document) throw new NotFoundError('Document', documentId);
-  return prisma.exitDocument.upsert({
+  const record = await prisma.exitDocument.upsert({
     where: { exitCaseId_documentType: { exitCaseId, documentType } },
     create: { tenantId, exitCaseId, documentId, documentType, status: ExitDocumentStatus.ready, isGenerated: false },
     update: { documentId, status: ExitDocumentStatus.ready, isGenerated: false, archivedAt: null }
   });
+  await audit('exit.document.linked', exitCaseId, tenantId, documentType, ctx);
+  return record;
 };
 
 export const issueExitDocument = async (exitCaseId: string, tenantId: string, documentType: string, ctx: Context) => {
   ensureAdmin(ctx);
   const record = await prisma.exitDocument.findFirst({ where: { exitCaseId, tenantId, documentType } });
   if (!record?.documentId) throw new ConflictError('Link a document before issuing it');
-  return prisma.exitDocument.update({ where: { id: record.id }, data: { status: ExitDocumentStatus.issued, issuedAt: new Date() } });
+  const updated = await prisma.exitDocument.update({ where: { id: record.id }, data: { status: ExitDocumentStatus.issued, issuedAt: new Date() } });
+  await audit('exit.document.issued', exitCaseId, tenantId, documentType, ctx);
+  return updated;
 };
 
 function getLetterTemplate(documentType: string, employeeName: string, employeeCode: string, lwd: string, reason: string) {
@@ -210,7 +215,7 @@ export const generateExitDocument = async (
     visibleToEmployee: true
   }, ctx);
 
-  return prisma.exitDocument.upsert({
+  const record = await prisma.exitDocument.upsert({
     where: { exitCaseId_documentType: { exitCaseId, documentType } },
     create: {
       tenantId,
@@ -227,6 +232,8 @@ export const generateExitDocument = async (
       archivedAt: null
     }
   });
+  await audit('exit.document.generated', exitCaseId, tenantId, documentType, ctx);
+  return record;
 };
 
 export const archiveExitDocument = async (
@@ -246,13 +253,15 @@ export const archiveExitDocument = async (
       data: { archivedAt: new Date() }
     });
   }
-  return prisma.exitDocument.update({
+  const updated = await prisma.exitDocument.update({
     where: { id: exitDoc.id },
     data: {
       status: ExitDocumentStatus.missing,
       archivedAt: new Date()
     }
   });
+  await audit('exit.document.archived', exitCaseId, tenantId, documentType, ctx);
+  return updated;
 };
 
 export const deleteExitDocument = async (
@@ -264,9 +273,11 @@ export const deleteExitDocument = async (
   ensureAdmin(ctx);
   const exitDoc = await prisma.exitDocument.findFirst({ where: { exitCaseId, tenantId, documentType } });
   if (!exitDoc) throw new NotFoundError('Exit document', documentType);
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     if (exitDoc.documentId) await tx.tenantDocument.update({ where: { id: exitDoc.documentId }, data: { archivedAt: new Date() } });
     await tx.exitDocument.delete({ where: { id: exitDoc.id } });
     return { documentType, deleted: true };
   });
+  await audit('exit.document.deleted', exitCaseId, tenantId, documentType, ctx);
+  return result;
 };

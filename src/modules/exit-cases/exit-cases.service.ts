@@ -6,6 +6,8 @@ import { writeAuditEvent } from '@/shared/audit/audit-writer';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { canCompleteExitCase, getExitCompletionBlockers } from '@/modules/exit-cases/exit-case-rules';
 import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
+import { getExitDocumentPolicy } from '@/modules/exit-documents/exit-document-policy.service';
+import { getExitDocumentTypes } from '@/modules/exit-documents/exit-documents.service';
 
 type ExitCaseContext = TenantScopedSession;
 
@@ -237,6 +239,30 @@ export const getExitCaseById = async (exitCaseId: string, tenantId: string, ctx:
   return formatExitCase(await findExitCaseOrThrow(exitCaseId, tenantId));
 };
 
+const supportsRetention = (exitReason: string) => exitReason.trim().toLowerCase() === 'resignation';
+
+export const listExitCaseAuditEvents = async (exitCaseId: string, tenantId: string, ctx: ExitCaseContext) => {
+  ensureAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+  await findExitCaseOrThrow(exitCaseId, tenantId);
+  const events = await prisma.auditEvent.findMany({
+    where: { tenantId, entityType: 'exit_case', entityId: exitCaseId },
+    orderBy: { createdAt: 'desc' },
+    take: 200
+  });
+  return events.map((event) => ({
+    id: event.id,
+    module: event.module,
+    action: event.action,
+    summary: event.summary,
+    actorRole: event.actorRole,
+    createdAt: event.createdAt,
+    beforeData: event.beforeData,
+    afterData: event.afterData,
+    metadata: event.metadata
+  }));
+};
+
 export const initiateExitCase = async (input: z.input<typeof createExitCaseSchema>, ctx: ExitCaseContext) => {
   ensureAdmin(ctx);
   ensureTenantScope(input.tenantId, ctx);
@@ -253,7 +279,7 @@ export const initiateExitCase = async (input: z.input<typeof createExitCaseSchem
       data: {
         tenantId: parsed.tenantId, employeeId: parsed.employeeId, exitReason: parsed.exitReason.trim(),
         resignationDate: toDate(parsed.resignationDate), noticePeriodDays: parsed.noticePeriodDays ?? null,
-        proposedLastWorkingDay: toDate(parsed.proposedLastWorkingDay), noticeTreatment: parsed.noticeTreatment ?? 'normal', earlyReleaseReason: parsed.earlyReleaseReason?.trim() || null, remarks: parsed.remarks?.trim() || null,
+        proposedLastWorkingDay: toDate(parsed.proposedLastWorkingDay), noticeTreatment: parsed.noticeTreatment ?? 'normal', earlyReleaseReason: parsed.earlyReleaseReason?.trim() || null, retentionOutcome: supportsRetention(parsed.exitReason) ? 'pending' : 'not_applicable', remarks: parsed.remarks?.trim() || null,
         caseOwnerMembershipId: initialOwnerMembershipId
       },
       include: exitCaseInclude
@@ -273,7 +299,10 @@ export const updateExitCase = async (exitCaseId: string, input: z.input<typeof u
   const parsed = updateExitCaseSchema.parse(input);
   const existing = await findExitCaseOrThrow(exitCaseId, parsed.tenantId);
   if (existing.status === ExitCaseStatus.completed || existing.status === ExitCaseStatus.cancelled) throw new ConflictError('Closed exit cases cannot be changed');
-  const nextStatus = parsed.retentionOutcome === 'retained' ? ExitCaseStatus.cancelled : parsed.status;
+  const nextExitReason = parsed.exitReason?.trim() ?? existing.exitReason;
+  const retentionAllowed = supportsRetention(nextExitReason);
+  const nextRetentionOutcome = retentionAllowed ? parsed.retentionOutcome : 'not_applicable';
+  const nextStatus = nextRetentionOutcome === 'retained' ? ExitCaseStatus.cancelled : parsed.status;
   const updated = await prisma.$transaction(async (tx) => {
     const record = await tx.exitCase.update({
       where: { id: existing.id },
@@ -281,9 +310,9 @@ export const updateExitCase = async (exitCaseId: string, input: z.input<typeof u
         exitReason: parsed.exitReason?.trim(), resignationDate: parsed.resignationDate === undefined ? undefined : toDate(parsed.resignationDate),
         noticePeriodDays: parsed.noticePeriodDays, noticeTreatment: parsed.noticeTreatment, earlyReleaseReason: parsed.earlyReleaseReason === undefined ? undefined : parsed.earlyReleaseReason?.trim() || null, proposedLastWorkingDay: parsed.proposedLastWorkingDay === undefined ? undefined : toDate(parsed.proposedLastWorkingDay),
         remarks: parsed.remarks === undefined ? undefined : parsed.remarks?.trim() || null, status: nextStatus,
-        retentionOutcome: parsed.retentionOutcome,
-        retentionNotes: parsed.retentionNotes === undefined ? undefined : parsed.retentionNotes?.trim() || null,
-        retentionAcknowledgedAt: parsed.retentionAcknowledgedAt === undefined ? undefined : toDate(parsed.retentionAcknowledgedAt),
+        retentionOutcome: nextRetentionOutcome,
+        retentionNotes: retentionAllowed ? (parsed.retentionNotes === undefined ? undefined : parsed.retentionNotes?.trim() || null) : null,
+        retentionAcknowledgedAt: retentionAllowed ? (parsed.retentionAcknowledgedAt === undefined ? undefined : toDate(parsed.retentionAcknowledgedAt)) : null,
         resignationAcceptanceSentAt: parsed.resignationAcceptanceSentAt === undefined ? undefined : toDate(parsed.resignationAcceptanceSentAt),
         clientNotifiedAt: parsed.clientNotifiedAt === undefined ? undefined : toDate(parsed.clientNotifiedAt),
         clientInvolved: parsed.clientInvolved,
@@ -300,7 +329,12 @@ export const updateExitCase = async (exitCaseId: string, input: z.input<typeof u
     if (parsed.resignationDate !== undefined) {
       await tx.employeeExitDetails.upsert({ where: { employeeId: existing.employeeId }, update: { resignationDate: record.resignationDate }, create: { tenantId: parsed.tenantId, employeeId: existing.employeeId, resignationDate: record.resignationDate } });
     }
-    await writeExitAudit(tx, { tenantId: parsed.tenantId, action: record.status === ExitCaseStatus.cancelled ? 'exit.case.retained_cancelled' : 'exit.case.updated', entityId: existing.id, summary: record.status === ExitCaseStatus.cancelled ? 'Exit case cancelled after retention' : 'Exit case updated', ctx, beforeData: { exitReason: existing.exitReason, resignationDate: existing.resignationDate, proposedLastWorkingDay: existing.proposedLastWorkingDay, retentionOutcome: existing.retentionOutcome, status: existing.status }, afterData: { exitReason: record.exitReason, resignationDate: record.resignationDate, proposedLastWorkingDay: record.proposedLastWorkingDay, retentionOutcome: record.retentionOutcome, assetHandoverAt: record.assetHandoverAt, exitInterviewAt: record.exitInterviewAt, status: record.status } });
+    const beforeData = { exitReason: existing.exitReason, resignationDate: existing.resignationDate, proposedLastWorkingDay: existing.proposedLastWorkingDay, retentionOutcome: existing.retentionOutcome, retentionNotes: existing.retentionNotes, retentionAcknowledgedAt: existing.retentionAcknowledgedAt, status: existing.status };
+    const afterData = { exitReason: record.exitReason, resignationDate: record.resignationDate, proposedLastWorkingDay: record.proposedLastWorkingDay, retentionOutcome: record.retentionOutcome, retentionNotes: record.retentionNotes, retentionAcknowledgedAt: record.retentionAcknowledgedAt, assetHandoverAt: record.assetHandoverAt, exitInterviewAt: record.exitInterviewAt, status: record.status };
+    await writeExitAudit(tx, { tenantId: parsed.tenantId, action: record.status === ExitCaseStatus.cancelled ? 'exit.case.retained_cancelled' : 'exit.case.updated', entityId: existing.id, summary: record.status === ExitCaseStatus.cancelled ? 'Exit case cancelled after retention' : 'Exit case updated', ctx, beforeData, afterData });
+    if (existing.retentionOutcome !== record.retentionOutcome || existing.retentionNotes !== record.retentionNotes || existing.retentionAcknowledgedAt?.getTime() !== record.retentionAcknowledgedAt?.getTime()) {
+      await writeExitAudit(tx, { tenantId: parsed.tenantId, action: 'exit.case.retention_recorded', entityId: existing.id, summary: 'Exit case retention decision recorded', ctx, beforeData: { retentionOutcome: existing.retentionOutcome, retentionNotes: existing.retentionNotes, retentionAcknowledgedAt: existing.retentionAcknowledgedAt }, afterData: { retentionOutcome: record.retentionOutcome, retentionNotes: record.retentionNotes, retentionAcknowledgedAt: record.retentionAcknowledgedAt, status: record.status } });
+    }
     return record;
   });
   return formatExitCase(updated);
@@ -391,11 +425,12 @@ export const completeExitCase = async (exitCaseId: string, tenantId: string, ctx
     prisma.exitDocument.findMany({ where: { exitCaseId, tenantId }, select: { documentType: true, status: true } }),
     prisma.employee.findFirst({ where: { id: existing.employeeId, tenantId }, select: { membership: { select: { status: true } } } })
   ]);
-  const requiredTypes = ['resignation_letter', 'resignation_acceptance_letter', 'relieving_letter', 'experience_letter', 'final_settlement_sheet', 'asset_handover_form', 'exit_interview_form', 'no_dues_acknowledgement', 'payment_acknowledgement', 'cheque_copy'];
+  const documentPolicy = await getExitDocumentPolicy(tenantId, ctx);
+  const requiredTypes = getExitDocumentTypes(existing.exitReason).filter((documentType) => documentPolicy[documentType] !== false);
   const documentMap = new Map(documents.map((item) => [item.documentType, item.status]));
   const blockers = [
     !existing.confirmedLastWorkingDay ? 'confirmed_last_working_day' : null,
-    !existing.exitInterviewCompletedAt ? 'exit_interview' : null,
+    existing.exitReason === 'resignation' && !existing.exitInterviewCompletedAt ? 'exit_interview' : null,
     clearance?.status !== 'completed' ? 'clearance' : null,
     employeeAccess?.membership?.status === MembershipStatus.active ? 'hrms_access' : null,
     !settlement || !['approved', 'paid'].includes(settlement.status) ? 'settlement_approval' : null,

@@ -8,7 +8,10 @@ import { disableMembership } from '@/modules/memberships-users';
 import { deallocateEmployeeAsset } from '@/modules/asset-management';
 
 type ClearanceContext = TenantScopedSession;
-const defaultDepartments = ['hr', 'it', 'admin', 'finance', 'reporting_manager'];
+// No-dues must be completed in the operational handover order. Keep this
+// explicit instead of relying on alphabetical database ordering.
+const defaultDepartments = ['reporting_manager', 'admin', 'finance', 'it', 'hr'];
+const departmentClearanceOrder = ['reporting_manager', 'admin', 'finance', 'it', 'hr'];
 // HRMS already owns attendance. Keep this as one required access control rather
 // than asking the operator to clear the same tenant login twice. VPN is not
 // created by default because it is an optional, organisation-specific service.
@@ -19,7 +22,7 @@ const defaultAccessSystems = [
   { systemKey: 'client_system_access', isMandatory: false },
   { systemKey: 'official_communication_groups', isMandatory: false }
 ];
-const statusSchema = z.nativeEnum(ExitClearanceStatus);
+const statusSchema = z.nativeEnum(ExitClearanceStatus).or(z.literal('not_applicable'));
 const noteSchema = z.string().trim().max(2_000).nullable().optional();
 
 const ensureAdmin = (ctx: ClearanceContext) => {
@@ -27,7 +30,7 @@ const ensureAdmin = (ctx: ClearanceContext) => {
 };
 
 const findCase = async (exitCaseId: string, tenantId: string) => {
-  const exitCase = await prisma.exitCase.findFirst({ where: { id: exitCaseId, tenantId }, select: { id: true, employeeId: true, status: true, clientInvolved: true } });
+  const exitCase = await prisma.exitCase.findFirst({ where: { id: exitCaseId, tenantId }, select: { id: true, employeeId: true, exitReason: true, status: true, clientInvolved: true } });
   if (!exitCase) throw new NotFoundError('Exit case', exitCaseId);
   return exitCase;
 };
@@ -62,7 +65,7 @@ const includeClearance = {
         orderBy: { createdAt: 'asc' as const }
       }
     },
-    orderBy: { departmentKey: 'asc' as const }
+    orderBy: { createdAt: 'asc' as const }
   },
   accessItems: {
     include: {
@@ -85,7 +88,16 @@ const findClearance = async (exitCaseId: string, tenantId: string) => {
   const exitCase = await findCase(exitCaseId, tenantId);
   const clearance = await prisma.exitClearance.findFirst({ where: { exitCaseId, tenantId }, include: includeClearance });
   if (!clearance) throw new NotFoundError('Exit clearance', exitCaseId);
-  return { ...clearance, employeeId: exitCase.employeeId };
+  return {
+    ...clearance,
+    departments: [...clearance.departments].sort(
+      (left, right) =>
+        departmentClearanceOrder.indexOf(left.departmentKey) -
+        departmentClearanceOrder.indexOf(right.departmentKey)
+    ),
+    employeeId: exitCase.employeeId,
+    exitReason: exitCase.exitReason
+  };
 };
 
 export const generateExitClearanceChecklist = async (exitCaseId: string, tenantId: string, ctx: ClearanceContext) => {
@@ -123,6 +135,12 @@ export const getExitClearance = async (exitCaseId: string, tenantId: string, ctx
 export const recordExitAssetRecovery = async (exitCaseId: string, tenantId: string, input: { clearanceAssetId: string; status: z.input<typeof statusSchema>; note?: string | null }, ctx: ClearanceContext) => {
   ensureAdmin(ctx);
   const parsed = z.object({ clearanceAssetId: z.string().min(1), status: statusSchema, note: noteSchema }).parse(input);
+  const notApplicable = parsed.status === 'not_applicable';
+  const persistedStatus =
+    parsed.status === 'not_applicable' ? ExitClearanceStatus.completed : parsed.status;
+  const exitCase = await findCase(exitCaseId, tenantId);
+  if (notApplicable && exitCase.exitReason.toLowerCase() !== 'absconding') throw new ConflictError('Not applicable is available only for absconding cases');
+  if (notApplicable && !parsed.note?.trim()) throw new ValidationError('A reason is required when marking an item not applicable');
   const clearance = await findClearance(exitCaseId, tenantId);
   const item = clearance.assets.find((asset) => asset.id === parsed.clearanceAssetId);
   if (!item) throw new NotFoundError('Exit clearance asset', parsed.clearanceAssetId);
@@ -160,8 +178,8 @@ export const recordExitAssetRecovery = async (exitCaseId: string, tenantId: stri
     });
   }
   return prisma.$transaction(async (tx) => {
-    const updated = await tx.exitClearanceAsset.update({ where: { id: item.id }, data: { status: parsed.status, recoveryNote: parsed.note === undefined ? undefined : parsed.note?.trim() || null, recoveredAt: parsed.status === ExitClearanceStatus.completed ? new Date() : null, recoveredByMembershipId: parsed.status === ExitClearanceStatus.completed ? ctx.membershipId : null } });
-    await audit(tx, tenantId, 'exit.clearance.asset_recorded', exitCaseId, ctx, { clearanceAssetId: item.id, status: parsed.status, mandatory: item.isMandatory });
+    const updated = await tx.exitClearanceAsset.update({ where: { id: item.id }, data: { status: persistedStatus, isMandatory: notApplicable ? false : undefined, recoveryNote: parsed.note === undefined ? undefined : parsed.note?.trim() || null, recoveredAt: parsed.status === ExitClearanceStatus.completed ? new Date() : null, recoveredByMembershipId: parsed.status === ExitClearanceStatus.completed ? ctx.membershipId : null } });
+    await audit(tx, tenantId, notApplicable ? 'exit.clearance.asset_not_applicable' : 'exit.clearance.asset_recorded', exitCaseId, ctx, { clearanceAssetId: item.id, status: parsed.status, reason: parsed.note?.trim() || null, mandatory: item.isMandatory });
     return updated;
   });
 };
@@ -169,13 +187,19 @@ export const recordExitAssetRecovery = async (exitCaseId: string, tenantId: stri
 const recordCheckpoint = async (kind: 'department' | 'access', exitCaseId: string, tenantId: string, input: { id: string; status: z.input<typeof statusSchema>; note?: string | null }, ctx: ClearanceContext) => {
   ensureAdmin(ctx);
   const parsed = z.object({ id: z.string().min(1), status: statusSchema, note: noteSchema }).parse(input);
+  const notApplicable = parsed.status === 'not_applicable';
+  const persistedStatus =
+    parsed.status === 'not_applicable' ? ExitClearanceStatus.completed : parsed.status;
+  const exitCase = await findCase(exitCaseId, tenantId);
+  if (notApplicable && exitCase.exitReason.toLowerCase() !== 'absconding') throw new ConflictError('Not applicable is available only for absconding cases');
+  if (notApplicable && !parsed.note?.trim()) throw new ValidationError('A reason is required when marking an item not applicable');
   const clearance = await findClearance(exitCaseId, tenantId);
   const collection = kind === 'department' ? clearance.departments : clearance.accessItems;
   if (!collection.some((item) => item.id === parsed.id)) throw new NotFoundError(`Exit clearance ${kind}`, parsed.id);
-  const data = { status: parsed.status, note: parsed.note === undefined ? undefined : parsed.note?.trim() || null, completedAt: parsed.status === ExitClearanceStatus.completed ? new Date() : null, completedByMembershipId: parsed.status === ExitClearanceStatus.completed ? ctx.membershipId : null };
+  const data = { status: persistedStatus, note: parsed.note === undefined ? undefined : parsed.note?.trim() || null, completedAt: parsed.status === ExitClearanceStatus.completed ? new Date() : null, completedByMembershipId: parsed.status === ExitClearanceStatus.completed ? ctx.membershipId : null };
   const updated = await prisma.$transaction(async (tx) => {
     const updated = kind === 'department' ? await tx.exitClearanceDepartment.update({ where: { id: parsed.id }, data }) : await tx.exitClearanceAccess.update({ where: { id: parsed.id }, data });
-    await audit(tx, tenantId, `exit.clearance.${kind}_recorded`, exitCaseId, ctx, { id: parsed.id, status: parsed.status });
+    await audit(tx, tenantId, notApplicable ? `exit.clearance.${kind}_not_applicable` : `exit.clearance.${kind}_recorded`, exitCaseId, ctx, { id: parsed.id, status: parsed.status, reason: parsed.note?.trim() || null });
     return updated;
   });
 

@@ -1267,6 +1267,7 @@ model TenantSettings {
   birthdayInAppNotificationsEnabled Boolean                @default(false) @map("birthday_in_app_notifications_enabled")
   birthdayEmailGreetingsEnabled     Boolean                @default(false) @map("birthday_email_greetings_enabled")
   hireNotificationSettings          Json?                  @map("hire_notification_settings")
+  exitDocumentPolicy                Json?                  @map("exit_document_policy")
   onboardingCompleted               Boolean                @default(false) @map("onboarding_completed")
   createdAt                         DateTime               @default(now()) @map("created_at")
   updatedAt                         DateTime               @updatedAt @map("updated_at")

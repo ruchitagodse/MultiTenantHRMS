@@ -827,8 +827,20 @@ const getAutoLogoutScheduledBreaks = ({
   timezone: string;
   logoutAt: Date;
 }) =>
-  scheduleDay.breaks.flatMap((scheduledBreak) => {
+  (() => {
+    const completedBreakCount = session.breaks.filter(
+      (attendanceBreak) =>
+        attendanceBreak.breakEndAt !== null && attendanceBreak.breakEndAt > attendanceBreak.breakStartAt
+    ).length;
+
+    return scheduleDay.breaks.flatMap((scheduledBreak, scheduledBreakIndex) => {
     if (!scheduledBreak.autoApplyOnLogout) {
+      return [];
+    }
+
+    // Breaks are flexible: a completed break fulfils the scheduled break in
+    // the same sequence, regardless of when the employee took it.
+    if (scheduledBreakIndex < completedBreakCount) {
       return [];
     }
 
@@ -836,23 +848,6 @@ const getAutoLogoutScheduledBreaks = ({
     const breakEndAt = localDateTimeToUtc(businessDateKey, scheduledBreak.endTime, timezone);
 
     if (breakStartAt < session.loginAt || breakEndAt > logoutAt || breakEndAt <= breakStartAt) {
-      return [];
-    }
-
-    const hasExistingBreak = session.breaks.some((attendanceBreak) => {
-      if (!attendanceBreak.breakEndAt) {
-        return false;
-      }
-
-      return breaksOverlap(
-        breakStartAt,
-        breakEndAt,
-        attendanceBreak.breakStartAt,
-        attendanceBreak.breakEndAt
-      );
-    });
-
-    if (hasExistingBreak) {
       return [];
     }
 
@@ -864,7 +859,8 @@ const getAutoLogoutScheduledBreaks = ({
         source: 'auto_logout' as const
       }
     ];
-  });
+    });
+  })();
 
 const getScheduleDaySnapshot = (
   resolution: AttendanceResolutionSnapshot,
@@ -4140,6 +4136,123 @@ const correctionRequestInclude = {
   }
 } satisfies Prisma.AttendanceCorrectionRequestInclude;
 
+const notifyAttendanceCorrectionReviewers = async (input: {
+  tenantId: string;
+  requestId: string;
+  employeeId: string;
+  employeeName: string;
+  businessDateKey: string;
+  actorMembershipId: string;
+}) => {
+  const [employee, tenantAdmins] = await Promise.all([
+    prisma.employee.findFirst({
+      where: {
+        id: input.employeeId,
+        tenantId: input.tenantId
+      },
+      select: {
+        manager: {
+          select: {
+            membershipId: true
+          }
+        }
+      }
+    }),
+    prisma.membership.findMany({
+      where: {
+        tenantId: input.tenantId,
+        role: 'tenant_admin',
+        status: 'active'
+      },
+      select: {
+        id: true
+      }
+    })
+  ]);
+
+  const tenantAdminMembershipIds = tenantAdmins.map((membership) => membership.id);
+  const managerMembershipId = employee?.manager?.membershipId ?? null;
+  const message = `${input.employeeName} requested an attendance correction for ${input.businessDateKey}.`;
+  const metadata = {
+    employeeId: input.employeeId,
+    attendanceCorrectionRequestId: input.requestId,
+    businessDateKey: input.businessDateKey
+  };
+
+  await Promise.all([
+    tenantAdminMembershipIds.length
+      ? notifyEvent({
+          tenantId: input.tenantId,
+          eventType: 'attendance.correction.requested',
+          actorMembershipId: input.actorMembershipId,
+          recipientMembershipIds: tenantAdminMembershipIds,
+          entityType: 'attendance_correction_request',
+          entityId: input.requestId,
+          title: 'Attendance correction needs review',
+          message,
+          actionUrl: '/app/attendance/corrections',
+          metadata,
+          channelOverrides: {
+            email: false
+          }
+        })
+      : Promise.resolve(null),
+    managerMembershipId && !tenantAdminMembershipIds.includes(managerMembershipId)
+      ? notifyEvent({
+          tenantId: input.tenantId,
+          eventType: 'attendance.correction.requested',
+          actorMembershipId: input.actorMembershipId,
+          recipientMembershipIds: [managerMembershipId],
+          entityType: 'attendance_correction_request',
+          entityId: input.requestId,
+          title: 'Attendance correction needs review',
+          message,
+          actionUrl: '/ess/team-attendance/corrections',
+          metadata,
+          channelOverrides: {
+            email: false
+          }
+        })
+      : Promise.resolve(null)
+  ]);
+};
+
+const notifyAttendanceCorrectionDecision = async (input: {
+  tenantId: string;
+  requestId: string;
+  employeeId: string;
+  employeeMembershipId: string | null;
+  businessDateKey: string;
+  actorMembershipId: string;
+  decision: 'approved' | 'rejected';
+}) => {
+  if (!input.employeeMembershipId) {
+    return;
+  }
+
+  await notifyEvent({
+    tenantId: input.tenantId,
+    eventType: `attendance.correction.${input.decision}`,
+    actorMembershipId: input.actorMembershipId,
+    recipientMembershipIds: [input.employeeMembershipId],
+    recipientEmployeeIds: [input.employeeId],
+    entityType: 'attendance_correction_request',
+    entityId: input.requestId,
+    title: `Attendance correction ${input.decision}`,
+    message: `Your attendance correction request for ${input.businessDateKey} was ${input.decision}.`,
+    actionUrl: '/ess/attendance',
+    metadata: {
+      employeeId: input.employeeId,
+      attendanceCorrectionRequestId: input.requestId,
+      businessDateKey: input.businessDateKey,
+      decision: input.decision
+    },
+    channelOverrides: {
+      email: false
+    }
+  });
+};
+
 export const createEmployeeAttendanceCorrectionRequest = async (
   session: TenantScopedSession,
   input: {
@@ -4249,6 +4362,15 @@ export const createEmployeeAttendanceCorrectionRequest = async (
     businessDateKey: attendanceDay.businessDateKey,
     requestId: createdRequest.id,
     submittedByMembershipId: employeeSession.membershipId
+  });
+
+  await notifyAttendanceCorrectionReviewers({
+    tenantId: employee.tenantId,
+    requestId: createdRequest.id,
+    employeeId: employee.id,
+    employeeName: employee.displayName,
+    businessDateKey: attendanceDay.businessDateKey,
+    actorMembershipId: employeeSession.membershipId
   });
 
   return formatCorrectionRequestDetail(createdRequest as AttendanceCorrectionRequestRecord);
@@ -4466,6 +4588,26 @@ export const approveAttendanceCorrectionRequest = async (
     reviewedByMembershipId: session.membershipId
   });
 
+  const approvedEmployee = await prisma.employee.findFirst({
+    where: {
+      id: approvedRequest.employeeId,
+      tenantId: session.tenantId
+    },
+    select: {
+      membershipId: true
+    }
+  });
+
+  await notifyAttendanceCorrectionDecision({
+    tenantId: session.tenantId,
+    requestId: approvedRequest.id,
+    employeeId: approvedRequest.employeeId,
+    employeeMembershipId: approvedEmployee?.membershipId ?? null,
+    businessDateKey: approvedRequest.businessDateKey,
+    actorMembershipId: session.membershipId,
+    decision: 'approved'
+  });
+
   return formatCorrectionRequestDetail(approvedRequest as AttendanceCorrectionRequestRecord);
 };
 
@@ -4537,6 +4679,26 @@ export const rejectAttendanceCorrectionRequest = async (
     requestId,
     employeeId: rejectedRequest.employeeId,
     reviewedByMembershipId: session.membershipId
+  });
+
+  const rejectedEmployee = await prisma.employee.findFirst({
+    where: {
+      id: rejectedRequest.employeeId,
+      tenantId: session.tenantId
+    },
+    select: {
+      membershipId: true
+    }
+  });
+
+  await notifyAttendanceCorrectionDecision({
+    tenantId: session.tenantId,
+    requestId: rejectedRequest.id,
+    employeeId: rejectedRequest.employeeId,
+    employeeMembershipId: rejectedEmployee?.membershipId ?? null,
+    businessDateKey: rejectedRequest.businessDateKey,
+    actorMembershipId: session.membershipId,
+    decision: 'rejected'
   });
 
   return formatCorrectionRequestDetail(rejectedRequest as AttendanceCorrectionRequestRecord);
