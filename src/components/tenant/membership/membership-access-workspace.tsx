@@ -1,0 +1,43 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import { MembershipAccessHeader } from './membership-access-header';
+import {
+  MembershipAccessTabs,
+  type MembershipAccessTab
+} from './membership-access-tabs';
+import { MembershipLoginAccessTab } from './membership-login-access-tab';
+import { MembershipModuleAccessTab } from './membership-module-access-tab';
+import { MembershipOverviewTab } from './membership-overview-tab';
+import { MembershipRoleTab } from './membership-role-tab';
+import { isMembershipAccessTab } from './membership-types';
+import type { Membership, ModuleRoleRegistry } from './membership-types';
+
+type MembershipAccessWorkspaceProps = { initialMembership: Membership; registry: ModuleRoleRegistry; initialTab: MembershipAccessTab };
+
+export function MembershipAccessWorkspace({ initialMembership, registry, initialTab }: MembershipAccessWorkspaceProps) {
+  const [activeTab, setActiveTab] = useState<MembershipAccessTab>(initialTab);
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const tab = new URLSearchParams(window.location.search).get('tab');
+      setActiveTab(isMembershipAccessTab(tab) ? tab : 'overview');
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => {
+      window.removeEventListener('popstate', handlePopState);
+    };
+  }, []);
+
+  const changeTab = (tab: MembershipAccessTab) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', tab);
+    window.history.pushState({}, '', url);
+    setActiveTab(tab);
+  };
+
+  const refresh = () => { window.location.reload(); };
+
+  return <div className="space-y-6"><MembershipAccessHeader membership={initialMembership} /><MembershipAccessTabs activeTab={activeTab} onChange={changeTab} />{activeTab === 'overview' ? <MembershipOverviewTab membership={initialMembership} registry={registry} /> : null}{activeTab === 'login' ? <MembershipLoginAccessTab membership={initialMembership} onChanged={refresh} /> : null}{activeTab === 'role' ? <MembershipRoleTab membership={initialMembership} onChanged={refresh} /> : null}{activeTab === 'hire' ? <MembershipModuleAccessTab membership={initialMembership} registry={registry} onChanged={refresh} /> : null}</div>;
+}

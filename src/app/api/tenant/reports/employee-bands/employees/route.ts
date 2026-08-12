@@ -8,7 +8,7 @@ export async function GET(request: NextRequest) {
     const { session, tenantId, filters } = await getEmployeeBandReportRouteContext(request);
     const employees = await listEmployeesByBand(tenantId, filters, session);
 
-    return NextResponse.json({ employees });
+    return NextResponse.json(employees);
   } catch (error) {
     return toErrorResponse(error);
   }

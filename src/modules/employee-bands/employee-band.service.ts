@@ -1,4 +1,5 @@
 import { EmployeeBandStatus, Prisma } from '@prisma/client';
+import type { EmployeeProfileStatus } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '@/shared/db/prisma';
 import {
@@ -111,10 +112,35 @@ export type EmployeeBandReportFilters = {
   status?: 'active' | 'archived' | 'all' | null;
   departmentId?: string | null;
   officeId?: string | null;
-  employeeStatus?: string | null;
+  employeeStatus?: EmployeeProfileStatus | null;
   fromDate?: string | null;
   toDate?: string | null;
   search?: string | null;
+  includeArchived?: boolean | null;
+  page?: number | null;
+  pageSize?: number | null;
+};
+
+const resolveReportPagination = (filters: EmployeeBandReportFilters) => {
+  const requestedPageSize = typeof filters.pageSize === 'number' && Number.isFinite(filters.pageSize)
+    ? filters.pageSize
+    : 10;
+  const requestedPage = typeof filters.page === 'number' && Number.isFinite(filters.page)
+    ? filters.page
+    : 1;
+  const pageSize = Math.min(50, Math.max(1, requestedPageSize));
+  const page = Math.max(1, requestedPage);
+  return { page, pageSize, skip: (page - 1) * pageSize };
+};
+
+const buildEmployeeStatusFilter = (employeeStatus: EmployeeProfileStatus | null | undefined) => {
+  if (!employeeStatus) {
+    return {};
+  }
+
+  return employeeStatus === 'active'
+    ? { employeeStatus: { in: ['active', 'probation'] as EmployeeProfileStatus[] } }
+    : { employeeStatus };
 };
 
 type EmployeeBandRecord = {
@@ -761,7 +787,7 @@ const buildEmployeeCurrentBandWhere = (
 
   return {
     tenantId,
-    archivedAt: null,
+    ...(filters.includeArchived ? {} : { archivedAt: null }),
     ...(bandIds
       ? {
           employeeBandId: {
@@ -777,7 +803,7 @@ const buildEmployeeCurrentBandWhere = (
           }),
     ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
     ...(filters.officeId ? { officeId: filters.officeId } : {}),
-    ...(filters.employeeStatus ? { employeeStatus: filters.employeeStatus as never } : {}),
+    ...buildEmployeeStatusFilter(filters.employeeStatus),
     ...(search
       ? {
           OR: [
@@ -863,13 +889,18 @@ export const getEmployeeBandHeadcountReport = async (
   ensureTenantScope(tenantId, ctx);
 
   const bandIds = await resolveReportBandIds(tenantId, filters);
+  const pagination = resolveReportPagination(filters);
+  const where = {
+    tenantId,
+    ...(bandIds ? { id: { in: bandIds } } : {}),
+    ...(filters.status && filters.status !== 'all' ? { status: filters.status } : {})
+  };
+  const total = await prisma.employeeBand.count({ where });
   const bands = await prisma.employeeBand.findMany({
-    where: {
-      tenantId,
-      ...(bandIds ? { id: { in: bandIds } } : {}),
-      ...(filters.status && filters.status !== 'all' ? { status: filters.status } : {})
-    },
-    orderBy: [{ status: 'asc' }, { code: 'asc' }, { name: 'asc' }]
+    where,
+    orderBy: [{ status: 'asc' }, { code: 'asc' }, { name: 'asc' }],
+    skip: pagination.skip,
+    take: pagination.pageSize
   });
 
   const employeeCounts = await prisma.employee.groupBy({
@@ -892,10 +923,13 @@ export const getEmployeeBandHeadcountReport = async (
     }
   }
 
-  return bands.map((band) => ({
-    ...formatEmployeeBand(band, countsByBandId.get(band.id) ?? 0),
-    currentEmployeeCount: countsByBandId.get(band.id) ?? 0
-  }));
+  return {
+    rows: bands.map((band) => ({
+      ...formatEmployeeBand(band, countsByBandId.get(band.id) ?? 0),
+      currentEmployeeCount: countsByBandId.get(band.id) ?? 0
+    })),
+    pagination: { page: pagination.page, pageSize: pagination.pageSize, total, totalPages: Math.max(1, Math.ceil(total / pagination.pageSize)) }
+  };
 };
 
 export const listEmployeesByBand = async (
@@ -907,8 +941,11 @@ export const listEmployeesByBand = async (
   ensureTenantScope(tenantId, ctx);
 
   const bandIds = await resolveReportBandIds(tenantId, filters);
+  const pagination = resolveReportPagination(filters);
+  const where = buildEmployeeCurrentBandWhere(tenantId, filters, bandIds);
+  const total = await prisma.employee.count({ where });
   const employees = await prisma.employee.findMany({
-    where: buildEmployeeCurrentBandWhere(tenantId, filters, bandIds),
+    where,
     select: {
       id: true,
       displayName: true,
@@ -931,23 +968,28 @@ export const listEmployeesByBand = async (
       },
       employeeBandRecord: true
     },
-    orderBy: [{ displayName: 'asc' }]
+    orderBy: [{ displayName: 'asc' }],
+    skip: pagination.skip,
+    take: pagination.pageSize
   });
 
-  return employees.map((employee) => ({
-    id: employee.id,
-    displayName: employee.displayName,
-    email: employee.email,
-    employeeCode: employee.employeeCode,
-    designation: employee.designation,
-    employeeStatus: employee.employeeStatus,
-    office: employee.officeRecord?.name ?? employee.office ?? null,
-    officeId: employee.officeRecord?.id ?? null,
-    department: employee.department,
-    employeeBand: employee.employeeBandRecord
-      ? formatEmployeeBand(employee.employeeBandRecord)
-      : null
-  }));
+  return {
+    rows: employees.map((employee) => ({
+      id: employee.id,
+      displayName: employee.displayName,
+      email: employee.email,
+      employeeCode: employee.employeeCode,
+      designation: employee.designation,
+      employeeStatus: employee.employeeStatus,
+      office: employee.officeRecord?.name ?? employee.office ?? null,
+      officeId: employee.officeRecord?.id ?? null,
+      department: employee.department,
+      employeeBand: employee.employeeBandRecord
+        ? formatEmployeeBand(employee.employeeBandRecord)
+        : null
+    })),
+    pagination: { page: pagination.page, pageSize: pagination.pageSize, total, totalPages: Math.max(1, Math.ceil(total / pagination.pageSize)) }
+  };
 };
 
 export const listEmployeeBandMovements = async (
@@ -964,35 +1006,38 @@ export const listEmployeeBandMovements = async (
 
   const bandIds = await resolveReportBandIds(tenantId, filters);
   const search = normalizeOptionalString(filters.search);
+  const pagination = resolveReportPagination(filters);
+  const where = {
+    tenantId,
+    ...(bandIds ? { employeeBandId: { in: bandIds } } : {}),
+    ...(filters.fromDate || filters.toDate
+      ? {
+          effectiveFrom: {
+            ...(filters.fromDate ? { gte: new Date(filters.fromDate) } : {}),
+            ...(filters.toDate ? { lte: new Date(filters.toDate) } : {})
+          }
+        }
+      : {}),
+    employee: {
+      ...(filters.includeArchived ? {} : { archivedAt: null }),
+      ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
+      ...(filters.officeId ? { officeId: filters.officeId } : {}),
+      ...buildEmployeeStatusFilter(filters.employeeStatus),
+      ...(search
+        ? {
+            OR: [
+              { displayName: { contains: search, mode: 'insensitive' } },
+              { email: { contains: search, mode: 'insensitive' } },
+              { employeeCode: { contains: search, mode: 'insensitive' } }
+            ]
+          }
+        : {})
+    }
+  };
+  const total = await prisma.employeeBandAssignment.count({ where });
 
   const assignments = await prisma.employeeBandAssignment.findMany({
-    where: {
-      tenantId,
-      ...(bandIds ? { employeeBandId: { in: bandIds } } : {}),
-      ...(filters.fromDate || filters.toDate
-        ? {
-            effectiveFrom: {
-              ...(filters.fromDate ? { gte: new Date(filters.fromDate) } : {}),
-              ...(filters.toDate ? { lte: new Date(filters.toDate) } : {})
-            }
-          }
-        : {}),
-      employee: {
-        archivedAt: null,
-        ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
-        ...(filters.officeId ? { officeId: filters.officeId } : {}),
-        ...(filters.employeeStatus ? { employeeStatus: filters.employeeStatus as never } : {}),
-        ...(search
-          ? {
-              OR: [
-                { displayName: { contains: search, mode: 'insensitive' } },
-                { email: { contains: search, mode: 'insensitive' } },
-                { employeeCode: { contains: search, mode: 'insensitive' } }
-              ]
-            }
-          : {})
-      }
-    },
+    where,
     include: {
       employeeBand: true,
       employee: {
@@ -1004,23 +1049,39 @@ export const listEmployeeBandMovements = async (
         }
       }
     },
-    orderBy: [{ employeeId: 'asc' }, { effectiveFrom: 'asc' }, { createdAt: 'asc' }]
+    orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+    skip: pagination.skip,
+    take: pagination.pageSize
   });
 
-  const previousByEmployee = new Map<string, EmployeeBandRecord | null>();
-
-  return assignments
-    .map((assignment) => {
-      const previousBand = previousByEmployee.get(assignment.employeeId) ?? null;
-      previousByEmployee.set(assignment.employeeId, assignment.employeeBand);
+  return {
+    rows: await Promise.all(assignments.map(async (assignment) => {
+      const previousAssignment = await prisma.employeeBandAssignment.findFirst({
+        where: {
+          tenantId,
+          employeeId: assignment.employeeId,
+          OR: [
+            { effectiveFrom: { lt: assignment.effectiveFrom } },
+            {
+              effectiveFrom: assignment.effectiveFrom,
+              createdAt: { lt: assignment.createdAt }
+            }
+          ]
+        },
+        include: { employeeBand: true },
+        orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }]
+      });
 
       return {
         ...formatBandHistoryEntry(assignment),
         employee: assignment.employee,
-        previousEmployeeBand: previousBand ? formatEmployeeBand(previousBand) : null
+        previousEmployeeBand: previousAssignment
+          ? formatEmployeeBand(previousAssignment.employeeBand)
+          : null
       };
-    })
-    .sort((left, right) => right.effectiveFrom.localeCompare(left.effectiveFrom));
+    })),
+    pagination: { page: pagination.page, pageSize: pagination.pageSize, total, totalPages: Math.max(1, Math.ceil(total / pagination.pageSize)) }
+  };
 };
 
 export const employeeBandUtils = {

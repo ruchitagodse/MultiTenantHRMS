@@ -80,6 +80,33 @@ textarea {
 }
 
 @layer components {
+  .membership-avatar {
+    display: inline-flex;
+    height: 2.5rem;
+    width: 2.5rem;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: var(--brand-soft);
+    color: var(--brand-deep);
+    font-weight: 700;
+  }
+
+  .membership-active-dot {
+    color: var(--success);
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .membership-unlinked {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--warning);
+    font-weight: 600;
+  }
+
   .app-shell-page {
     @apply min-h-screen p-0 md:p-0;
   }
@@ -142,6 +169,14 @@ textarea {
   .control-input:focus {
     border-color: var(--brand);
     box-shadow: 0 0 0 4px var(--brand-ring);
+  }
+
+  .employee-filter-grid .control-input {
+    @apply rounded-xl px-3 py-2 text-xs;
+  }
+
+  .employee-filter-grid label span {
+    @apply text-xs leading-5;
   }
 
   .control-input-no-spin {
@@ -288,17 +323,29 @@ textarea {
   @apply rounded-[1.5rem] border bg-white;
   border-color: var(--border);
   max-height: 600px;
-  overflow-x: auto;
+  overflow: auto;
 }
-.table-shell thead{
-    position: sticky;
+.table-shell table {
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.table-shell thead {
+  position: sticky;
   top: 0;
   z-index: 10;
-
   background: var(--surface-muted) !important;
   color: var(--text-muted) !important;
-
   text-align: left;
+}
+.table-shell th,
+.table-shell td {
+  vertical-align: middle;
+}
+.table-shell > table > tbody > tr > td {
+  padding: 1rem 1.25rem;
+}
+.table-shell > table > tbody > tr:not(:last-child) > td {
+  border-bottom: 1px solid var(--border);
 }
   .table-row {
     @apply flex flex-wrap items-start justify-between gap-3 px-5 py-4;
@@ -359,11 +406,12 @@ textarea {
   .filter-bar {
     @apply grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,0.7fr))];
   }
-
-  .table-grid-header {
-    @apply sticky top-0 z-20 hidden items-center gap-4 border-b bg-white px-5 py-3 text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 lg:grid;
-    border-color: var(--border);
-  }
+.table-grid-header {
+  @apply sticky top-0 z-10 hidden items-center gap-4 border-b bg-white px-5 py-3 text-left text-xs font-semibold uppercase tracking-[0.16em] text-slate-500 lg:grid;
+  border-color: var(--border);
+  background: var(--surface-muted) !important;
+  color: var(--text-muted) !important;
+}
 
   .table-grid-row {
     @apply grid gap-4 px-5 py-4 lg:items-center;

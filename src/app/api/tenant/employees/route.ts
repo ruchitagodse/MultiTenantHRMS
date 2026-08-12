@@ -95,7 +95,9 @@ export async function GET(request: NextRequest) {
             | 'resigned'
             | 'terminated'
             | 'absconding'
-            | null) ?? undefined
+            | null) ?? undefined,
+        page: searchParams.get('page') ?? undefined,
+        pageSize: searchParams.get('pageSize') ?? undefined
       },
       session
     );

@@ -4633,7 +4633,7 @@ function EmploymentTab({
               />
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-              1-year salary revision date
+              Next salary revision date
               <FormattedDateInput
                 value={form.oneYearSalaryRevisionDate}
                 onChange={(event) =>

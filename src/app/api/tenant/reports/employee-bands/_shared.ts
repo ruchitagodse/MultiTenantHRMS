@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { EmployeeProfileStatus } from '@prisma/client';
 import {
   assertTenantSession,
   getCurrentSessionFromRequest
@@ -17,6 +18,12 @@ export const getEmployeeBandReportRouteContext = async (request: NextRequest) =>
   }
 
   const params = request.nextUrl.searchParams;
+  const employeeStatusParam = params.get('employeeStatus');
+  const employeeStatus = Object.values(EmployeeProfileStatus).includes(
+    employeeStatusParam as EmployeeProfileStatus
+  )
+    ? (employeeStatusParam as EmployeeProfileStatus)
+    : null;
 
   return {
     session,
@@ -26,10 +33,13 @@ export const getEmployeeBandReportRouteContext = async (request: NextRequest) =>
       status: params.get('status') as 'active' | 'archived' | 'all' | null,
       departmentId: params.get('departmentId'),
       officeId: params.get('officeId'),
-      employeeStatus: params.get('employeeStatus'),
+      employeeStatus,
       fromDate: params.get('fromDate'),
       toDate: params.get('toDate'),
-      search: params.get('search')
+      search: params.get('search'),
+      includeArchived: params.get('includeArchived') === 'true',
+      page: Number(params.get('page') ?? '1'),
+      pageSize: Number(params.get('pageSize') ?? '10')
     }
   };
 };

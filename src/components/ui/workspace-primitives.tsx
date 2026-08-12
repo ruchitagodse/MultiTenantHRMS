@@ -42,13 +42,15 @@ type StatCardProps = {
   value: string | number;
   hint: string;
   tone?: 'brand' | 'success' | 'warning' | 'neutral';
+  onClick?: () => void;
 };
 
 export function StatCard({
   label,
   value,
   hint,
-  tone = 'brand'
+  tone = 'brand',
+  onClick
 }: StatCardProps) {
   const renderToneIcon = () => {
     switch (tone) {
@@ -89,7 +91,18 @@ export function StatCard({
   };
 
   return (
-    <article className="kpi-card">
+    <article
+      className={`kpi-card ${onClick ? 'cursor-pointer transition hover:-translate-y-0.5 hover:shadow-md focus-within:ring-2 focus-within:ring-[color:var(--brand)]' : ''}`}
+      role={onClick ? 'button' : undefined}
+      tabIndex={onClick ? 0 : undefined}
+      onClick={onClick}
+      onKeyDown={onClick ? (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onClick();
+        }
+      } : undefined}
+    >
       <div className="flex items-start justify-between gap-3 w-full">
         <div className="flex-1 min-w-0">
           <div className="flex items-center flex-wrap gap-1.5">
