@@ -1,4 +1,8 @@
-import { MembershipRole, MembershipStatus } from '@prisma/client';
+import {
+  DeviceAccessPolicy,
+  MembershipRole,
+  MembershipStatus
+} from '@prisma/client';
 import { z } from 'zod';
 import { getFirebaseAdminAuth } from '@/modules/auth-session/firebase-admin';
 import type {
@@ -15,6 +19,7 @@ import {
   ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { writeAuditEvent } from '@/shared/audit/audit-writer';
 
 type MembershipContext = TenantScopedSession | PlatformAdminSession;
 
@@ -28,6 +33,12 @@ const updateMembershipRoleSchema = z.object({
   membershipId: z.string().min(1),
   tenantId: z.string().min(1),
   role: z.enum(['tenant_admin', 'employee'])
+});
+
+const updateMembershipDeviceAccessSchema = z.object({
+  membershipId: z.string().min(1),
+  tenantId: z.string().min(1),
+  deviceAccessPolicy: z.nativeEnum(DeviceAccessPolicy)
 });
 
 const provisionTenantAccessSchema = z.object({
@@ -178,6 +189,7 @@ const formatMembership = (
     userId: string;
     role: MembershipRole;
     status: MembershipStatus;
+    deviceAccessPolicy: DeviceAccessPolicy;
     createdAt: Date;
     updatedAt: Date;
     user: {
@@ -198,6 +210,7 @@ const formatMembership = (
   userId: membership.userId,
   role: membership.role,
   status: membership.status,
+  deviceAccessPolicy: membership.deviceAccessPolicy,
   createdAt: membership.createdAt,
   updatedAt: membership.updatedAt,
   user: {
@@ -788,6 +801,85 @@ export const updateMembershipRole = async (
     tenantId: parsedInput.tenantId,
     membershipId: membership.id,
     newRole: parsedInput.role
+  });
+
+  return formatMembership(updatedMembership);
+};
+
+export const updateMembershipDeviceAccess = async (
+  input: z.input<typeof updateMembershipDeviceAccessSchema>,
+  ctx: MembershipContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = updateMembershipDeviceAccessSchema.parse(input);
+
+  const membership = await prisma.membership.findFirst({
+    where: {
+      id: parsedInput.membershipId,
+      tenantId: parsedInput.tenantId,
+      archivedAt: null
+    },
+    include: {
+      user: true,
+      employee: true
+    }
+  });
+
+  if (!membership) {
+    throw new NotFoundError('Membership', parsedInput.membershipId);
+  }
+
+  if (membership.status !== 'active') {
+    throw new ConflictError('Device access can be changed only for active memberships');
+  }
+
+  const updatedMembership = await prisma.$transaction(async (transaction) => {
+    const updated = await transaction.membership.update({
+      where: {
+        id: membership.id
+      },
+      data: {
+        deviceAccessPolicy: parsedInput.deviceAccessPolicy
+      },
+      include: {
+        user: true,
+        employee: true
+      }
+    });
+
+    await writeAuditEvent(transaction, {
+      tenantId: parsedInput.tenantId,
+      module: 'memberships-users',
+      action: 'device_access_policy_updated',
+      entityType: 'membership',
+      entityId: membership.id,
+      summary: 'Membership device access policy updated',
+      actor: {
+        userId: ctx.userId,
+        membershipId: ctx.scope === 'tenant' ? ctx.membershipId : null,
+        role: ctx.role
+      },
+      beforeData: {
+        deviceAccessPolicy: membership.deviceAccessPolicy
+      },
+      afterData: {
+        deviceAccessPolicy: updated.deviceAccessPolicy
+      },
+      metadata: {
+        targetUserId: membership.userId
+      }
+    });
+
+    return updated;
+  });
+
+  await writeMembershipAccessState({
+    membershipId: updatedMembership.id,
+    tenantId: updatedMembership.tenantId,
+    role: updatedMembership.role,
+    status: updatedMembership.status,
+    deviceAccessPolicy: updatedMembership.deviceAccessPolicy
   });
 
   return formatMembership(updatedMembership);

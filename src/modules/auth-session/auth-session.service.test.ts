@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
     },
     membership: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
       upsert: vi.fn()
     },
     tenant: {
@@ -52,6 +53,16 @@ vi.mock('@/modules/auth-session/session-access-state', () => ({
   writePlatformAdminAccessState: vi.fn(async () => undefined),
   writeTenantAccessState: vi.fn(async () => undefined)
 }));
+
+vi.mock('@/shared/audit/audit-writer', () => ({
+  writeAuditEvent: vi.fn(async () => undefined)
+}));
+
+const computerDevice = {
+  deviceClass: 'computer' as const,
+  version: 1,
+  reasons: ['computer_platform_and_screen']
+};
 
 describe('createSessionFromIdentity provider enforcement', () => {
   beforeEach(() => {
@@ -100,7 +111,8 @@ describe('createSessionFromIdentity provider enforcement', () => {
       createSessionFromIdentity({
         routeScope: 'tenant',
         idToken: 'token_2',
-        tenantId: 'tenant_1'
+        tenantId: 'tenant_1',
+        deviceClassification: computerDevice
       })
     ).rejects.toThrow('Unsupported tenant sign-in provider');
 
@@ -167,12 +179,13 @@ describe('createSessionFromIdentity provider enforcement', () => {
       email: 'employee@example.com',
       displayName: 'Employee User'
     });
-    mocks.prisma.membership.findUnique.mockResolvedValueOnce({
+    mocks.prisma.membership.findFirst.mockResolvedValueOnce({
       id: 'membership_1',
       tenantId: 'tenant_1',
       userId: 'user_1',
       role: 'employee',
       status: 'active',
+      deviceAccessPolicy: 'any_device',
       tenant: {
         id: 'tenant_1',
         status: 'active',
@@ -188,7 +201,8 @@ describe('createSessionFromIdentity provider enforcement', () => {
       createSessionFromIdentity({
         routeScope: 'tenant',
         idToken: 'token_4',
-        tenantId: 'tenant_1'
+        tenantId: 'tenant_1',
+        deviceClassification: computerDevice
       })
     ).resolves.toMatchObject({
       scope: 'tenant',
@@ -198,6 +212,50 @@ describe('createSessionFromIdentity provider enforcement', () => {
       role: 'employee',
       email: 'employee@example.com',
       displayName: 'Employee User'
+    });
+  });
+
+  it('rejects a phone login for a computer-only membership', async () => {
+    mocks.verifyIdToken.mockResolvedValueOnce({
+      uid: 'firebase_uid_1',
+      email: 'employee@example.com',
+      name: 'Employee User',
+      firebase: { sign_in_provider: 'google.com' }
+    });
+    mocks.prisma.user.findUnique.mockResolvedValueOnce({
+      id: 'user_1',
+      firebaseUid: 'firebase_uid_1',
+      email: 'employee@example.com',
+      displayName: 'Employee User'
+    });
+    mocks.prisma.membership.findFirst.mockResolvedValueOnce({
+      id: 'membership_1',
+      tenantId: 'tenant_1',
+      userId: 'user_1',
+      role: 'employee',
+      status: 'active',
+      deviceAccessPolicy: 'computer_only',
+      tenant: {
+        id: 'tenant_1',
+        status: 'active',
+        settings: { onboardingCompleted: true },
+        onboardingInvite: null
+      }
+    });
+
+    await expect(
+      createSessionFromIdentity({
+        routeScope: 'tenant',
+        idToken: 'token_5',
+        tenantId: 'tenant_1',
+        deviceClassification: {
+          deviceClass: 'phone',
+          version: 1,
+          reasons: ['mobile_header']
+        }
+      })
+    ).rejects.toMatchObject({
+      errorCode: 'DEVICE_NOT_ALLOWED'
     });
   });
 });

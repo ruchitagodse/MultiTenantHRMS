@@ -4,6 +4,7 @@ export type Membership = {
   userId: string;
   role: 'tenant_admin' | 'employee' | 'platform_admin';
   status: 'active' | 'invited' | 'disabled' | 'archived';
+  deviceAccessPolicy: 'any_device' | 'computer_only';
   createdAt: string | Date;
   updatedAt: string | Date;
   user: {

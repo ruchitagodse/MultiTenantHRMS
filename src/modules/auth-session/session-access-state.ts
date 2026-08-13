@@ -1,4 +1,5 @@
 import type {
+  DeviceAccessPolicy,
   MembershipRole,
   MembershipStatus,
   PlatformAdminStatus,
@@ -13,6 +14,7 @@ type MembershipAccessState = {
   tenantId: string;
   role: MembershipRole;
   status: MembershipStatus;
+  deviceAccessPolicy?: DeviceAccessPolicy;
 };
 
 type TenantAccessState = {
@@ -83,7 +85,8 @@ const loadMembershipAccessStateFromDb = async (
       id: true,
       tenantId: true,
       role: true,
-      status: true
+      status: true,
+      deviceAccessPolicy: true
     }
   });
 
@@ -96,7 +99,8 @@ const loadMembershipAccessStateFromDb = async (
     membershipId: membership.id,
     tenantId: membership.tenantId,
     role: membership.role,
-    status: membership.status
+    status: membership.status,
+    deviceAccessPolicy: membership.deviceAccessPolicy
   };
 
   await writeMembershipAccessState(state);
@@ -174,7 +178,26 @@ const getPlatformAdminAccessState = async (userId: string) =>
 
 export const writeMembershipAccessState = async (
   state: MembershipAccessState
-) => writeCachedJson(getMembershipAccessKey(state.membershipId), state);
+) => {
+  let deviceAccessPolicy = state.deviceAccessPolicy;
+
+  if (!deviceAccessPolicy) {
+    try {
+      const membership = await prisma.membership.findUnique({
+        where: { id: state.membershipId },
+        select: { deviceAccessPolicy: true }
+      });
+      deviceAccessPolicy = membership?.deviceAccessPolicy ?? 'computer_only';
+    } catch {
+      deviceAccessPolicy = 'computer_only';
+    }
+  }
+
+  return writeCachedJson(getMembershipAccessKey(state.membershipId), {
+    ...state,
+    deviceAccessPolicy
+  });
+};
 
 export const writeTenantAccessState = async (state: TenantAccessState) =>
   writeCachedJson(getTenantAccessKey(state.tenantId), state);
@@ -187,8 +210,8 @@ const isTenantSessionCurrent = (
   session: Extract<AppSession, { scope: 'tenant' }>,
   membershipState: MembershipAccessState | null,
   tenantState: TenantAccessState | null
-) =>
-  Boolean(
+) => {
+  const baseAccessCurrent = Boolean(
     membershipState &&
       tenantState &&
       membershipState.status === 'active' &&
@@ -196,6 +219,16 @@ const isTenantSessionCurrent = (
       membershipState.role === session.role &&
       tenantState.status === session.tenantStatus
   );
+
+  if (!baseAccessCurrent || !membershipState) {
+    return false;
+  }
+
+  return (
+    (membershipState.deviceAccessPolicy ?? 'any_device') !== 'computer_only' ||
+    session.deviceClass === 'computer'
+  );
+};
 
 const isPlatformSessionCurrent = (
   session: Extract<AppSession, { scope: 'platform' }>,

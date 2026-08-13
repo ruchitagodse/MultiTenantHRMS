@@ -45,6 +45,18 @@ export const disableMembership = (membershipId: string) =>
     method: 'DELETE'
   });
 
+export const updateMembershipDeviceAccess = (
+  membershipId: string,
+  deviceAccessPolicy: 'any_device' | 'computer_only'
+) =>
+  requestMembershipJson<{ membership: Membership }>(
+    `/api/tenant/memberships/${membershipId}/device-access`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ deviceAccessPolicy })
+    }
+  );
+
 export const updateEmployeeLoginSettings = (
   employeeId: string,
   input: Omit<EmployeeLoginSettings, 'accountStateLabel'> & {

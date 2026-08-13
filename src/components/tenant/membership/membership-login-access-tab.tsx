@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { getInitialTimezoneOptions } from '@/shared/config/timezones';
 import { updateEmployeeLoginSettings } from './membership-api';
+import { MembershipDeviceAccessCard } from './membership-device-access-card';
 import type { EmployeeLoginSettings, Membership } from './membership-types';
 
 type MembershipLoginAccessTabProps = {
@@ -42,12 +43,15 @@ export function MembershipLoginAccessTab({
 
   if (!employeeId || !employeeSettings) {
     return (
-      <section className="surface-card w-full p-6">
-        <p className="section-label">Login access</p>
-        <p className="mt-4 text-sm leading-6 text-[color:var(--text-muted)]">
-          No employee record with this user’s email was found in this tenant.
-        </p>
-      </section>
+      <div className="space-y-6">
+        <MembershipDeviceAccessCard membership={membership} onChanged={onChanged} />
+        <section className="surface-card w-full p-6">
+          <p className="section-label">Login access</p>
+          <p className="mt-4 text-sm leading-6 text-[color:var(--text-muted)]">
+            No employee record with this user’s email was found in this tenant.
+          </p>
+        </section>
+      </div>
     );
   }
 
@@ -104,7 +108,9 @@ export function MembershipLoginAccessTab({
   const timezoneOptions = getInitialTimezoneOptions();
 
   return (
-    <section className="surface-card w-full p-6">
+    <div className="space-y-6">
+      <MembershipDeviceAccessCard membership={membership} onChanged={onChanged} />
+      <section className="surface-card w-full p-6">
       <p className="section-label">Account and access settings</p>
       <p className="mt-3 text-sm leading-6 text-[color:var(--text-muted)]">
         These fields are shared with the employee Settings tab.
@@ -222,6 +228,7 @@ export function MembershipLoginAccessTab({
         }}
         onCancel={() => { setConfirmDisable(false); }}
       />
-    </section>
+      </section>
+    </div>
   );
 }
