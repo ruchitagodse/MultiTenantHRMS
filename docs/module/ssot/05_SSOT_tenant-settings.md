@@ -34,6 +34,7 @@ Tenant settings in v1 include:
 - primary brand colors or theme tokens if supported in UI
 - default timezone
 - onboarding-completion settings needed by downstream modules
+- exit-document Required/Optional policy
 
 Settings explicitly deferred unless later approved:
 - advanced workflow automation
@@ -65,6 +66,7 @@ Minimum fields:
 - `gst_number`
 - `default_timezone`
 - `onboarding_completed`
+- `exit_document_policy` (JSON map of document type to required boolean)
 - `created_at`
 - `updated_at`
 
@@ -80,6 +82,8 @@ HTTP surfaces implemented:
 - `GET /api/tenant/settings`
 - `PUT /api/tenant/settings`
 - `POST /api/tenant/settings/onboarding-complete`
+- `GET /api/tenant/settings/exit-documents`
+- `PUT /api/tenant/settings/exit-documents`
 
 Tenant admin UI surfaces implemented:
 - `/app/settings/company`
@@ -97,6 +101,7 @@ Rules:
 - branding changes must remain tenant-scoped
 - onboarding completion can only be marked when minimum tenant setup requirements are met
 - timezone setting here is the future source for tenant-local display and domain logic, but downstream timezone-dependent modules must still define exact usage
+- exit-document policy defaults every supported document type to Required; setting a type Optional leaves it available but removes it from exit-completion gating
 
 ## 6. Failure Cases
 - cross-tenant settings access -> not found
@@ -109,6 +114,7 @@ Audit events required for:
 - tenant settings created
 - tenant settings updated
 - onboarding marked complete
+- exit-document policy updated
 
 ## 8. Tests Required
 - tenant admin can fetch own tenant settings
@@ -116,6 +122,7 @@ Audit events required for:
 - cross-tenant settings access is rejected
 - missing settings can resolve to defaults
 - onboarding completion respects validation rules
+- saved exit-document policy is returned unchanged and affects exit-document readiness
 
 ## 9. SSOT Rule
 Tenant settings code must match this module contract. If new tenant-level settings affect other modules, update this SSOT and dependent SSOTs together.

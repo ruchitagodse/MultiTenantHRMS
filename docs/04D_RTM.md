@@ -22,6 +22,7 @@
 | FR-012 | Scrum project execution, backlog, sprints, boards, task tracking, capacity, and Scrum reports | scrum-task-management | `module/ssot/05_SSOT_scrum-task-management.md` | unit, integration, e2e |
 | FR-013 | tenant asset category governance, vendor master, asset master, employee allocation lifecycle, and ESS asset visibility | asset-category-master, vendor-master, asset-management, employees, ess-portal | `module/ssot/05_SSOT_asset-category-master.md`, `module/ssot/05_SSOT_vendor-master.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_ess-portal.md` | unit, integration, e2e |
 | FR-014 | tenant helpdesk ticketing with categories, priorities, attachments, timeline, role-based routing, and in-app/email notifications | helpdesk, notifications, email-templates | `module/ssot/05_SSOT_helpdesk.md`, `module/ssot/05_SSOT_notifications.md` | unit, integration, e2e |
+| FR-016 | Exit lifecycle management through cases, clearance/recovery, settlement, and documents | exit, employees, asset-management, document-management, tenant-settings | `module/ssot/05_SSOT_exit.md`, `module/ssot/05_SSOT_exit-cases.md`, `module/ssot/05_SSOT_exit-clearance-recovery.md`, `module/ssot/05_SSOT_exit-settlement-payroll.md`, `module/ssot/05_SSOT_exit-documents.md` | unit, integration, e2e |
 
 ## RTM Rules
 - Every new FR must map to at least one module and one planned test surface.

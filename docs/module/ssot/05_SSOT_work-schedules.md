@@ -126,6 +126,9 @@ Live HTTP surfaces:
 - archived schedules may be restored back to `active` by tenant admins
 - restoring a schedule does not automatically mark it as default
 - schedule day rows must be consistent with the selected schedule type
+- named day breaks support start/end times, duration, display ordering, and `autoApplyOnLogout`
+- `autoApplyOnLogout` makes a break eligible for logout review when its configured time range falls inside the employee's session; it does not require the employee's completed break to overlap that exact time window
+- attendance fulfils eligible logout breaks by the sequence of completed positive-duration breaks, while retaining the employee's actual break timestamps as the attendance record
 - schedule timezone is the attendance-timezone source once schedule assignment is live
 - monthly occurrence rules may override the base weekday rule for the matching occurrence only
 - if no monthly occurrence rule matches a weekday, the normal weekday rule applies
