@@ -25,7 +25,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const { documentId } = await params;
-    const history = await listHrDocumentVersions(documentId, tenant.tenantId, session);
+    const rawPage = Number(request.nextUrl.searchParams.get('page'));
+    const rawPageSize = Number(request.nextUrl.searchParams.get('pageSize'));
+    const page = Number.isInteger(rawPage) && rawPage > 0 ? Math.min(rawPage, 10_000) : 1;
+    const pageSize = Number.isInteger(rawPageSize) && rawPageSize > 0 ? Math.min(rawPageSize, 100) : 10;
+    const history = await listHrDocumentVersions(documentId, tenant.tenantId, session, { page, pageSize });
 
     return NextResponse.json(history);
   } catch (error) {
