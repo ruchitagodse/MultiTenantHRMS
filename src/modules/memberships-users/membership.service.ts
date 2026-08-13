@@ -385,24 +385,262 @@ export const getMembershipForUserInTenant = async (
 
 export const listMemberships = async (
   tenantId: string,
-  ctx: MembershipContext
+  ctx: MembershipContext,
+  options: {
+    search?: string;
+    status?: MembershipStatus | 'all';
+    page?: number;
+    pageSize?: number;
+  } = {}
 ) => {
   ensureTenantAdmin(ctx);
   ensureTenantScope(tenantId, ctx);
 
-  const memberships = await prisma.membership.findMany({
-    where: {
-      tenantId,
-      archivedAt: null
-    },
+  const page = Math.max(1, options.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
+  const search = options.search?.trim();
+  const status = options.status ?? 'all';
+  const archivedFilter = status === 'archived'
+    ? { not: null }
+    : { equals: null };
+  const where = {
+    tenantId,
+    archivedAt: archivedFilter,
+    ...(status !== 'all' && status !== 'archived' ? { status } : {}),
+    ...(search ? {
+      OR: [
+        { user: { displayName: { contains: search, mode: 'insensitive' as const } } },
+        { user: { email: { contains: search, mode: 'insensitive' as const } } },
+        { employee: { displayName: { contains: search, mode: 'insensitive' as const } } }
+      ]
+    } : {})
+  };
+
+  const [total, memberships] = await Promise.all([
+    prisma.membership.count({ where }),
+    prisma.membership.findMany({
+    where,
     include: {
       user: true,
       employee: true
     },
+    skip: (page - 1) * pageSize,
+    take: pageSize,
     orderBy: [{ status: 'asc' }, { role: 'asc' }, { user: { displayName: 'asc' } }]
-  });
+    })
+  ]);
 
-  return memberships.map(formatMembership);
+  return {
+    memberships: memberships.map(formatMembership),
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / pageSize))
+    }
+  };
+};
+
+export const listEmployeeAccess = async (
+  tenantId: string,
+  ctx: MembershipContext,
+  options: { search?: string; status?: MembershipStatus | 'all' | 'no_access'; role?: 'all' | 'employee' | 'tenant_admin'; page?: number; pageSize?: number } = {}
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+  const page = Math.max(1, options.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
+  const search = options.search?.trim();
+  const status = options.status ?? 'all';
+  const role = options.role ?? 'all';
+
+  if (status !== 'no_access' && (role === 'all' || role === 'employee')) {
+    const membershipWhere = {
+      tenantId,
+      ...(status === 'archived' ? { archivedAt: { not: null } } : { archivedAt: null }),
+      ...(status !== 'all' && status !== 'archived' ? { status } : {}),
+      ...(role !== 'all' ? { role: 'employee' as const } : {}),
+      ...(search ? {
+        OR: [
+          { user: { displayName: { contains: search, mode: 'insensitive' as const } } },
+          { user: { email: { contains: search, mode: 'insensitive' as const } } },
+          { employee: { displayName: { contains: search, mode: 'insensitive' as const } } },
+          { employee: { email: { contains: search, mode: 'insensitive' as const } } }
+        ]
+      } : {})
+    };
+    const [total, memberships, allMemberships, allEmployees] = await Promise.all([
+      prisma.membership.count({ where: membershipWhere }),
+      prisma.membership.findMany({
+        where: membershipWhere,
+        include: { user: true, employee: true },
+        orderBy: [{ status: 'asc' }, { user: { displayName: 'asc' } }],
+        skip: (page - 1) * pageSize,
+        take: pageSize
+      }),
+      prisma.membership.findMany({ where: { tenantId, archivedAt: null }, select: { status: true, role: true } }),
+      prisma.employee.findMany({ where: { tenantId, archivedAt: null }, select: { membershipId: true } })
+    ]);
+    const summary = allMemberships.reduce((counts, membership) => {
+      if (membership.status === 'active') counts.activeAccess += 1;
+      if (membership.role === 'tenant_admin') counts.tenantAdmins += 1;
+      return counts;
+    }, { activeAccess: 0, tenantAdmins: 0 });
+    return {
+      rows: memberships.map((membership) => ({
+        employee: {
+          id: membership.employee?.id ?? `membership-${membership.id}`,
+          displayName: membership.employee?.displayName ?? membership.user.displayName,
+          email: membership.user.email,
+          employmentStatus: membership.employee?.employmentStatus ?? 'not linked'
+        },
+        membership: formatMembership(membership)
+      })),
+      pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+      summary: {
+        totalUsers: allMemberships.length,
+        activeAccess: summary.activeAccess,
+        tenantAdmins: summary.tenantAdmins,
+        noAccess: allEmployees.filter((employee) => !employee.membershipId).length,
+        invited: 0,
+        disabled: 0
+      }
+    };
+  }
+
+  if (role === 'tenant_admin') {
+    const membershipWhere = {
+      tenantId,
+      archivedAt: null,
+      role: 'tenant_admin' as const,
+      ...(status !== 'all' && status !== 'no_access' && status !== 'archived' ? { status } : {}),
+      ...(search ? {
+        OR: [
+          { user: { displayName: { contains: search, mode: 'insensitive' as const } } },
+          { user: { email: { contains: search, mode: 'insensitive' as const } } }
+        ]
+      } : {})
+    };
+    const [total, tenantAdmins] = await Promise.all([
+      prisma.membership.count({ where: membershipWhere }),
+      prisma.membership.findMany({
+        where: membershipWhere,
+        include: { user: true, employee: true },
+        orderBy: { user: { displayName: 'asc' } },
+        skip: (page - 1) * pageSize,
+        take: pageSize
+      })
+    ]);
+    const [allMemberships, allEmployees] = await Promise.all([
+      prisma.membership.findMany({ where: { tenantId, archivedAt: null }, select: { status: true, role: true } }),
+      prisma.employee.findMany({ where: { tenantId, archivedAt: null }, select: { membershipId: true } })
+    ]);
+    const summary = allMemberships.reduce((counts, membership) => {
+      if (membership.status === 'active') counts.activeAccess += 1;
+      if (membership.role === 'tenant_admin') counts.tenantAdmins += 1;
+      return counts;
+    }, { activeAccess: 0, tenantAdmins: 0 });
+    return {
+      rows: tenantAdmins.map((membership) => ({
+        employee: {
+          id: membership.employee?.id ?? `membership-${membership.id}`,
+          displayName: membership.employee?.displayName ?? membership.user.displayName,
+          email: membership.user.email,
+          employmentStatus: membership.employee?.employmentStatus ?? 'not linked'
+        },
+        membership: formatMembership(membership)
+      })),
+      pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+      summary: {
+        totalUsers: allMemberships.length,
+        activeAccess: summary.activeAccess,
+        tenantAdmins: summary.tenantAdmins,
+        noAccess: allEmployees.filter((employee) => !employee.membershipId).length,
+        invited: 0,
+        disabled: 0
+      }
+    };
+  }
+  const membershipWhere = status === 'no_access'
+    ? { is: null }
+    : {
+        is: {
+          ...(role !== 'all' ? { role } : {}),
+          ...(status === 'archived' ? { archivedAt: { not: null } } : { archivedAt: null }),
+          ...(status !== 'all' && status !== 'archived' ? { status } : {})
+        }
+      };
+  const where = {
+    tenantId,
+    archivedAt: null,
+    ...(search ? {
+      OR: [
+        { displayName: { contains: search, mode: 'insensitive' as const } },
+        { email: { contains: search, mode: 'insensitive' as const } },
+        { membership: { is: { user: { displayName: { contains: search, mode: 'insensitive' as const } } } } },
+        { membership: { is: { user: { email: { contains: search, mode: 'insensitive' as const } } } } }
+      ]
+    } : {}),
+    ...((status !== 'all' || role !== 'all') ? { membership: membershipWhere } : {})
+  };
+  const overallWhere = { tenantId, archivedAt: null };
+  const [total, employees, overallEmployees, overallMemberships] = await Promise.all([
+    prisma.employee.count({ where }),
+    prisma.employee.findMany({
+      where,
+      select: {
+        id: true,
+        displayName: true,
+        email: true,
+        employmentStatus: true,
+        employeeStatus: true,
+        designation: true,
+        office: true,
+        department: { select: { name: true } },
+        officeRecord: { select: { name: true } },
+        jobTitleRecord: { select: { title: true } },
+        manager: { select: { displayName: true } },
+        membership: { include: { user: true, employee: true } }
+      },
+      orderBy: { displayName: 'asc' },
+      skip: (page - 1) * pageSize,
+      take: pageSize
+    }),
+    prisma.employee.findMany({
+      where: overallWhere,
+      select: { membership: { select: { status: true, role: true, archivedAt: true } } }
+    }),
+    prisma.membership.findMany({
+      where: { tenantId, archivedAt: null },
+      select: { status: true, role: true }
+    })
+  ]);
+  const summary = overallMemberships.reduce((counts, membership) => {
+    if (membership.status === 'active') counts.activeAccess += 1;
+    else if (membership.status === 'invited') counts.invited += 1;
+    else if (membership.status === 'disabled') counts.disabled += 1;
+    if (membership.role === 'tenant_admin') counts.tenantAdmins += 1;
+    return counts;
+  }, { activeAccess: 0, tenantAdmins: 0, invited: 0, disabled: 0 });
+  const noAccess = overallEmployees.filter((employee) => !employee.membership || employee.membership.archivedAt).length;
+  return {
+    rows: employees.map((employee) => ({
+      employee: {
+        id: employee.id,
+        displayName: employee.displayName,
+        email: employee.email,
+        employmentStatus: employee.employmentStatus,
+        employeeStatus: employee.employeeStatus,
+        jobTitle: employee.jobTitleRecord?.title ?? employee.designation,
+        manager: employee.manager?.displayName ?? '—',
+        department: employee.department?.name ?? '—',
+        office: employee.officeRecord?.name ?? employee.office ?? '—'
+      },
+      membership: employee.membership ? formatMembership(employee.membership) : null
+    })),
+    pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+    summary: { totalUsers: overallMemberships.length, noAccess, ...summary }
+  };
 };
 
 export const createMembership = async (

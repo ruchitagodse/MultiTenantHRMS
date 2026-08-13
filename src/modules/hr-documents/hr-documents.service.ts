@@ -93,26 +93,36 @@ const appendKindTag = (
 
 export const listHrDocuments = async (
   tenantId: string,
-  session: TenantScopedSession
+  session: TenantScopedSession,
+  options: {
+    search?: string;
+    visibleToEmployee?: boolean;
+    page?: number;
+    pageSize?: number;
+  } = {}
 ) => {
   ensureTenantAdmin(tenantId, session);
-  const documents = await listTenantDocuments(tenantId, session);
-  return documents.map((document) => decorateWithKind(document));
+  const result = await listTenantDocuments(tenantId, session, options);
+  return {
+    ...result,
+    documents: result.documents.map((document) => decorateWithKind(document))
+  };
 };
 
 export const listHrDocumentVersions = async (
   documentId: string,
   tenantId: string,
-  session: TenantScopedSession
+  session: TenantScopedSession,
+  options: { page?: number; pageSize?: number } = {}
 ) => {
   ensureTenantAdmin(tenantId, session);
-  const result = await listTenantDocumentVersions(documentId, tenantId, session);
+  const result = await listTenantDocumentVersions(documentId, tenantId, session, options);
 
   return {
     document: decorateWithKind(result.document),
-    versions: result.versions.map((version: { description: string | null }) =>
-      decorateWithKind(version)
-    )
+    versions: result.versions.map((version: { description: string | null }) => decorateWithKind(version)),
+    latestVersionNumber: result.latestVersionNumber,
+    pagination: result.pagination
   };
 };
 

@@ -5,7 +5,7 @@ import {
 } from '@/modules/auth-session';
 import {
   listTenantBirthdays,
-  listTenantCelebrationReadiness
+  listTenantCelebrationReadinessPage
 } from '@/modules/birthdays';
 import { toErrorResponse } from '@/shared/http/error-response';
 
@@ -14,12 +14,19 @@ const toOptionalString = (value: string | null) => {
   return trimmed ? trimmed : undefined;
 };
 
+const toOptionalNumber = (value: string | null) => {
+  if (!value) return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+};
+
 export async function GET(request: NextRequest) {
   try {
     const session = assertTenantSession(
       await getCurrentSessionFromRequest(request)
     );
     const searchParams = request.nextUrl.searchParams;
+    const view = searchParams.get('view') ?? 'celebrations';
 
     const input = {
       tenantId: session.tenantId,
@@ -27,16 +34,20 @@ export async function GET(request: NextRequest) {
       to: toOptionalString(searchParams.get('to')),
       departmentId: toOptionalString(searchParams.get('departmentId')),
       office: toOptionalString(searchParams.get('office')),
-      jobTitle: toOptionalString(searchParams.get('jobTitle'))
+      jobTitle: toOptionalString(searchParams.get('jobTitle')),
+      search: toOptionalString(searchParams.get('search')),
+      page: toOptionalNumber(searchParams.get('page')),
+      pageSize: toOptionalNumber(searchParams.get('pageSize'))
     };
-    const [birthdays, readiness] = await Promise.all([
-      listTenantBirthdays(input, session),
-      listTenantCelebrationReadiness(input, session)
-    ]);
+    if (view === 'readiness') {
+      const readiness = await listTenantCelebrationReadinessPage(input, session);
+      return NextResponse.json({ readiness: readiness.rows, readinessPagination: readiness.pagination });
+    }
+
+    const birthdays = await listTenantBirthdays(input, session);
 
     return NextResponse.json({
-      birthdays,
-      readiness
+      birthdays
     });
   } catch (error) {
     return toErrorResponse(error);

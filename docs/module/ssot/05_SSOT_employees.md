@@ -55,6 +55,8 @@ Employee module supports:
 - employee general tab stores professional references as a repeatable typed JSON array so future references can be added without adding new columns or tables
 - employee general address fields include structured current and commute addresses with street, landmark, city, district, state, postal code, and country
 - employee general tab stores separate work and optional personal email addresses in the `Personal and contact info` section
+- employee employment tab presents `one_year_salary_revision_date` as `Next salary revision date`
+- the user-facing label describes the next expected salary revision and must not imply that the date is limited to a one-year cycle
 
 Future-ready but deferred:
 - bulk CSV import final design
@@ -90,8 +92,13 @@ Minimum fields:
 - `timezone`
 - `address`
 - `professional_references` as a JSON array of typed reference objects
+- `one_year_salary_revision_date` (optional next salary revision date)
 - `created_at`
 - `updated_at`
+
+Implementation naming note:
+- the application/API/import function and property convention remains `oneYearSalaryRevisionDate` for backward compatibility with the existing contract and persisted data
+- changes to the display label do not require renaming the underlying function, API property, or database mapping unless a separate migration is approved
 
 Visible employee status values in v1:
 - `active`

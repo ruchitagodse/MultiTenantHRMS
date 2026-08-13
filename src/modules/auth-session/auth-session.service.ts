@@ -446,25 +446,6 @@ const createTenantSession = async (
     }
   }
 
-  if (
-    membership &&
-    membership.status !== 'active' &&
-    approvedEmployee &&
-    approvedEmployee.employmentStatus !== 'terminated' &&
-    isProviderAllowedForEmployee(approvedEmployee, identity.provider)
-  ) {
-    membership = await activateApprovedEmployeeMembership({
-      tenantId,
-      userId: user.id,
-      employeeId: approvedEmployee.id,
-      currentMembershipId: approvedEmployee.membershipId,
-      accessRole:
-        approvedEmployee.accessRole === 'tenant_admin'
-          ? 'tenant_admin'
-          : 'employee'
-    });
-  }
-
   if (!membership) {
     throw new UnauthorizedError('Active tenant membership is required');
   }

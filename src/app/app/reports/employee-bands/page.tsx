@@ -12,11 +12,12 @@ import { getEmployeeEditorOptions } from '@/modules/employees';
 
 export default async function EmployeeBandReportsPage() {
   const session = assertTenantSession(await getCurrentServerSession());
+  const initialFilters = { employeeStatus: 'active' as const, includeArchived: false };
   const [summary, headcount, employees, movements, bands, options] = await Promise.all([
-    getEmployeeBandReportSummary(session.tenantId, {}, session),
-    getEmployeeBandHeadcountReport(session.tenantId, {}, session),
-    listEmployeesByBand(session.tenantId, {}, session),
-    listEmployeeBandMovements(session.tenantId, {}, session),
+    getEmployeeBandReportSummary(session.tenantId, initialFilters, session),
+    getEmployeeBandHeadcountReport(session.tenantId, { ...initialFilters, page: 1, pageSize: 10 }, session),
+    listEmployeesByBand(session.tenantId, { ...initialFilters, page: 1, pageSize: 10 }, session),
+    listEmployeeBandMovements(session.tenantId, { ...initialFilters, page: 1, pageSize: 10 }, session),
     listEmployeeBands(session.tenantId, session),
     getEmployeeEditorOptions(session.tenantId, session)
   ]);
@@ -24,9 +25,12 @@ export default async function EmployeeBandReportsPage() {
   return (
     <EmployeeBandReportsWorkspace
       initialSummary={summary}
-      initialHeadcount={headcount}
-      initialEmployees={employees}
-      initialMovements={movements}
+      initialHeadcount={headcount.rows}
+      initialEmployees={employees.rows}
+      initialMovements={movements.rows}
+      initialHeadcountPagination={headcount.pagination}
+      initialEmployeePagination={employees.pagination}
+      initialMovementPagination={movements.pagination}
       bandOptions={bands.map((band) => ({
         id: band.id,
         code: band.code,
@@ -35,11 +39,13 @@ export default async function EmployeeBandReportsPage() {
       }))}
       departmentOptions={options.departments.map((department) => ({
         id: department.id,
-        name: department.name
+        name: department.name,
+        status: department.status
       }))}
       officeOptions={options.offices.map((office) => ({
         id: office.id,
-        name: office.name
+        name: office.name,
+        status: office.status
       }))}
     />
   );

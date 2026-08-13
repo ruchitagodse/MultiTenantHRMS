@@ -4,6 +4,7 @@ import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
+import { ExternalLink } from 'lucide-react';
 import {
   FormLabel,
   SectionCard,
@@ -120,6 +121,12 @@ type EmployeeFiltersResponse = {
 type EmployeesResponse = {
   employees: EmployeeSummary[];
   filters: EmployeeFiltersResponse;
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalCount: number;
+    totalPages: number;
+  };
   options: {
     departments: DepartmentOption[];
     offices: OfficeOption[];
@@ -166,6 +173,7 @@ const DEFAULT_FILTERS = {
   jobTitle: '',
   employeeStatus: ''
 };
+const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
 
 const CORE_EMPLOYEE_STATUS_VALUES = ['active', 'onboarding', 'probation'] as const;
 
@@ -268,6 +276,8 @@ const buildQueryString = (filters: {
   jobTitle: string;
   employeeStatus: string;
   includeOtherStatuses: boolean;
+  page: number;
+  pageSize: number;
 }) => {
   const params = new URLSearchParams();
 
@@ -290,6 +300,9 @@ const buildQueryString = (filters: {
   if (filters.includeOtherStatuses) {
     params.set('includeOtherStatuses', 'true');
   }
+
+  params.set('page', String(filters.page));
+  params.set('pageSize', String(filters.pageSize));
 
   const value = params.toString();
   return value ? `?${value}` : '';
@@ -336,11 +349,21 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
   const [tableLoading, setTableLoading] = useState(false);
   const [includeArchivedOffices, setIncludeArchivedOffices] = useState(false);
   const [includeOtherStatuses, setIncludeOtherStatuses] = useState(false);
+  const [pagination, setPagination] = useState(
+    initialData?.pagination ?? {
+      page: 1,
+      pageSize: 10 as const,
+      totalCount: 0,
+      totalPages: 1
+    }
+  );
 
   const loadEmployees = (
     nextFilters = filters,
     source?: 'apply' | 'reset',
-    nextIncludeOtherStatuses = includeOtherStatuses
+    nextIncludeOtherStatuses = includeOtherStatuses,
+    nextPage = pagination.page,
+    nextPageSize = pagination.pageSize
   ) => {
     if (source) {
       setFilterLoading(source);
@@ -352,11 +375,14 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         const employeeResponse = await requestJson<EmployeesResponse>(
           `/api/tenant/employees${buildQueryString({
             ...nextFilters,
-            includeOtherStatuses: nextIncludeOtherStatuses
+            includeOtherStatuses: nextIncludeOtherStatuses,
+            page: nextPage,
+            pageSize: nextPageSize
           })}`
         );
 
         setEmployees(employeeResponse.employees);
+        setPagination(employeeResponse.pagination);
         setFilterOptions(employeeResponse.filters);
         setDepartments(employeeResponse.options.departments);
         setOffices(employeeResponse.options.offices);
@@ -389,11 +415,14 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         const employeeResponse = await requestJson<EmployeesResponse>(
           `/api/tenant/employees${buildQueryString({
             ...DEFAULT_FILTERS,
-            includeOtherStatuses
+            includeOtherStatuses,
+            page: 1,
+            pageSize: 10
           })}`
         );
 
         setEmployees(employeeResponse.employees);
+        setPagination(employeeResponse.pagination);
         setFilterOptions(employeeResponse.filters);
         setDepartments(employeeResponse.options.departments);
         setOffices(employeeResponse.options.offices);
@@ -549,7 +578,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
 
   const applyFilters = () => {
     setStatusMessage(null);
-    loadEmployees(filters, 'apply');
+    loadEmployees(filters, 'apply', includeOtherStatuses, 1, pagination.pageSize);
   };
 
   const downloadCsv = () => {
@@ -810,7 +839,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
             </div>
           ) : null}
 
-          <div className="filter-bar">
+          <div className="employee-filter-grid grid gap-3 md:grid-cols-4">
             <input
               value={filters.search}
               onChange={(event) => {
@@ -833,16 +862,6 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                 </option>
               ))}
             </select>
-            <label className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--border)] px-3">
-              <input
-                type="checkbox"
-                checked={includeArchivedOffices}
-                onChange={(event) => {
-                  setIncludeArchivedOffices(event.target.checked);
-                }}
-              />
-              <span className="text-sm text-slate-700">Include archived offices</span>
-            </label>
             <select
               value={filters.jobTitle}
               onChange={(event) => {
@@ -874,7 +893,17 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                 </option>
               ))}
             </select>
-            <label className="inline-flex items-center gap-2 rounded-xl border border-[color:var(--border)] px-3">
+            <label className="flex min-h-12 items-center gap-2 rounded-xl border border-[color:var(--border)] px-3">
+              <input
+                type="checkbox"
+                checked={includeArchivedOffices}
+                onChange={(event) => {
+                  setIncludeArchivedOffices(event.target.checked);
+                }}
+              />
+              <span className="text-sm text-slate-700">Include archived offices</span>
+            </label>
+            <label className="flex min-h-12 items-center gap-2 rounded-xl border border-[color:var(--border)] px-3 md:col-span-2">
               <input
                 type="checkbox"
                 checked={includeOtherStatuses}
@@ -886,131 +915,203 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                 Include resigned, terminated, inactive, absconding, and on leave
               </span>
             </label>
-          </div>
-
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={() => {
-                applyFilters();
-              }}
-              className="btn-primary"
-              disabled={filterLoading !== null}
-            >
-              {filterLoading === 'apply' ? 'Applying...' : 'Apply filters'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const cleared = {
-                  ...DEFAULT_FILTERS
-                };
-                setFilters(cleared);
-                setIncludeOtherStatuses(false);
-                loadEmployees(cleared, 'reset', false);
-              }}
-              className="btn-secondary"
-              disabled={filterLoading !== null}
-            >
-              {filterLoading === 'reset' ? 'Resetting...' : 'Reset'}
-            </button>
+            <div className="flex gap-3 items-center justify-between md:col-span-1">
+              <button
+                type="button"
+                onClick={() => {
+                  applyFilters();
+                }}
+                className="btn-primary"
+                disabled={filterLoading !== null}
+              >
+                {filterLoading === 'apply' ? 'Applying...' : 'Apply filters'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const cleared = {
+                    ...DEFAULT_FILTERS
+                  };
+                  setFilters(cleared);
+                  setIncludeOtherStatuses(false);
+                  loadEmployees(cleared, 'reset', false, 1, pagination.pageSize);
+                }}
+                className="btn-secondary"
+                disabled={filterLoading !== null}
+              >
+                {filterLoading === 'reset' ? 'Resetting...' : 'Reset'}
+              </button>
+            </div>
           </div>
 
           <div className="table-shell">
-            <div className="table-grid-header sticky top-0 z-20 bg-white lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]">
-              <span>Select</span>
-              <span>Employee</span>
-              <span>Job title</span>
-              <span>Manager</span>
-              <span>Department</span>
-              <span>Office</span>
-              <span>Status</span>
-              <span>Login access</span>
-              <span>View</span>
-            </div>
-
-            {tableLoading ? (
-              Array.from({ length: 6 }).map((_, rowIndex) => (
-                <div
-                  key={'employee-skeleton-' + String(rowIndex)}
-                  className="table-grid-row lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]"
-                >
-                  <div className="h-4 w-8 animate-pulse rounded bg-slate-200" />
-                  <div className="space-y-2">
-                    <div className="h-4 w-3/4 animate-pulse rounded bg-slate-200" />
-                    <div className="h-3 w-2/3 animate-pulse rounded bg-slate-100" />
-                  </div>
-                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
-                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
-                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
-                  <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
-                  <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
-                  <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
-                  <div className="h-9 w-10 animate-pulse rounded-full bg-slate-100" />
-                </div>
-              ))
-            ) : visibleEmployees.length === 0 ? (
-              <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
-                No employees match your current filters.
-              </div>
-            ) : (
-              visibleEmployees.map((employee) => (
-                <div
-                  key={employee.id}
-                  className="table-grid-row lg:grid-cols-[0.35fr_1.4fr_1fr_1fr_1fr_1fr_0.9fr_0.9fr_0.6fr]"
-                >
-                  <div className="pt-1">
-                    <input type="checkbox" className="h-4 w-4 rounded border-[color:var(--border-strong)]" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-slate-900">{employee.displayName}</p>
-                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">{employee.email}</p>
-                  </div>
-                  <p className="text-sm text-slate-700">{employee.designation ?? 'Not set'}</p>
-                  <p className="text-sm text-slate-700">{employee.lineManagerName ?? 'Not set'}</p>
-                  <p className="text-sm text-slate-700">{employee.department?.name ?? 'Not linked'}</p>
-                  <div>
-                    <p className="text-sm text-slate-700">{employee.office ?? 'Not set'}</p>
-                    {employee.office &&
-                    !activeOfficeNameSet.has(employee.office.toLowerCase()) ? (
-                      <p className="text-xs text-amber-700">
-                        Belongs to archived office
-                      </p>
-                    ) : null}
-                  </div>
-                  <div>
-                    <span className={getPrimaryStatusPillClass(employee)}>
-                      {getPrimaryStatusLabel(employee)}
-                    </span>
-                  </div>
-                  <p className="text-sm font-medium text-slate-700">{employee.accountStateLabel}</p>
-                  <div className="flex flex-wrap items-center gap-2">
-                    {canRejoinEmployee(employee) ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          openRejoinDrawer(employee);
-                        }}
-                        disabled={rejoinLoadingEmployeeId !== null || pending}
-                        className="btn-secondary !px-4 !py-2"
-                      >
-                        {rejoinLoadingEmployeeId === employee.id ? 'Opening...' : 'Rejoin'}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        openEmployeeDetail(employee.id);
-                      }}
-                      disabled={viewLoadingEmployeeId !== null}
-                      className="btn-secondary !rounded-full !px-4 !py-2"
+            <table className="w-full min-w-[1100px] table-fixed border-collapse">
+              <colgroup>
+                <col className="w-[4%]" />
+                <col className="w-[16%]" />
+                <col className="w-[12%]" />
+                <col className="w-[12%]" />
+                <col className="w-[12%]" />
+                <col className="w-[12%]" />
+                <col className="w-[10%]" />
+                <col className="w-[10%]" />
+                <col className="w-[8%]" />
+              </colgroup>
+              <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                <tr className="">
+                  <th className="px-5 py-3 text-center font-semibold">Sr.</th>
+                  <th className=" px-5 py-3 font-semibold">Employee</th>
+                  <th className=" px-5 py-3 font-semibold">Job title</th>
+                  <th className=" px-5 py-3 font-semibold">Manager</th>
+                  <th className=" px-5 py-3 font-semibold">Department</th>
+                  <th className=" px-5 py-3 font-semibold">Office</th>
+                  <th className=" px-5 py-3 font-semibold">Status</th>
+                  <th className=" px-5 py-3 font-semibold">Login access</th>
+                  <th className="px-5 py-3 text-left font-semibold">View</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tableLoading ? (
+                  Array.from({ length: 6 }).map((_, rowIndex) => (
+                    <tr
+                      key={'employee-skeleton-' + String(rowIndex)}
+                      className="border-t border-[color:var(--border)]"
                     >
-                      {viewLoadingEmployeeId === employee.id ? 'Opening...' : 'View'}
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
+                      <td colSpan={9} className="px-4 py-3">
+                        <div className="grid grid-cols-9 gap-4 items-center">
+                          <div className="h-4 w-6 animate-pulse rounded bg-slate-200" />
+                          <div className="col-span-2 space-y-2">
+                            <div className="h-4 w-3/4 animate-pulse rounded bg-slate-200" />
+                            <div className="h-3 w-2/3 animate-pulse rounded bg-slate-100" />
+                          </div>
+                          <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                          <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                          <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                          <div className="h-4 w-20 animate-pulse rounded bg-slate-100" />
+                          <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
+                          <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
+                          <div className="h-9 w-10 animate-pulse rounded-full bg-slate-100" />
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                ) : visibleEmployees.length === 0 ? (
+                  <tr>
+                    <td colSpan={9} className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
+                      No employees match your current filters.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleEmployees.map((employee, index) => (
+                    <tr
+                      key={employee.id}
+                      className="border-t border-[color:var(--border)]"
+                    >
+                      <td className="text-center text-sm font-medium text-[color:var(--text-muted)]">
+                        {(pagination.page - 1) * pagination.pageSize + index + 1}
+                      </td>
+                      <td className="min-w-0">
+                        <a
+                          href={`/app/employees/${employee.id}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900 hover:underline"
+                        >
+                          {employee.displayName}
+                          <ExternalLink size={14} aria-hidden="true" />
+                        </a>
+                      </td>
+                      <td className="text-sm text-slate-700">{employee.designation ?? 'Not set'}</td>
+                      <td className="text-sm text-slate-700">{employee.lineManagerName ?? 'Not set'}</td>
+                      <td className="text-sm text-slate-700">{employee.department?.name ?? 'Not linked'}</td>
+                      <td>
+                        <p className="text-sm text-slate-700">{employee.office ?? 'Not set'}</p>
+                        {employee.office &&
+                        !activeOfficeNameSet.has(employee.office.toLowerCase()) ? (
+                          <p className="text-xs text-amber-700">Belongs to archived office</p>
+                        ) : null}
+                      </td>
+                      <td>
+                        <span className={getPrimaryStatusPillClass(employee)}>{getPrimaryStatusLabel(employee)}</span>
+                      </td>
+                      <td className="text-sm font-medium text-slate-700">{employee.accountStateLabel}</td>
+                      <td className="text-right">
+                        <div className="flex flex-wrap items-center gap-2 justify-end">
+                          {canRejoinEmployee(employee) ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                openRejoinDrawer(employee);
+                              }}
+                              disabled={rejoinLoadingEmployeeId !== null || pending}
+                              className="btn-secondary !px-4 !py-2"
+                            >
+                              {rejoinLoadingEmployeeId === employee.id ? 'Opening...' : 'Rejoin'}
+                            </button>
+                          ) : null}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              openEmployeeDetail(employee.id);
+                            }}
+                            disabled={viewLoadingEmployeeId !== null}
+                            className="btn-secondary !rounded-full !px-4 !py-2"
+                          >
+                            {viewLoadingEmployeeId === employee.id ? 'Opening...' : 'View'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <p className="text-sm text-[color:var(--text-muted)]">
+              Showing {pagination.totalCount === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1}
+              {' '}to {Math.min(pagination.page * pagination.pageSize, pagination.totalCount)} of {pagination.totalCount} employees
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2 text-sm text-[color:var(--text-muted)]">
+                Per page
+                <select
+                  value={pagination.pageSize}
+                  onChange={(event) => {
+                    const nextPageSize = Number(event.target.value) as (typeof PAGE_SIZE_OPTIONS)[number];
+                    loadEmployees(filters, undefined, includeOtherStatuses, 1, nextPageSize);
+                  }}
+                  className="control-input !w-auto !rounded-xl !px-3 !py-2"
+                >
+                  {PAGE_SIZE_OPTIONS.map((option) => (
+                    <option key={option} value={option}>{option}</option>
+                  ))}
+                </select>
+              </label>
+              <button
+                type="button"
+                className="btn-secondary !px-3 !py-2"
+                disabled={pagination.page <= 1 || tableLoading}
+                onClick={() => {
+                  loadEmployees(filters, undefined, includeOtherStatuses, pagination.page - 1, pagination.pageSize);
+                }}
+              >
+                Previous
+              </button>
+              <span className="text-sm font-medium text-slate-700">
+                Page {pagination.page} of {pagination.totalPages}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary !px-3 !py-2"
+                disabled={pagination.page >= pagination.totalPages || tableLoading}
+                onClick={() => {
+                  loadEmployees(filters, undefined, includeOtherStatuses, pagination.page + 1, pagination.pageSize);
+                }}
+              >
+                Next
+              </button>
+            </div>
           </div>
         </div>
       </SectionCard>
