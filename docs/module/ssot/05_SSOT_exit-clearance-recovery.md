@@ -95,6 +95,7 @@ Tenant admin / HR UI surfaces:
 - only company-owned / agency-provided assets are mandatory recovery items
 - client-provided assets may be shown as informational context but must not be enforced as company recovery obligations
 - deprovision steps must be explicitly tracked and auditable
+- HRMS/attendance deprovisioning is a tracked access item and, when mandatory, must complete before exit closure
 - blocked or disputed recovery items must remain visible until resolved or formally waived
 - overall exit completion must be blocked while mandatory clearance items remain unresolved
 - clearance completion is an operational milestone and must not silently alter source asset history outside `asset-management`

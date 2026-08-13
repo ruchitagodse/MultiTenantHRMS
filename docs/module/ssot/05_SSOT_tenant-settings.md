@@ -97,6 +97,8 @@ HTTP surfaces implemented:
 - `GET /api/tenant/settings/branding`
 - `POST /api/tenant/settings/logo`
 - `DELETE /api/tenant/settings/logo`
+- `GET /api/tenant/settings/exit-documents`
+- `PUT /api/tenant/settings/exit-documents`
 
 Tenant admin UI surfaces implemented:
 - `/app/settings/company`
@@ -149,6 +151,7 @@ Audit events required for:
 - date/time formats and branding colors are validated
 - structured address values resolve consistently with legacy address text
 - logo upload and removal remain tenant-scoped
+- saved exit-document policy is returned unchanged and determines exit-document readiness
 
 ## 9. SSOT Rule
 Tenant settings code must match this module contract. If new tenant-level settings affect other modules, update this SSOT and dependent SSOTs together.

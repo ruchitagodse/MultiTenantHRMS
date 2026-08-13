@@ -164,6 +164,13 @@ Leave notification recipient examples:
 - when approval mode requires the next reviewer after a manager decision, the next reviewer group must be notified where applicable
 - leave notification routing must be triggered by the leave module after a valid leave state transition; notifications must not decide leave approval eligibility
 
+Attendance correction notification recipient examples:
+- when an employee submits an attendance correction, active tenant admins (HR in v1) and the employee's direct manager must receive an in-app notification
+- a direct manager who is also a tenant admin must receive only one notification for that correction request
+- correction-review notifications link tenant admins to `/app/attendance/corrections` and direct managers to `/ess/team-attendance/corrections`
+- when a correction is approved or rejected, the requesting employee must receive an in-app notification linking to `/ess/attendance`
+- attendance correction notifications are emitted only after the corresponding request submission or review state transition succeeds; notifications do not grant review authority
+
 ## 6. Failure Cases
 - cross-tenant notification access -> not found
 - unauthorized notification read/update -> not found
@@ -195,6 +202,8 @@ The current implementation logs retention cleanup, but mark-all-read does not ye
 - event notification can produce in-app notification
 - leave apply event notifies tenant admins and the reporting manager
 - leave review event notifies the employee
+- attendance correction submission notifies tenant admins and the direct manager without duplicate delivery
+- attendance correction approval and rejection notify the requesting employee
 - hybrid channel configuration can invoke both in-app and email-capable flows
 - channel matrix preference updates affect subsequent notification delivery decisions without mutating historical notification records
 - delivery failure handling does not destroy core business operation contract where notifications are side effects

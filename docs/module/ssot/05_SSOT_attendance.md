@@ -43,6 +43,7 @@ Primary tables:
 - `attendance_days`
 - `attendance_sessions`
 - `attendance_breaks`
+- `attendance_correction_requests`
 
 Shared audit table used by this module:
 - `audit_events` in the same Postgres database
@@ -82,6 +83,11 @@ Minimum `attendance_breaks` fields:
 - `created_at`
 - `updated_at`
 
+Minimum `attendance_correction_requests` fields:
+- `id`, `tenant_id`, `employee_id`, `attendance_day_id`, `attendance_session_id`, and `business_date_key`
+- original, requested, and final attendance snapshots
+- employee reason, reviewer remarks, `pending`/`approved`/`rejected` status, and submission/review actor and timestamp fields
+
 Minimum `audit_events` fields used by attendance:
 - `id`
 - `tenant_id`
@@ -116,6 +122,9 @@ Required behaviors:
 - `resolveAttendanceTimezone(employeeId, targetDate, ctx)`
 - `getCurrentAttendanceBannerState(employeeId, ctx)` or equivalent status payload derived from `getTodayAttendance` for shared ESS shell use
 - `listTenantAttendanceAuditEvents(session, filters)` for the tenant admin audit page
+- `createEmployeeAttendanceCorrectionRequest(input, ctx)`
+- `listReviewableAttendanceCorrectionRequests(filters, ctx)`
+- `approveAttendanceCorrectionRequest(requestId, ctx)` and `rejectAttendanceCorrectionRequest(requestId, input, ctx)`
 
 Expected audit surfaces:
 - `/app/attendance/audit`
@@ -128,6 +137,7 @@ Expected ESS surfaces:
 - persistent break/status banner on shared ESS shell when the current employee has an active break
 - `/ess/team-attendance` manager summary board
 - tenant attendance export modal owns its own export-range and employee-selection state, and does not depend on the page search/filter controls
+- `/app/attendance/corrections` tenant-admin review queue and `/ess/team-attendance/corrections` direct-manager review queue
 
 ## 5. Business Rules
 - only the authenticated employee may mark their own attendance in normal employee flows unless an admin correction flow is later added explicitly
@@ -135,6 +145,8 @@ Expected ESS surfaces:
 - once an employee has completed a session for the current business date, another self-service login is blocked for that day
 - if the latest session is still open, duplicate attendance login should be rejected or safely handled without creating overlapping active sessions
 - attendance logout closes the active session only
+- a scheduled break marked `autoApplyOnLogout` is considered for logout review only when its configured range falls inside the session; a completed positive-duration break fulfils the next eligible scheduled break by sequence, regardless of its actual time
+- employees can apply a missing eligible scheduled break at logout or skip it with a recorded reason
 - starting a break requires an active session with no active break
 - ending a break requires an active break
 - break durations and session/day calculations use UTC timestamps, but business date assignment uses the resolved schedule timezone
@@ -167,6 +179,9 @@ Expected ESS surfaces:
 - the shared ESS shell may display the current attendance state, including an active break banner, but the attendance module remains the source of truth for that state
 - tenant attendance export defaults to all employees and allows optional explicit single- or multi-employee selection inside the export modal
 - tenant attendance export must evaluate the selected employees independently from the page-level search, department, or status filters
+- an employee may submit one pending correction request per completed attendance date; tenant admins may review any tenant request and reporting managers may review only direct reports
+- approval updates the requested session and breaks as an auditable correction; rejection preserves the original record and requires reviewer remarks
+- correction submission notifies tenant admins and the employee's direct manager in-app; approval or rejection notifies the requesting employee in-app
 - successful tenant-side attendance writes must emit an audit event through the shared audit writer
 - audit writes should be performed with the business mutation in the same transaction where practical
 - audit payloads must stay tenant-safe: no secrets, no tokens, no raw auth cookies, no raw auth headers, and no unnecessary free-text
@@ -182,7 +197,7 @@ Expected ESS surfaces:
   - tenant-admin break correction -> `break_update`
   - correction request submit -> `correction_request_submit`
   - correction request approve -> `correction_request_approve`
-  - correction request reject -> `correction_request_reject`
+- correction request reject -> `correction_request_reject`
 
 ## 6. Failure Cases
 - login without valid employee context -> forbidden/unauthorized
@@ -247,6 +262,9 @@ Audit viewer rules:
 - the attendance audit viewer is hidden from non-tenant-admin sessions
 - the audit payload never stores secrets, raw cookies, or tokens
 - schema coverage exists for `audit_events` indexes used by tenant, entity, and action filtering
+- a completed second break outside its configured scheduled window fulfils the second eligible logout break without an additional prompt
+- correction submission notifies tenant admins and the direct manager without duplicate delivery when the manager is also a tenant admin
+- correction approval and rejection notify the requesting employee
 
 ## 9. SSOT Rule
 Attendance code must keep authentication separate from attendance intent, preserve normalized session and break storage, and keep the tenant-side audit trail append-only in the shared Postgres database.

@@ -97,6 +97,8 @@ Tenant admin / HR UI surfaces:
 - generated documents must be traceable to the template / generation action that produced them
 - archiving must preserve historical readability and must not hard-delete issued exit paperwork in v1
 - required document sets may vary by exit reason or policy, but readiness state must still be deterministic
+- tenant settings define Required or Optional for each supported applicable document type; optional documents remain uploadable but never block completion
+- a required applicable document must be ready or issued before completion; unsupported document types must not be shown for that exit type
 - document presence tracking at the exit surface must not replace the document repository's version and audit responsibilities
 
 ## 6. Failure Cases

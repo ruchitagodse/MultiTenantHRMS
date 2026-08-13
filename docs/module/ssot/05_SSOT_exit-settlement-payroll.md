@@ -91,6 +91,7 @@ Tenant admin / HR UI surfaces:
 - final settlement must not be prepared without a confirmed last working day
 - settlement calculations must read recovery and deduction inputs from owning modules wherever available, rather than silently duplicating balances
 - settlement approval status must remain distinct from payment completion status
+- settlement applies to resignation, termination, and absconding; type-specific adjustments may be recorded without mutating source payroll, asset, or attendance data
 - unresolved mandatory recoveries may block settlement approval per policy
 - settlement must preserve whether the outcome is employee-payable, company-payable, or zero balance
 - updating settlement figures after approval must require a controlled edit / reopen path with audit

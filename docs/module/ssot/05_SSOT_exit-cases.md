@@ -105,6 +105,8 @@ Tenant admin / HR UI surfaces:
 - case-owner assignment must reference an active tenant member with permitted HR/admin authority
 - status progression must not bypass mandatory downstream obligations such as clearance, settlement, or required documents
 - case notes are internal operational records and must not replace formal audit events
+- retention is required only for resignation; termination and absconding treat it as not applicable
+- exit-interview appointment, completion, and summary are applicable only to resignation
 
 ## 6. Failure Cases
 - cross-tenant exit-case access -> not found

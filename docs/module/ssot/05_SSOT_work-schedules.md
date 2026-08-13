@@ -170,6 +170,8 @@ Live HTTP surfaces:
 - restoring a schedule does not automatically mark it as default
 - schedule day rows must be consistent with the selected schedule type
 - named day breaks support start/end times, duration, ordering, and `autoApplyOnLogout`
+- `autoApplyOnLogout` makes a break eligible for logout review when its configured time range falls within the employee session; a completed actual break does not have to overlap that scheduled time window
+- attendance fulfils eligible logout breaks by the sequence of completed positive-duration breaks, while retaining the actual timestamps as the attendance record
 - named breaks must not overlap and must remain within the configured working window
 - schedule-level full-day and half-day minimums are the default attendance classification thresholds for all working days
 - `break_allowance_minutes` is a non-negative schedule-level cap on recorded break time that may be credited toward attendance classification

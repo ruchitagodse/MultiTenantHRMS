@@ -61,6 +61,7 @@ An exit must not appear complete only because a user moved a status manually.
 Completion requires:
 - confirmed last working day
 - mandatory clearance completion
+- mandatory HRMS/attendance access deprovisioning
 - settlement readiness per policy
 - required exit-document readiness per policy
 
