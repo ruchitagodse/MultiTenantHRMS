@@ -16,6 +16,7 @@ import type { Membership, ModuleRoleRegistry } from './membership-types';
 type MembershipAccessWorkspaceProps = { initialMembership: Membership; registry: ModuleRoleRegistry; initialTab: MembershipAccessTab };
 
 export function MembershipAccessWorkspace({ initialMembership, registry, initialTab }: MembershipAccessWorkspaceProps) {
+  const [membership, setMembership] = useState(initialMembership);
   const [activeTab, setActiveTab] = useState<MembershipAccessTab>(initialTab);
 
   useEffect(() => {
@@ -37,7 +38,9 @@ export function MembershipAccessWorkspace({ initialMembership, registry, initial
     setActiveTab(tab);
   };
 
-  const refresh = () => { window.location.reload(); };
+  const updateMembership = (changes: Partial<Membership>) => {
+    setMembership((current) => ({ ...current, ...changes }));
+  };
 
-  return <div className="space-y-6"><MembershipAccessHeader membership={initialMembership} /><MembershipAccessTabs activeTab={activeTab} onChange={changeTab} />{activeTab === 'overview' ? <MembershipOverviewTab membership={initialMembership} registry={registry} /> : null}{activeTab === 'login' ? <MembershipLoginAccessTab membership={initialMembership} onChanged={refresh} /> : null}{activeTab === 'role' ? <MembershipRoleTab membership={initialMembership} onChanged={refresh} /> : null}{activeTab === 'hire' ? <MembershipModuleAccessTab membership={initialMembership} registry={registry} onChanged={refresh} /> : null}</div>;
+  return <div className="space-y-6"><MembershipAccessHeader membership={membership} /><MembershipAccessTabs activeTab={activeTab} onChange={changeTab} />{activeTab === 'overview' ? <MembershipOverviewTab membership={membership} registry={registry} /> : null}{activeTab === 'login' ? <MembershipLoginAccessTab membership={membership} onChanged={updateMembership} /> : null}{activeTab === 'role' ? <MembershipRoleTab membership={membership} onChanged={updateMembership} /> : null}{activeTab === 'hire' ? <MembershipModuleAccessTab membership={membership} registry={registry} onChanged={updateMembership} /> : null}</div>;
 }

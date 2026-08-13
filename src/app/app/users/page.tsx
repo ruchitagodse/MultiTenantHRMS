@@ -10,11 +10,12 @@ export default async function TenantUsersPage({ searchParams }: { searchParams?:
   const query = (await searchParams) ?? {};
   const initialAccess = await listEmployeeAccess(session.tenantId, session, {
     search: typeof query.search === 'string' ? query.search : '',
-    status: typeof query.status === 'string' ? query.status as 'all' | 'no_access' : 'all',
+    status: typeof query.status === 'string' ? query.status as 'all' | 'no_access' : 'active',
+    role: typeof query.role === 'string' ? query.role as 'all' | 'employee' | 'tenant_admin' : 'all',
     page: Number(typeof query.page === 'string' ? query.page : 1),
     pageSize: Number(typeof query.pageSize === 'string' ? query.pageSize : 10)
   });
   return (
-    <MembershipManager initialRows={initialAccess.rows} initialPagination={initialAccess.pagination} />
+    <MembershipManager initialRows={initialAccess.rows} initialPagination={initialAccess.pagination} initialSummary={initialAccess.summary} />
   );
 }

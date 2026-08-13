@@ -29,13 +29,18 @@ export async function GET(request: NextRequest) {
     }
 
     const url = new URL(request.url);
-    const rawStatus = url.searchParams.get('status') ?? 'all';
+    const rawStatus = url.searchParams.get('status') ?? 'active';
+    const rawRole = url.searchParams.get('role') ?? 'all';
+    const role = rawRole === 'all' || rawRole === 'employee' || rawRole === 'tenant_admin'
+      ? rawRole
+      : 'all';
     const status = rawStatus === 'all' || rawStatus === 'no_access' || Object.values(MembershipStatus).includes(rawStatus as MembershipStatus)
       ? rawStatus as MembershipStatus | 'all' | 'no_access'
-      : 'all';
+      : 'active';
     const result = await listEmployeeAccess(tenant.tenantId, session, {
       search: url.searchParams.get('search') ?? '',
       status,
+      role,
       page: Number(url.searchParams.get('page') ?? 1),
       pageSize: Number(url.searchParams.get('pageSize') ?? 10)
     });

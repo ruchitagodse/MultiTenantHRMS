@@ -1155,32 +1155,12 @@ export function UnifiedShell({
                 </div>
               </div>
             </div>
-            {routePending ? (
-              <div className="mt-2 flex items-center gap-2 text-xs font-medium text-[color:var(--text-muted)]">
-                <span
-                  className="inline-block h-3.5 w-3.5 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
-                  aria-hidden="true"
-                />
-                Opening page...
-              </div>
-            ) : null}
           </header>
 
           <div className="relative bg-[#f4f7fb] p-4 md:p-5">
-            {routePending ? (
-              <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#f4f7fb]/55 backdrop-blur-[1px]">
-                <div className="flex items-center gap-3 rounded-full border border-[color:var(--border)] bg-white px-4 py-2 text-sm font-medium text-[color:var(--text-muted)] shadow-sm">
-                  <span
-                    className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[color:var(--brand)] border-r-transparent"
-                    aria-hidden="true"
-                  />
-                  Loading...
-                </div>
-              </div>
-            ) : null}
             <div
               className={`space-y-4 transition-opacity duration-150 ${
-                routePending ? 'pointer-events-none opacity-40' : 'opacity-100'
+                routePending ? 'pointer-events-none' : 'opacity-100'
               }`}
             >
               {showWorkspaceIntro ? (
