@@ -406,7 +406,7 @@ export function ExitCasesWorkspace({
         form.append('title', `Evidence - ${action} - ${itemId}`);
         form.append('description', `Clearance evidence for exit case ${selectedCaseId}`);
         form.append('visibleToEmployee', 'false');
-        form.append('documentKind', 'policy');
+        form.append('documentKind', 'exit');
 
         const response = await fetch('/api/tenant/hr-documents', {
           method: 'POST',

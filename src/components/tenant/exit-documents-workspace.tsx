@@ -89,7 +89,7 @@ export function ExitDocumentsWorkspace({ exitCaseId, onBack }: { exitCaseId: str
         form.append('title', documentType.replaceAll('_', ' '));
         form.append('description', `Exit case ${exitCaseId}: ${documentType.replaceAll('_', ' ')}`);
         form.append('visibleToEmployee', 'false');
-        form.append('documentKind', 'policy');
+        form.append('documentKind', 'exit');
 
         const response = await fetch('/api/tenant/hr-documents', {
           method: 'POST',
