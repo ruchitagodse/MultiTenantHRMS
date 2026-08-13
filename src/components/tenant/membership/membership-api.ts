@@ -1,4 +1,9 @@
-import type { Membership, ModuleRoleAssignment, ModuleRoleRegistry } from './membership-types';
+import type {
+  EmployeeLoginSettings,
+  Membership,
+  ModuleRoleAssignment,
+  ModuleRoleRegistry
+} from './membership-types';
 
 const getErrorMessage = (body: unknown) => {
   if (typeof body === 'object' && body !== null && 'error' in body) {
@@ -39,6 +44,20 @@ export const disableMembership = (membershipId: string) =>
   requestMembershipJson<{ membership: Membership }>(`/api/tenant/memberships/${membershipId}`, {
     method: 'DELETE'
   });
+
+export const updateEmployeeLoginSettings = (
+  employeeId: string,
+  input: Omit<EmployeeLoginSettings, 'accountStateLabel'> & {
+    loginPassword?: string;
+  }
+) =>
+  requestMembershipJson<{ employee: { settings: EmployeeLoginSettings } }>(
+    `/api/tenant/employees/${employeeId}/settings`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(input)
+    }
+  );
 
 export const updateModuleRoles = (membershipId: string, moduleKey: string, roleKeys: string[]) =>
   requestMembershipJson<{ moduleRoles: ModuleRoleAssignment[] }>(

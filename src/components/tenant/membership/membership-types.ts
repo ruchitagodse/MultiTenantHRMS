@@ -20,6 +20,17 @@ export type Membership = {
   moduleRoles?: ModuleRoleAssignment[];
 };
 
+export type EmployeeLoginSettings = {
+  loginAccessEnabled: boolean;
+  accountStateLabel: string;
+  loginEmail: string | null;
+  loginRole: 'tenant_admin' | 'employee' | null;
+  allowPasswordLogin: boolean;
+  allowGoogleLogin: boolean;
+  allowMicrosoftLogin: boolean;
+  timezone: string | null;
+};
+
 export type ModuleRoleAssignment = {
   id: string;
   moduleKey: string;

@@ -11,11 +11,11 @@ import { MembershipModuleAccessTab } from './membership-module-access-tab';
 import { MembershipOverviewTab } from './membership-overview-tab';
 import { MembershipRoleTab } from './membership-role-tab';
 import { isMembershipAccessTab } from './membership-types';
-import type { Membership, ModuleRoleRegistry } from './membership-types';
+import type { EmployeeLoginSettings, Membership, ModuleRoleRegistry } from './membership-types';
 
-type MembershipAccessWorkspaceProps = { initialMembership: Membership; registry: ModuleRoleRegistry; initialTab: MembershipAccessTab };
+type MembershipAccessWorkspaceProps = { initialMembership: Membership; registry: ModuleRoleRegistry; initialTab: MembershipAccessTab; employeeId: string | null; employeeSettings: EmployeeLoginSettings | null };
 
-export function MembershipAccessWorkspace({ initialMembership, registry, initialTab }: MembershipAccessWorkspaceProps) {
+export function MembershipAccessWorkspace({ initialMembership, registry, initialTab, employeeId, employeeSettings }: MembershipAccessWorkspaceProps) {
   const [membership, setMembership] = useState(initialMembership);
   const [activeTab, setActiveTab] = useState<MembershipAccessTab>(initialTab);
 
@@ -42,5 +42,5 @@ export function MembershipAccessWorkspace({ initialMembership, registry, initial
     setMembership((current) => ({ ...current, ...changes }));
   };
 
-  return <div className="space-y-6"><MembershipAccessHeader membership={membership} /><MembershipAccessTabs activeTab={activeTab} onChange={changeTab} />{activeTab === 'overview' ? <MembershipOverviewTab membership={membership} registry={registry} /> : null}{activeTab === 'login' ? <MembershipLoginAccessTab membership={membership} onChanged={updateMembership} /> : null}{activeTab === 'role' ? <MembershipRoleTab membership={membership} onChanged={updateMembership} /> : null}{activeTab === 'hire' ? <MembershipModuleAccessTab membership={membership} registry={registry} onChanged={updateMembership} /> : null}</div>;
+  return <div className="space-y-6"><MembershipAccessHeader membership={membership} /><MembershipAccessTabs activeTab={activeTab} onChange={changeTab} />{activeTab === 'overview' ? <MembershipOverviewTab membership={membership} registry={registry} /> : null}{activeTab === 'login' ? <MembershipLoginAccessTab membership={membership} employeeId={employeeId} employeeSettings={employeeSettings} onChanged={updateMembership} /> : null}{activeTab === 'role' ? <MembershipRoleTab membership={membership} onChanged={updateMembership} /> : null}{activeTab === 'hire' ? <MembershipModuleAccessTab membership={membership} registry={registry} onChanged={updateMembership} /> : null}</div>;
 }
