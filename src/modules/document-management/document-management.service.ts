@@ -323,6 +323,7 @@ export const listTenantDocuments = async (
     visibleToEmployee?: boolean;
     page?: number;
     pageSize?: number;
+    excludeExitDocuments?: boolean;
   } = {}
 ) => {
   assertTenantScope(tenantId, session);
@@ -344,6 +345,32 @@ export const listTenantDocuments = async (
               { title: { contains: search, mode: 'insensitive' as const } },
               { fileName: { contains: search, mode: 'insensitive' as const } },
               { description: { contains: search, mode: 'insensitive' as const } }
+            ]
+        }
+      ]
+      : []),
+    ...(options.excludeExitDocuments
+      ? [
+          { exitDocuments: { none: {} } },
+          { clearanceAssets: { none: {} } },
+          { clearanceDepartments: { none: {} } },
+          { clearanceAccesses: { none: {} } },
+          { clearanceEvidence: { none: {} } },
+          {
+            NOT: [
+              { description: { contains: 'exit case', mode: 'insensitive' as const } },
+              {
+                description: {
+                  contains: 'auto-generated exit document',
+                  mode: 'insensitive' as const
+                }
+              },
+              {
+                description: {
+                  contains: 'clearance evidence for exit case',
+                  mode: 'insensitive' as const
+                }
+              }
             ]
           }
         ]

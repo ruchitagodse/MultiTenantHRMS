@@ -87,6 +87,7 @@ Required UI surfaces:
 - only tenant admins may create, update, or remove HR Policies in v1
 - employees may only list/view HR Policies for their own tenant
 - employee-specific documents remain separate and owned by employee-domain flows
+- exit-case and clearance-generated documents remain owned by the Exit workspace and are excluded from HR Policies listings, including search, counts, and pagination
 - archived HR Policies are excluded from active tenant and ESS listings
 - updates to a policy must preserve prior versions for history views
 - cross-tenant HR Policies access must return not found

@@ -12,7 +12,7 @@ import {
 } from '@/modules/document-management';
 import { ForbiddenError, ValidationError } from '@/shared/errors';
 
-const hrDocumentKindSchema = z.enum(['policy', 'handbook', 'hr_notice']);
+const hrDocumentKindSchema = z.enum(['policy', 'handbook', 'hr_notice', 'exit']);
 
 const createHrDocumentSchema = z.object({
   tenantId: z.string().min(1),
@@ -71,7 +71,7 @@ const decorateWithKind = <
   fallbackKind: z.infer<typeof hrDocumentKindSchema> = 'policy'
 ) => {
   const description = normalizeValue(document.description);
-  const matchedKind = description?.match(/\[(policy|handbook|hr_notice)\]\s*$/i)?.[1];
+  const matchedKind = description?.match(/\[(policy|handbook|hr_notice|exit)\]\s*$/i)?.[1];
 
   return {
     ...document,
@@ -86,7 +86,7 @@ const appendKindTag = (
   documentKind: z.infer<typeof hrDocumentKindSchema>
 ) => {
   const normalized = normalizeValue(description) ?? '';
-  const withoutOldTag = normalized.replace(/\s*\[(policy|handbook|hr_notice)\]\s*$/i, '');
+  const withoutOldTag = normalized.replace(/\s*\[(policy|handbook|hr_notice|exit)\]\s*$/i, '');
 
   return normalizeValue(`${withoutOldTag}${withoutOldTag ? ' ' : ''}[${documentKind}]`);
 };
@@ -102,7 +102,10 @@ export const listHrDocuments = async (
   } = {}
 ) => {
   ensureTenantAdmin(tenantId, session);
-  const result = await listTenantDocuments(tenantId, session, options);
+  const result = await listTenantDocuments(tenantId, session, {
+    ...options,
+    excludeExitDocuments: true
+  });
   return {
     ...result,
     documents: result.documents.map((document) => decorateWithKind(document))
