@@ -1,4 +1,4 @@
-export const DEVICE_CLASSIFIER_VERSION = 1;
+export const DEVICE_CLASSIFIER_VERSION = 2;
 
 export type DeviceClass =
   | 'computer'
@@ -63,6 +63,10 @@ export const classifyDevice = (
     /windows|macos|macintosh|chrome os|cros|linux|x11/.test(platformHint) ||
     /win32|win64|macintel|linux|cros/.test(clientPlatform) ||
     /windows nt|macintosh|cros|x11/.test(userAgent);
+  const explicitComputerPlatform =
+    /windows|chrome os|cros/.test(platformHint) ||
+    /win32|win64|cros/.test(clientPlatform) ||
+    /windows nt|cros/.test(userAgent);
   const phoneSizedTouchscreen = Boolean(shortSide && shortSide <= 767 && hasTouch);
   const tabletSizedTouchscreen = Boolean(
     shortSide &&
@@ -105,7 +109,7 @@ export const classifyDevice = (
     };
   }
 
-  if (desktopPlatform && phoneSizedTouchscreen) {
+  if (desktopPlatform && phoneSizedTouchscreen && (!longSide || longSide < 1024)) {
     return {
       deviceClass: 'conflicting',
       version: DEVICE_CLASSIFIER_VERSION,
@@ -123,6 +127,14 @@ export const classifyDevice = (
       deviceClass: 'tablet',
       version: DEVICE_CLASSIFIER_VERSION,
       reasons: ['desktop_ipad_conflict', 'tablet_sized_touchscreen']
+    };
+  }
+
+  if (explicitComputerPlatform) {
+    return {
+      deviceClass: 'computer',
+      version: DEVICE_CLASSIFIER_VERSION,
+      reasons: ['explicit_computer_platform']
     };
   }
 

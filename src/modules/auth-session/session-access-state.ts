@@ -8,6 +8,7 @@ import type {
 import type { AppSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import { getRedis } from '@/shared/redis/redis';
+import { writeAuditEvent } from '@/shared/audit/audit-writer';
 
 type MembershipAccessState = {
   membershipId: string;
@@ -31,6 +32,7 @@ const MEMBERSHIP_ACCESS_KEY_PREFIX = 'auth:membership-access:';
 const TENANT_ACCESS_KEY_PREFIX = 'auth:tenant-access:';
 const PLATFORM_ADMIN_ACCESS_KEY_PREFIX = 'auth:platform-admin-access:';
 const ACCESS_STATE_TTL_SECONDS = 60 * 60 * 24 * 7;
+const DEVICE_SESSION_DENIAL_AUDIT_TTL_SECONDS = 5 * 60;
 
 const getMembershipAccessKey = (membershipId: string) =>
   `${MEMBERSHIP_ACCESS_KEY_PREFIX}${membershipId}`;
@@ -230,6 +232,70 @@ const isTenantSessionCurrent = (
   );
 };
 
+const isTenantSessionDeniedByDevicePolicy = (
+  session: Extract<AppSession, { scope: 'tenant' }>,
+  membershipState: MembershipAccessState | null,
+  tenantState: TenantAccessState | null
+) => Boolean(
+  membershipState &&
+    tenantState &&
+    membershipState.status === 'active' &&
+    membershipState.tenantId === session.tenantId &&
+    membershipState.role === session.role &&
+    tenantState.status === session.tenantStatus &&
+    (membershipState.deviceAccessPolicy ?? 'any_device') === 'computer_only' &&
+    session.deviceClass !== 'computer'
+);
+
+const writeRestrictedDeviceSessionAudit = async (
+  session: Extract<AppSession, { scope: 'tenant' }>
+) => {
+  const auditClaimKey = [
+    'auth:device-session-denial-audit',
+    session.membershipId,
+    session.userId,
+    session.deviceClass ?? 'unknown'
+  ].join(':');
+
+  try {
+    const redis = getRedis();
+    const claimed = await redis.set(
+      auditClaimKey,
+      '1',
+      'EX',
+      DEVICE_SESSION_DENIAL_AUDIT_TTL_SECONDS,
+      'NX'
+    );
+
+    if (claimed !== 'OK') {
+      return;
+    }
+  } catch {
+    // Continue with the audit write when Redis is unavailable.
+  }
+
+  await writeAuditEvent(prisma, {
+    tenantId: session.tenantId,
+    module: 'memberships-users',
+    action: 'device_restricted_session_denied',
+    entityType: 'membership',
+    entityId: session.membershipId,
+    summary: 'Existing restricted-device session was denied',
+    actor: {
+      userId: session.userId,
+      membershipId: session.membershipId,
+      role: session.role
+    },
+    metadata: {
+      deviceClass: session.deviceClass ?? 'unknown',
+      classifierVersion: session.deviceClassifierVersion ?? null,
+      classificationReasons: session.deviceClassificationReasons ?? []
+    }
+  }).catch(() => {
+    // Audit failures must not restore access to a restricted session.
+  });
+};
+
 const isPlatformSessionCurrent = (
   session: Extract<AppSession, { scope: 'platform' }>,
   platformAdminState: PlatformAdminAccessState | null
@@ -249,12 +315,19 @@ export const revalidateSessionAccess = async (
     getTenantAccessState(session.tenantId)
   ]);
 
-  return isTenantSessionCurrent(session, membershipState, tenantState)
-    ? session
-    : null;
+  if (isTenantSessionCurrent(session, membershipState, tenantState)) {
+    return session;
+  }
+
+  if (isTenantSessionDeniedByDevicePolicy(session, membershipState, tenantState)) {
+    await writeRestrictedDeviceSessionAudit(session);
+  }
+
+  return null;
 };
 
 export const sessionAccessStateUtils = {
   isPlatformSessionCurrent,
-  isTenantSessionCurrent
+  isTenantSessionCurrent,
+  isTenantSessionDeniedByDevicePolicy
 };

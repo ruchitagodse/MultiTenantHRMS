@@ -605,7 +605,7 @@ export const resolveSessionFromCookieValue = async (
 ): Promise<AppSession | null> => {
   try {
     const session = await verifySessionCookie(cookieValue);
-    return revalidateSessionAccess(session);
+    return await revalidateSessionAccess(session);
   } catch {
     return null;
   }

@@ -172,9 +172,9 @@ export function AttendanceAuditWorkspace({
   return (
     <>
       <PageHeader
-        label="Attendance"
-        title="Tenant attendance audit log"
-        subtitle="A clean table of the important change data, with full technical details in a side drawer."
+        label="Audit"
+        title="Tenant activity audit log"
+        subtitle="Review attendance and device-access activity, with full technical details in a side drawer."
         actions={
           <Link
             href="/app/attendance"
@@ -238,7 +238,7 @@ export function AttendanceAuditWorkspace({
 
       <SectionCard
         title="Audit table"
-        description={`Showing the latest ${String(events.length)} tenant-side attendance event${events.length === 1 ? '' : 's'} recorded in ${timezone}.`}
+        description={`Showing the latest ${String(events.length)} tenant activity event${events.length === 1 ? '' : 's'} recorded in ${timezone}.`}
       >
         <div className="overflow-hidden rounded-[1.25rem] border border-[color:var(--border)] bg-white">
           <div className="overflow-x-auto">
@@ -304,7 +304,7 @@ export function AttendanceAuditWorkspace({
                 ) : (
                   <tr>
                     <td className="px-4 py-10 text-center text-sm text-[color:var(--text-muted)]" colSpan={6}>
-                      No tenant-side attendance audit events found.
+                      No tenant activity audit events found.
                     </td>
                   </tr>
                 )}
@@ -314,8 +314,7 @@ export function AttendanceAuditWorkspace({
         </div>
 
         <p className="mt-4 text-xs leading-6 text-[color:var(--text-soft)]">
-          Tenant-side only means session creation or correction, break creation or correction, and correction request review events.
-          Employee check-in, check-out, break start, and break end actions stay out of this viewer on purpose.
+          This viewer includes attendance activity, device-access setting changes, denied restricted-device logins, and blocked existing device sessions.
         </p>
       </SectionCard>
 

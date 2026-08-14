@@ -49,7 +49,7 @@ export function MembershipDeviceAccessCard({
 
   return (
     <>
-      <section className="surface-card w-full p-6">
+      <section className="surface-card relative w-full overflow-hidden p-6">
         <p className="section-label">Device access</p>
         <p className="mt-3 text-sm leading-6 text-[color:var(--text-muted)]">
           Control whether this user can sign in from phones and tablets.
@@ -97,6 +97,21 @@ export function MembershipDeviceAccessCard({
         ) : null}
         {message ? <p className="feedback-success mt-4">{message}</p> : null}
         {error ? <p className="feedback-error mt-4">{error}</p> : null}
+        {pending ? (
+          <div
+            className="absolute inset-0 z-20 flex items-center justify-center bg-white/75 p-6 backdrop-blur-[1px]"
+            role="status"
+            aria-live="polite"
+          >
+            <div className="flex items-center gap-3 rounded-full border border-[color:var(--border)] bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-lg">
+              <span
+                className="h-5 w-5 animate-spin rounded-full border-2 border-[color:var(--border)] border-t-[color:var(--brand)]"
+                aria-hidden="true"
+              />
+              Updating device access...
+            </div>
+          </div>
+        ) : null}
       </section>
 
       <ConfirmModal

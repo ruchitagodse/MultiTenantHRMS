@@ -24,6 +24,29 @@ describe('classifyDevice', () => {
     ).toMatchObject({ deviceClass: 'computer' });
   });
 
+  it('classifies a scaled 1280 by 720 Windows laptop as a computer', () => {
+    expect(
+      classifyDevice(
+        headers({
+          'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+          'sec-ch-ua-mobile': '?0',
+          'sec-ch-ua-platform': '"Windows"'
+        }),
+        {
+          screenWidth: 1280,
+          screenHeight: 720,
+          devicePixelRatio: 1.5,
+          maxTouchPoints: 0,
+          orientation: 'landscape-primary',
+          platform: 'Windows'
+        }
+      )
+    ).toMatchObject({
+      deviceClass: 'computer',
+      reasons: expect.arrayContaining(['explicit_computer_platform'])
+    });
+  });
+
   it('allows a computer-sized Windows touchscreen laptop', () => {
     expect(
       classifyDevice(

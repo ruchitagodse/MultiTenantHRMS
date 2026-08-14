@@ -23,6 +23,7 @@ import { measureAsync } from '@/shared/perf/timing';
 import { formatWorkSchedule, resolveWorkScheduleForEmployee } from '@/modules/work-schedules';
 import { notifyEvent } from '@/modules/notifications';
 import {
+  DEVICE_ACCESS_AUDIT_ACTIONS,
   TENANT_ATTENDANCE_AUDIT_ACTIONS,
   type AttendanceAuditEntityType,
   type TenantAttendanceAuditAction,
@@ -1867,10 +1868,24 @@ export const listTenantAttendanceAuditEvents = async (
   const auditEvents = await prisma.auditEvent.findMany({
     where: {
       tenantId: session.tenantId,
-      module: 'attendance',
-      action: {
-        in: [...TENANT_ATTENDANCE_AUDIT_ACTIONS]
-      },
+      OR: [
+        {
+          module: 'attendance',
+          action: {
+            in: TENANT_ATTENDANCE_AUDIT_ACTIONS.filter(
+              (candidate) => !DEVICE_ACCESS_AUDIT_ACTIONS.includes(
+                candidate as (typeof DEVICE_ACCESS_AUDIT_ACTIONS)[number]
+              )
+            )
+          }
+        },
+        {
+          module: 'memberships-users',
+          action: {
+            in: [...DEVICE_ACCESS_AUDIT_ACTIONS]
+          }
+        }
+      ],
       ...(action
         ? {
             action
@@ -1907,6 +1922,13 @@ export const listTenantAttendanceAuditEvents = async (
         .filter((employeeId): employeeId is string => Boolean(employeeId))
     )
   );
+  const membershipIds = Array.from(
+    new Set(
+      auditEvents
+        .filter((auditEvent) => auditEvent.entityType === 'membership')
+        .map((auditEvent) => auditEvent.entityId)
+    )
+  );
 
   const [users, employees] = await Promise.all([
     actorUserIds.length
@@ -1923,16 +1945,18 @@ export const listTenantAttendanceAuditEvents = async (
           }
         })
       : [],
-    employeeIds.length
+    employeeIds.length || membershipIds.length
       ? prisma.employee.findMany({
           where: {
-            id: {
-              in: employeeIds
-            },
-            tenantId: session.tenantId
+            tenantId: session.tenantId,
+            OR: [
+              ...(employeeIds.length ? [{ id: { in: employeeIds } }] : []),
+              ...(membershipIds.length ? [{ membershipId: { in: membershipIds } }] : [])
+            ]
           },
           select: {
             id: true,
+            membershipId: true,
             displayName: true,
             employeeCode: true
           }
@@ -1953,43 +1977,61 @@ export const listTenantAttendanceAuditEvents = async (
     employees.map((employee) => [
       employee.id,
       {
+        id: employee.id,
         displayName: employee.displayName,
         employeeCode: employee.employeeCode
       }
     ])
   );
+  const membershipEmployeeLookup = new Map(
+    employees
+      .filter((employee) => Boolean(employee.membershipId))
+      .map((employee) => [
+        employee.membershipId as string,
+        {
+          id: employee.id,
+          displayName: employee.displayName,
+          employeeCode: employee.employeeCode
+        }
+      ])
+  );
 
-  return auditEvents.map((auditEvent) => ({
-    id: auditEvent.id,
-    createdAt: auditEvent.createdAt,
-    action: auditEvent.action as TenantAttendanceAuditAction,
-    entityType: auditEvent.entityType as AttendanceAuditEntityType,
-    entityId: auditEvent.entityId,
-    summary: auditEvent.summary,
-    actorUserId: auditEvent.actorUserId,
-    actorDisplayName: actorLookup.get(auditEvent.actorUserId)?.displayName ?? null,
-    actorEmail: actorLookup.get(auditEvent.actorUserId)?.email ?? null,
-    actorMembershipId: auditEvent.actorMembershipId,
-    actorRole: auditEvent.actorRole,
-    correlationId: auditEvent.correlationId,
-    requestMethod: auditEvent.requestMethod,
-    requestPath: auditEvent.requestPath,
-    ipAddress: auditEvent.ipAddress,
-    userAgent: auditEvent.userAgent,
-    beforeData: auditEvent.beforeData,
-    afterData: auditEvent.afterData,
-    metadata: auditEvent.metadata,
-    businessDateKey: readJsonString(auditEvent.metadata, 'businessDateKey'),
-    employeeId: readJsonString(auditEvent.metadata, 'employeeId'),
-    employeeDisplayName:
-      employeeLookup.get(readJsonString(auditEvent.metadata, 'employeeId') ?? '')?.displayName ??
-      null,
-    employeeCode:
-      employeeLookup.get(readJsonString(auditEvent.metadata, 'employeeId') ?? '')?.employeeCode ??
-      null,
-    sessionId: readJsonString(auditEvent.metadata, 'sessionId'),
-    breakId: readJsonString(auditEvent.metadata, 'breakId')
-  }));
+  return auditEvents.map((auditEvent) => {
+    const metadataEmployeeId = readJsonString(auditEvent.metadata, 'employeeId');
+    const membershipEmployee =
+      auditEvent.entityType === 'membership'
+        ? membershipEmployeeLookup.get(auditEvent.entityId)
+        : null;
+    const employee = employeeLookup.get(metadataEmployeeId ?? '') ?? membershipEmployee;
+
+    return {
+      id: auditEvent.id,
+      createdAt: auditEvent.createdAt,
+      action: auditEvent.action as TenantAttendanceAuditAction,
+      entityType: auditEvent.entityType as AttendanceAuditEntityType,
+      entityId: auditEvent.entityId,
+      summary: auditEvent.summary,
+      actorUserId: auditEvent.actorUserId,
+      actorDisplayName: actorLookup.get(auditEvent.actorUserId)?.displayName ?? null,
+      actorEmail: actorLookup.get(auditEvent.actorUserId)?.email ?? null,
+      actorMembershipId: auditEvent.actorMembershipId,
+      actorRole: auditEvent.actorRole,
+      correlationId: auditEvent.correlationId,
+      requestMethod: auditEvent.requestMethod,
+      requestPath: auditEvent.requestPath,
+      ipAddress: auditEvent.ipAddress,
+      userAgent: auditEvent.userAgent,
+      beforeData: auditEvent.beforeData,
+      afterData: auditEvent.afterData,
+      metadata: auditEvent.metadata,
+      businessDateKey: readJsonString(auditEvent.metadata, 'businessDateKey'),
+      employeeId: metadataEmployeeId ?? employee?.id ?? null,
+      employeeDisplayName: employee?.displayName ?? null,
+      employeeCode: employee?.employeeCode ?? null,
+      sessionId: readJsonString(auditEvent.metadata, 'sessionId'),
+      breakId: readJsonString(auditEvent.metadata, 'breakId')
+    };
+  });
 };
 
 const resolveMonthScheduleContextMap = async (
