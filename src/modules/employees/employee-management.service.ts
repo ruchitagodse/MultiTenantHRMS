@@ -1611,16 +1611,19 @@ const formatEmployeeSettings = (employee: EmployeeSettingsRecord) => {
     allowGoogleLogin: employee.allowGoogleLogin,
     allowMicrosoftLogin: employee.allowMicrosoftLogin
   });
+  const resolvedLoginRole = employee.accessRole ?? employee.membership?.role ?? null;
+  const loginRole =
+    resolvedLoginRole === 'tenant_admin' || resolvedLoginRole === 'employee'
+      ? resolvedLoginRole
+      : null;
 
   return {
     loginAccessEnabled: hasAnyAllowedLoginMethod(employee),
     accountState,
     accountStateLabel: formatAccountStateLabel(accountState),
     loginEmail: employee.membership?.user.email ?? null,
-    loginRole: employee.accessRole ?? employee.membership?.role ?? null,
-    loginRoleLabel: formatMembershipRoleLabel(
-      employee.accessRole ?? employee.membership?.role ?? null
-    ),
+    loginRole,
+    loginRoleLabel: formatMembershipRoleLabel(loginRole),
     allowPasswordLogin: employee.allowPasswordLogin,
     allowGoogleLogin: employee.allowGoogleLogin,
     allowMicrosoftLogin: employee.allowMicrosoftLogin,
@@ -2144,9 +2147,8 @@ export const listEmployees = async (
       ).map((office) => office.id)
     : [];
 
-  const employeeWhere = {
-    where: {
-      tenantId: parsedInput.tenantId,
+  const employeeWhere: Prisma.EmployeeWhereInput = {
+    tenantId: parsedInput.tenantId,
       ...(parsedInput.includeArchived ? {} : { archivedAt: null }),
       ...(parsedInput.search
         ? {
@@ -2211,12 +2213,11 @@ export const listEmployees = async (
                 in: [...coreEmployeeStatusValues] as never
               }
             })
-    }
   };
   const [totalCount, employees] = await Promise.all([
-    prisma.employee.count(employeeWhere),
+    prisma.employee.count({ where: employeeWhere }),
     prisma.employee.findMany({
-      ...employeeWhere,
+      where: employeeWhere,
       select: employeeSummarySelect,
       orderBy: [{ employeeStatus: 'asc' }, { displayName: 'asc' }],
       skip: (parsedInput.page - 1) * parsedInput.pageSize,

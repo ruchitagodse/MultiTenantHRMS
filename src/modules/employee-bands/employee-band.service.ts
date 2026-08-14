@@ -890,7 +890,7 @@ export const getEmployeeBandHeadcountReport = async (
 
   const bandIds = await resolveReportBandIds(tenantId, filters);
   const pagination = resolveReportPagination(filters);
-  const where = {
+  const where: Prisma.EmployeeBandWhereInput = {
     tenantId,
     ...(bandIds ? { id: { in: bandIds } } : {}),
     ...(filters.status && filters.status !== 'all' ? { status: filters.status } : {})
@@ -1007,7 +1007,7 @@ export const listEmployeeBandMovements = async (
   const bandIds = await resolveReportBandIds(tenantId, filters);
   const search = normalizeOptionalString(filters.search);
   const pagination = resolveReportPagination(filters);
-  const where = {
+  const where: Prisma.EmployeeBandAssignmentWhereInput = {
     tenantId,
     ...(bandIds ? { employeeBandId: { in: bandIds } } : {}),
     ...(filters.fromDate || filters.toDate
@@ -1019,19 +1019,21 @@ export const listEmployeeBandMovements = async (
         }
       : {}),
     employee: {
-      ...(filters.includeArchived ? {} : { archivedAt: null }),
-      ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
-      ...(filters.officeId ? { officeId: filters.officeId } : {}),
-      ...buildEmployeeStatusFilter(filters.employeeStatus),
-      ...(search
-        ? {
-            OR: [
-              { displayName: { contains: search, mode: 'insensitive' } },
-              { email: { contains: search, mode: 'insensitive' } },
-              { employeeCode: { contains: search, mode: 'insensitive' } }
-            ]
-          }
-        : {})
+      is: {
+        ...(filters.includeArchived ? {} : { archivedAt: null }),
+        ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
+        ...(filters.officeId ? { officeId: filters.officeId } : {}),
+        ...buildEmployeeStatusFilter(filters.employeeStatus),
+        ...(search
+          ? {
+              OR: [
+                { displayName: { contains: search, mode: 'insensitive' } },
+                { email: { contains: search, mode: 'insensitive' } },
+                { employeeCode: { contains: search, mode: 'insensitive' } }
+              ]
+            }
+          : {})
+      }
     }
   };
   const total = await prisma.employeeBandAssignment.count({ where });

@@ -14,13 +14,24 @@ type MembershipLoginAccessTabProps = {
   onChanged: (changes: Partial<Membership>) => void;
 };
 
+type LoginAccessForm = {
+  loginAccessEnabled: boolean;
+  loginEmail: string;
+  loginRole: 'tenant_admin' | 'employee';
+  allowPasswordLogin: boolean;
+  allowGoogleLogin: boolean;
+  allowMicrosoftLogin: boolean;
+  timezone: string;
+  loginPassword: string;
+};
+
 export function MembershipLoginAccessTab({
   membership,
   employeeId,
   employeeSettings,
   onChanged
 }: MembershipLoginAccessTabProps) {
-  const [form, setForm] = useState(() => ({
+  const [form, setForm] = useState<LoginAccessForm>(() => ({
     loginAccessEnabled: employeeSettings?.loginAccessEnabled ?? membership.status === 'active',
     loginEmail: employeeSettings?.loginEmail ?? membership.user.email,
     loginRole: employeeSettings?.loginRole === 'tenant_admin' ? 'tenant_admin' : 'employee',
@@ -181,7 +192,7 @@ export function MembershipLoginAccessTab({
             <div className="grid gap-4 md:grid-cols-2">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 App role
-                <select value={form.loginRole} onChange={(event) => { updateForm({ loginRole: event.target.value }); }} className="control-input">
+                <select value={form.loginRole} onChange={(event) => { updateForm({ loginRole: event.target.value === 'tenant_admin' ? 'tenant_admin' : 'employee' }); }} className="control-input">
                   <option value="employee">Employee</option>
                   <option value="tenant_admin">Tenant admin</option>
                 </select>

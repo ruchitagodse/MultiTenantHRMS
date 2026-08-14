@@ -38,7 +38,7 @@ export default async function MembershipAccessPage({ params, searchParams }: Acc
     : null;
   const employeeSettings =
     employeeSettingsData && 'settings' in employeeSettingsData
-      ? employeeSettingsData.settings
+      ? employeeSettingsData.settings ?? null
       : null;
 
   return <MembershipAccessWorkspace initialMembership={membership} registry={registry} initialTab={getTab(query.tab)} employeeId={linkedEmployee?.id ?? null} employeeSettings={employeeSettings} />;
