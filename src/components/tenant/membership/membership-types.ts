@@ -4,7 +4,7 @@ export type Membership = {
   userId: string;
   role: 'tenant_admin' | 'employee' | 'platform_admin';
   status: 'active' | 'invited' | 'disabled' | 'archived';
-  deviceAccessPolicy: 'any_device' | 'computer_only';
+  desktopOnlyAttendanceActions: AttendanceDeviceAction[];
   createdAt: string | Date;
   updatedAt: string | Date;
   user: {
@@ -20,6 +20,12 @@ export type Membership = {
   } | null;
   moduleRoles?: ModuleRoleAssignment[];
 };
+
+export type AttendanceDeviceAction =
+  | 'check_in'
+  | 'check_out'
+  | 'break_start'
+  | 'break_end';
 
 export type EmployeeLoginSettings = {
   loginAccessEnabled: boolean;

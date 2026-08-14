@@ -35,11 +35,11 @@ export function MembershipOverviewTab({
             </dd>
           </div>
           <div>
-            <dt className="text-[color:var(--text-muted)]">Device access</dt>
+            <dt className="text-[color:var(--text-muted)]">Computer-only attendance actions</dt>
             <dd className="mt-1 font-semibold text-slate-900">
-              {membership.deviceAccessPolicy === 'computer_only'
-                ? 'Computer only'
-                : 'Any device'}
+              {membership.desktopOnlyAttendanceActions.length
+                ? `${membership.desktopOnlyAttendanceActions.length} selected`
+                : 'None'}
             </dd>
           </div>
         </dl>

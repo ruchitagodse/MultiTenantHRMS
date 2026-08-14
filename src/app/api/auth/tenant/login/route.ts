@@ -4,7 +4,6 @@ import {
   createSessionCookie,
   createSessionFromIdentity
 } from '@/modules/auth-session';
-import { classifyDevice } from '@/modules/auth-session/device-classification';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { logger } from '@/shared/logging/logger';
 import { toErrorResponse } from '@/shared/http/error-response';
@@ -14,18 +13,8 @@ import {
   runWithRequestContext
 } from '@/shared/request/request-context';
 
-const clientDeviceSignalsSchema = z.object({
-  screenWidth: z.number().positive().max(20000).nullable().optional(),
-  screenHeight: z.number().positive().max(20000).nullable().optional(),
-  devicePixelRatio: z.number().positive().max(20).nullable().optional(),
-  maxTouchPoints: z.number().int().min(0).max(100).nullable().optional(),
-  orientation: z.string().trim().max(80).nullable().optional(),
-  platform: z.string().trim().max(160).nullable().optional()
-}).optional();
-
 const tenantLoginSchema = z.object({
-  idToken: z.string().min(1),
-  deviceSignals: clientDeviceSignalsSchema
+  idToken: z.string().min(1)
 });
 
 export async function POST(request: NextRequest) {
@@ -45,15 +34,10 @@ export async function POST(request: NextRequest) {
           throw new ValidationError('Tenant context is required for tenant login');
         }
 
-        const deviceClassification = classifyDevice(
-          request.headers,
-          body.deviceSignals
-        );
         const session = await createSessionFromIdentity({
           routeScope: 'tenant',
           idToken: body.idToken,
-          tenantId: tenant.tenantId,
-          deviceClassification
+          tenantId: tenant.tenantId
         });
         const response = NextResponse.json({
           session,
@@ -64,8 +48,7 @@ export async function POST(request: NextRequest) {
         logger.info({
           service: 'auth-session',
           message: 'Tenant login succeeded',
-          tenantId: tenant.tenantId,
-          deviceClass: deviceClassification.deviceClass
+          tenantId: tenant.tenantId
         });
 
         return response;

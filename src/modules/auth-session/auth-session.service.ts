@@ -13,7 +13,6 @@ import type {
   IdentityProvider,
   VerifiedIdentity
 } from '@/modules/auth-session/types';
-import type { DeviceClassification } from '@/modules/auth-session/device-classification';
 import {
   revalidateSessionAccess,
   writeMembershipAccessState,
@@ -22,13 +21,11 @@ import {
 } from '@/modules/auth-session/session-access-state';
 import { prisma } from '@/shared/db/prisma';
 import {
-  DeviceNotAllowedError,
   ForbiddenError,
   UnauthorizedError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
 import { deriveTenantOnboardingState } from '@/modules/tenant-onboarding';
-import { writeAuditEvent } from '@/shared/audit/audit-writer';
 
 const normalizeProvider = (provider?: string): IdentityProvider => {
   if (provider === 'google.com' || provider === 'microsoft.com') {
@@ -367,8 +364,7 @@ const createPlatformSession = async (
 
 const createTenantSession = async (
   identity: VerifiedIdentity,
-  tenantId: string,
-  deviceClassification: DeviceClassification
+  tenantId: string
 ): Promise<AppSession> => {
   assertTenantProviderSupported(identity.provider);
   const normalizedIdentityEmail = normalizeEmail(identity.email);
@@ -465,42 +461,6 @@ const createTenantSession = async (
     throw new ForbiddenError('Tenant is not active');
   }
 
-  if (
-    membership.deviceAccessPolicy === 'computer_only' &&
-    deviceClassification.deviceClass !== 'computer'
-  ) {
-    await writeAuditEvent(prisma, {
-      tenantId: membership.tenantId,
-      module: 'memberships-users',
-      action: 'device_restricted_login_denied',
-      entityType: 'membership',
-      entityId: membership.id,
-      summary: 'Computer-only membership login was denied',
-      actor: {
-        userId: user.id,
-        membershipId: membership.id,
-        role: membership.role
-      },
-      metadata: {
-        deviceClass: deviceClassification.deviceClass,
-        classifierVersion: deviceClassification.version,
-        classificationReasons: deviceClassification.reasons
-      }
-    }).catch((error: unknown) => {
-      logger.error({
-        service: 'auth-session',
-        message: 'Unable to write denied device login audit event',
-        membershipId: membership.id,
-        error: error instanceof Error ? error.message : 'unknown'
-      });
-    });
-
-    throw new DeviceNotAllowedError(undefined, {
-      deviceClass: deviceClassification.deviceClass,
-      classificationReasons: deviceClassification.reasons
-    });
-  }
-
   assertTenantScopeAllowed(membership.role);
 
   approvedEmployee =
@@ -554,7 +514,7 @@ const createTenantSession = async (
       tenantId: membership.tenantId,
       role: membership.role,
       status: membership.status,
-      deviceAccessPolicy: membership.deviceAccessPolicy
+      desktopOnlyAttendanceActions: membership.desktopOnlyAttendanceActions
     }),
     writeTenantAccessState({
       tenantId: membership.tenantId,
@@ -573,10 +533,7 @@ const createTenantSession = async (
     tenantStatus: membership.tenant.status,
     onboardingCompleted,
     onboardingState,
-    onboardingAccessAllowed,
-    deviceClass: deviceClassification.deviceClass,
-    deviceClassifierVersion: deviceClassification.version,
-    deviceClassificationReasons: deviceClassification.reasons
+    onboardingAccessAllowed
   };
 };
 
@@ -589,11 +546,7 @@ export const createSessionFromIdentity = async (
     return createPlatformSession(identity);
   }
 
-  return await createTenantSession(
-    identity,
-    input.tenantId,
-    input.deviceClassification
-  );
+  return await createTenantSession(identity, input.tenantId);
 };
 
 export const verifySessionCookie = async (

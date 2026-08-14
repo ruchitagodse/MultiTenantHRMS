@@ -314,7 +314,7 @@ export function AttendanceAuditWorkspace({
         </div>
 
         <p className="mt-4 text-xs leading-6 text-[color:var(--text-soft)]">
-          This viewer includes attendance activity, device-access setting changes, denied restricted-device logins, and blocked existing device sessions.
+          This viewer includes attendance activity, device-restriction setting changes, and denied restricted-device attendance actions.
         </p>
       </SectionCard>
 

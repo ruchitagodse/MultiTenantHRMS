@@ -1,5 +1,5 @@
 import {
-  DeviceAccessPolicy,
+  AttendanceDeviceAction,
   MembershipRole,
   MembershipStatus
 } from '@prisma/client';
@@ -38,7 +38,10 @@ const updateMembershipRoleSchema = z.object({
 const updateMembershipDeviceAccessSchema = z.object({
   membershipId: z.string().min(1),
   tenantId: z.string().min(1),
-  deviceAccessPolicy: z.nativeEnum(DeviceAccessPolicy)
+  desktopOnlyAttendanceActions: z
+    .array(z.nativeEnum(AttendanceDeviceAction))
+    .max(4)
+    .transform((actions) => Array.from(new Set(actions)))
 });
 
 const provisionTenantAccessSchema = z.object({
@@ -189,7 +192,7 @@ const formatMembership = (
     userId: string;
     role: MembershipRole;
     status: MembershipStatus;
-    deviceAccessPolicy: DeviceAccessPolicy;
+    desktopOnlyAttendanceActions: AttendanceDeviceAction[];
     createdAt: Date;
     updatedAt: Date;
     user: {
@@ -210,7 +213,7 @@ const formatMembership = (
   userId: membership.userId,
   role: membership.role,
   status: membership.status,
-  deviceAccessPolicy: membership.deviceAccessPolicy,
+  desktopOnlyAttendanceActions: membership.desktopOnlyAttendanceActions,
   createdAt: membership.createdAt,
   updatedAt: membership.updatedAt,
   user: {
@@ -840,7 +843,7 @@ export const updateMembershipDeviceAccess = async (
         id: membership.id
       },
       data: {
-        deviceAccessPolicy: parsedInput.deviceAccessPolicy
+        desktopOnlyAttendanceActions: parsedInput.desktopOnlyAttendanceActions
       },
       include: {
         user: true,
@@ -851,20 +854,20 @@ export const updateMembershipDeviceAccess = async (
     await writeAuditEvent(transaction, {
       tenantId: parsedInput.tenantId,
       module: 'memberships-users',
-      action: 'device_access_policy_updated',
+      action: 'attendance_device_policy_updated',
       entityType: 'membership',
       entityId: membership.id,
-      summary: 'Membership device access policy updated',
+      summary: 'Attendance device restrictions updated',
       actor: {
         userId: ctx.userId,
         membershipId: ctx.scope === 'tenant' ? ctx.membershipId : null,
         role: ctx.role
       },
       beforeData: {
-        deviceAccessPolicy: membership.deviceAccessPolicy
+        desktopOnlyAttendanceActions: membership.desktopOnlyAttendanceActions
       },
       afterData: {
-        deviceAccessPolicy: updated.deviceAccessPolicy
+        desktopOnlyAttendanceActions: updated.desktopOnlyAttendanceActions
       },
       metadata: {
         targetUserId: membership.userId
@@ -879,7 +882,7 @@ export const updateMembershipDeviceAccess = async (
     tenantId: updatedMembership.tenantId,
     role: updatedMembership.role,
     status: updatedMembership.status,
-    deviceAccessPolicy: updatedMembership.deviceAccessPolicy
+    desktopOnlyAttendanceActions: updatedMembership.desktopOnlyAttendanceActions
   });
 
   return formatMembership(updatedMembership);

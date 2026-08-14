@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { withAttendanceDeviceSignals } from '@/components/ess/attendance-device-signals';
 import type { getTodayAttendance } from '@/modules/attendance';
 import {
   EssAttendanceStatusProvider,
@@ -160,9 +161,9 @@ function useEndBreakAction() {
       try {
         const response = await requestJson<{ attendance: AttendanceEntry }>(
           '/api/tenant/attendance/breaks/end',
-          {
+          withAttendanceDeviceSignals({
             method: 'POST'
-          }
+          })
         );
 
         setAttendance(response.attendance);

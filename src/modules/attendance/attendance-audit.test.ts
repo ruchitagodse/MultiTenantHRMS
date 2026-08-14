@@ -162,8 +162,8 @@ describe('listTenantAttendanceAuditEvents', () => {
             action: {
               in: expect.arrayContaining([
                 'device_access_policy_updated',
-                'device_restricted_login_denied',
-                'device_restricted_session_denied'
+                'attendance_device_policy_updated',
+                'attendance_device_action_denied'
               ])
             }
           })
@@ -181,7 +181,7 @@ describe('listTenantAttendanceAuditEvents', () => {
       {
         id: 'audit-device-1',
         createdAt: new Date('2026-08-14T08:30:00.000Z'),
-        action: 'device_access_policy_updated',
+        action: 'attendance_device_policy_updated',
         entityType: 'membership',
         entityId: 'membership_employee_1',
         summary: 'Membership device access policy updated',
@@ -193,8 +193,8 @@ describe('listTenantAttendanceAuditEvents', () => {
         requestPath: '/api/tenant/memberships/membership_employee_1/device-access',
         ipAddress: '203.0.113.10',
         userAgent: 'Vitest',
-        beforeData: { deviceAccessPolicy: 'any_device' },
-        afterData: { deviceAccessPolicy: 'computer_only' },
+        beforeData: { desktopOnlyAttendanceActions: [] },
+        afterData: { desktopOnlyAttendanceActions: ['check_in'] },
         metadata: { targetUserId: 'employee_user_1' }
       }
     ]);
@@ -211,12 +211,12 @@ describe('listTenantAttendanceAuditEvents', () => {
     ]);
 
     const events = await listTenantAttendanceAuditEvents(session, {
-      action: 'device_access_policy_updated'
+      action: 'attendance_device_policy_updated'
     });
 
     expect(events).toEqual([
       expect.objectContaining({
-        action: 'device_access_policy_updated',
+        action: 'attendance_device_policy_updated',
         entityType: 'membership',
         employeeId: 'emp-1',
         employeeDisplayName: 'Employee User',

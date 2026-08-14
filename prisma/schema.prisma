@@ -26,9 +26,11 @@ enum MembershipStatus {
   archived
 }
 
-enum DeviceAccessPolicy {
-  any_device
-  computer_only
+enum AttendanceDeviceAction {
+  check_in
+  check_out
+  break_start
+  break_end
 }
 
 enum ModuleRoleAssignmentStatus {
@@ -1674,7 +1676,7 @@ model Membership {
   userId             String             @map("user_id")
   role               MembershipRole
   status             MembershipStatus   @default(invited)
-  deviceAccessPolicy DeviceAccessPolicy @default(any_device) @map("device_access_policy")
+  desktopOnlyAttendanceActions AttendanceDeviceAction[] @default([]) @map("desktop_only_attendance_actions")
   archivedAt         DateTime?          @map("archived_at")
   createdAt          DateTime           @default(now()) @map("created_at")
   updatedAt          DateTime           @updatedAt @map("updated_at")

@@ -1,5 +1,5 @@
 import {
-  DeviceAccessPolicy,
+  AttendanceDeviceAction,
   MembershipRole,
   MembershipStatus,
   ModuleRoleAssignmentStatus
@@ -177,7 +177,7 @@ const formatMembershipWithRoles = (membership: {
   userId: string;
   role: MembershipRole;
   status: MembershipStatus;
-  deviceAccessPolicy: DeviceAccessPolicy;
+  desktopOnlyAttendanceActions: AttendanceDeviceAction[];
   createdAt: Date;
   updatedAt: Date;
   user: {
@@ -209,7 +209,7 @@ const formatMembershipWithRoles = (membership: {
   userId: membership.userId,
   role: membership.role,
   status: membership.status,
-  deviceAccessPolicy: membership.deviceAccessPolicy,
+  desktopOnlyAttendanceActions: membership.desktopOnlyAttendanceActions,
   createdAt: membership.createdAt,
   updatedAt: membership.updatedAt,
   user: membership.user,

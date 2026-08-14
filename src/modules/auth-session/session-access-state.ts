@@ -1,5 +1,5 @@
 import type {
-  DeviceAccessPolicy,
+  AttendanceDeviceAction,
   MembershipRole,
   MembershipStatus,
   PlatformAdminStatus,
@@ -8,14 +8,13 @@ import type {
 import type { AppSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import { getRedis } from '@/shared/redis/redis';
-import { writeAuditEvent } from '@/shared/audit/audit-writer';
 
 type MembershipAccessState = {
   membershipId: string;
   tenantId: string;
   role: MembershipRole;
   status: MembershipStatus;
-  deviceAccessPolicy?: DeviceAccessPolicy;
+  desktopOnlyAttendanceActions?: AttendanceDeviceAction[];
 };
 
 type TenantAccessState = {
@@ -32,7 +31,6 @@ const MEMBERSHIP_ACCESS_KEY_PREFIX = 'auth:membership-access:';
 const TENANT_ACCESS_KEY_PREFIX = 'auth:tenant-access:';
 const PLATFORM_ADMIN_ACCESS_KEY_PREFIX = 'auth:platform-admin-access:';
 const ACCESS_STATE_TTL_SECONDS = 60 * 60 * 24 * 7;
-const DEVICE_SESSION_DENIAL_AUDIT_TTL_SECONDS = 5 * 60;
 
 const getMembershipAccessKey = (membershipId: string) =>
   `${MEMBERSHIP_ACCESS_KEY_PREFIX}${membershipId}`;
@@ -88,7 +86,7 @@ const loadMembershipAccessStateFromDb = async (
       tenantId: true,
       role: true,
       status: true,
-      deviceAccessPolicy: true
+      desktopOnlyAttendanceActions: true
     }
   });
 
@@ -102,7 +100,7 @@ const loadMembershipAccessStateFromDb = async (
     tenantId: membership.tenantId,
     role: membership.role,
     status: membership.status,
-    deviceAccessPolicy: membership.deviceAccessPolicy
+    desktopOnlyAttendanceActions: membership.desktopOnlyAttendanceActions
   };
 
   await writeMembershipAccessState(state);
@@ -170,6 +168,21 @@ const getMembershipAccessState = async (membershipId: string) =>
   (await readCachedJson<MembershipAccessState>(getMembershipAccessKey(membershipId))) ??
   loadMembershipAccessStateFromDb(membershipId);
 
+export const getMembershipDesktopOnlyAttendanceActions = async (
+  membershipId: string
+) => {
+  const state = await getMembershipAccessState(membershipId);
+
+  if (Array.isArray(state?.desktopOnlyAttendanceActions)) {
+    return state.desktopOnlyAttendanceActions;
+  }
+
+  return (
+    (await loadMembershipAccessStateFromDb(membershipId))
+      ?.desktopOnlyAttendanceActions ?? []
+  );
+};
+
 const getTenantAccessState = async (tenantId: string) =>
   (await readCachedJson<TenantAccessState>(getTenantAccessKey(tenantId))) ??
   loadTenantAccessStateFromDb(tenantId);
@@ -181,23 +194,23 @@ const getPlatformAdminAccessState = async (userId: string) =>
 export const writeMembershipAccessState = async (
   state: MembershipAccessState
 ) => {
-  let deviceAccessPolicy = state.deviceAccessPolicy;
+  let desktopOnlyAttendanceActions = state.desktopOnlyAttendanceActions;
 
-  if (!deviceAccessPolicy) {
+  if (!desktopOnlyAttendanceActions) {
     try {
       const membership = await prisma.membership.findUnique({
         where: { id: state.membershipId },
-        select: { deviceAccessPolicy: true }
+        select: { desktopOnlyAttendanceActions: true }
       });
-      deviceAccessPolicy = membership?.deviceAccessPolicy ?? 'computer_only';
+      desktopOnlyAttendanceActions = membership?.desktopOnlyAttendanceActions ?? [];
     } catch {
-      deviceAccessPolicy = 'computer_only';
+      desktopOnlyAttendanceActions = [];
     }
   }
 
   return writeCachedJson(getMembershipAccessKey(state.membershipId), {
     ...state,
-    deviceAccessPolicy
+    desktopOnlyAttendanceActions
   });
 };
 
@@ -226,74 +239,7 @@ const isTenantSessionCurrent = (
     return false;
   }
 
-  return (
-    (membershipState.deviceAccessPolicy ?? 'any_device') !== 'computer_only' ||
-    session.deviceClass === 'computer'
-  );
-};
-
-const isTenantSessionDeniedByDevicePolicy = (
-  session: Extract<AppSession, { scope: 'tenant' }>,
-  membershipState: MembershipAccessState | null,
-  tenantState: TenantAccessState | null
-) => Boolean(
-  membershipState &&
-    tenantState &&
-    membershipState.status === 'active' &&
-    membershipState.tenantId === session.tenantId &&
-    membershipState.role === session.role &&
-    tenantState.status === session.tenantStatus &&
-    (membershipState.deviceAccessPolicy ?? 'any_device') === 'computer_only' &&
-    session.deviceClass !== 'computer'
-);
-
-const writeRestrictedDeviceSessionAudit = async (
-  session: Extract<AppSession, { scope: 'tenant' }>
-) => {
-  const auditClaimKey = [
-    'auth:device-session-denial-audit',
-    session.membershipId,
-    session.userId,
-    session.deviceClass ?? 'unknown'
-  ].join(':');
-
-  try {
-    const redis = getRedis();
-    const claimed = await redis.set(
-      auditClaimKey,
-      '1',
-      'EX',
-      DEVICE_SESSION_DENIAL_AUDIT_TTL_SECONDS,
-      'NX'
-    );
-
-    if (claimed !== 'OK') {
-      return;
-    }
-  } catch {
-    // Continue with the audit write when Redis is unavailable.
-  }
-
-  await writeAuditEvent(prisma, {
-    tenantId: session.tenantId,
-    module: 'memberships-users',
-    action: 'device_restricted_session_denied',
-    entityType: 'membership',
-    entityId: session.membershipId,
-    summary: 'Existing restricted-device session was denied',
-    actor: {
-      userId: session.userId,
-      membershipId: session.membershipId,
-      role: session.role
-    },
-    metadata: {
-      deviceClass: session.deviceClass ?? 'unknown',
-      classifierVersion: session.deviceClassifierVersion ?? null,
-      classificationReasons: session.deviceClassificationReasons ?? []
-    }
-  }).catch(() => {
-    // Audit failures must not restore access to a restricted session.
-  });
+  return baseAccessCurrent;
 };
 
 const isPlatformSessionCurrent = (
@@ -319,15 +265,10 @@ export const revalidateSessionAccess = async (
     return session;
   }
 
-  if (isTenantSessionDeniedByDevicePolicy(session, membershipState, tenantState)) {
-    await writeRestrictedDeviceSessionAudit(session);
-  }
-
   return null;
 };
 
 export const sessionAccessStateUtils = {
   isPlatformSessionCurrent,
-  isTenantSessionCurrent,
-  isTenantSessionDeniedByDevicePolicy
+  isTenantSessionCurrent
 };

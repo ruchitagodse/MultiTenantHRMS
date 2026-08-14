@@ -58,12 +58,6 @@ vi.mock('@/shared/audit/audit-writer', () => ({
   writeAuditEvent: vi.fn(async () => undefined)
 }));
 
-const computerDevice = {
-  deviceClass: 'computer' as const,
-  version: 1,
-  reasons: ['computer_platform_and_screen']
-};
-
 describe('createSessionFromIdentity provider enforcement', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -111,8 +105,7 @@ describe('createSessionFromIdentity provider enforcement', () => {
       createSessionFromIdentity({
         routeScope: 'tenant',
         idToken: 'token_2',
-        tenantId: 'tenant_1',
-        deviceClassification: computerDevice
+        tenantId: 'tenant_1'
       })
     ).rejects.toThrow('Unsupported tenant sign-in provider');
 
@@ -185,7 +178,7 @@ describe('createSessionFromIdentity provider enforcement', () => {
       userId: 'user_1',
       role: 'employee',
       status: 'active',
-      deviceAccessPolicy: 'any_device',
+      desktopOnlyAttendanceActions: [],
       tenant: {
         id: 'tenant_1',
         status: 'active',
@@ -201,8 +194,7 @@ describe('createSessionFromIdentity provider enforcement', () => {
       createSessionFromIdentity({
         routeScope: 'tenant',
         idToken: 'token_4',
-        tenantId: 'tenant_1',
-        deviceClassification: computerDevice
+        tenantId: 'tenant_1'
       })
     ).resolves.toMatchObject({
       scope: 'tenant',
@@ -215,7 +207,7 @@ describe('createSessionFromIdentity provider enforcement', () => {
     });
   });
 
-  it('rejects a phone login for a computer-only membership', async () => {
+  it('allows system login when attendance actions are restricted to computers', async () => {
     mocks.verifyIdToken.mockResolvedValueOnce({
       uid: 'firebase_uid_1',
       email: 'employee@example.com',
@@ -234,7 +226,12 @@ describe('createSessionFromIdentity provider enforcement', () => {
       userId: 'user_1',
       role: 'employee',
       status: 'active',
-      deviceAccessPolicy: 'computer_only',
+      desktopOnlyAttendanceActions: [
+        'check_in',
+        'check_out',
+        'break_start',
+        'break_end'
+      ],
       tenant: {
         id: 'tenant_1',
         status: 'active',
@@ -242,20 +239,17 @@ describe('createSessionFromIdentity provider enforcement', () => {
         onboardingInvite: null
       }
     });
+    mocks.prisma.employee.findFirst.mockResolvedValueOnce(null);
 
     await expect(
       createSessionFromIdentity({
         routeScope: 'tenant',
         idToken: 'token_5',
-        tenantId: 'tenant_1',
-        deviceClassification: {
-          deviceClass: 'phone',
-          version: 1,
-          reasons: ['mobile_header']
-        }
+        tenantId: 'tenant_1'
       })
-    ).rejects.toMatchObject({
-      errorCode: 'DEVICE_NOT_ALLOWED'
+    ).resolves.toMatchObject({
+      scope: 'tenant',
+      membershipId: 'membership_1'
     });
   });
 });

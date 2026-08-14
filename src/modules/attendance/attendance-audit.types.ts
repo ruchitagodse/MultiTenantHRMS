@@ -7,8 +7,8 @@ export type AttendanceAuditEntityType =
 
 export const DEVICE_ACCESS_AUDIT_ACTIONS = [
   'device_access_policy_updated',
-  'device_restricted_login_denied',
-  'device_restricted_session_denied'
+  'attendance_device_policy_updated',
+  'attendance_device_action_denied'
 ] as const;
 
 export const TENANT_ATTENDANCE_AUDIT_ACTIONS = [
@@ -45,8 +45,8 @@ export const tenantAttendanceAuditActionLabels: Record<TenantAttendanceAuditActi
   correction_request_approve: 'Correction approved',
   correction_request_reject: 'Correction rejected',
   device_access_policy_updated: 'Device access changed',
-  device_restricted_login_denied: 'Restricted device login denied',
-  device_restricted_session_denied: 'Restricted device session denied'
+  attendance_device_policy_updated: 'Attendance device restrictions changed',
+  attendance_device_action_denied: 'Restricted attendance action denied'
 };
 
 export type TenantAttendanceAuditEvent = {

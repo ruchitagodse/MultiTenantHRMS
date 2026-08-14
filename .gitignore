@@ -59,6 +59,8 @@ prisma/migrations/20260806000000_remove_asset_serial_number_uniqueness/migration
 /prisma/migrations/*
 !/prisma/migrations/20260813000000_add_membership_device_access_policy/
 !/prisma/migrations/20260813000000_add_membership_device_access_policy/migration.sql
+!/prisma/migrations/20260814000000_replace_device_access_with_attendance_actions/
+!/prisma/migrations/20260814000000_replace_device_access_with_attendance_actions/migration.sql
 
 # Generated attendance seeder script
 /scripts/mark-attendance.mjs

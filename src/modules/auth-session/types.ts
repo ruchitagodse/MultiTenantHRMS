@@ -1,9 +1,5 @@
 import type { AppRole } from '@/shared/request/request-context';
 import type { TenantOnboardingState } from '@/modules/tenant-onboarding';
-import type {
-  DeviceClass,
-  DeviceClassification
-} from '@/modules/auth-session/device-classification';
 
 export type IdentityProvider =
   | 'google.com'
@@ -30,9 +26,6 @@ export type TenantScopedSession = {
   onboardingCompleted: boolean;
   onboardingState: TenantOnboardingState;
   onboardingAccessAllowed: boolean;
-  deviceClass?: DeviceClass;
-  deviceClassifierVersion?: number;
-  deviceClassificationReasons?: string[];
 };
 
 export type PlatformAdminSession = {
@@ -54,5 +47,4 @@ export type CreateSessionFromIdentityInput =
       routeScope: 'tenant';
       idToken: string;
       tenantId: string;
-      deviceClassification: DeviceClassification;
     };

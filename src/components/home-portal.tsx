@@ -33,21 +33,6 @@ type SessionResponse = {
   } | null;
 };
 
-const getClientDeviceSignals = () => {
-  const userAgentData = (
-    navigator as Navigator & { userAgentData?: { platform?: string } }
-  ).userAgentData;
-
-  return {
-    screenWidth: window.screen.width,
-    screenHeight: window.screen.height,
-    devicePixelRatio: window.devicePixelRatio,
-    maxTouchPoints: navigator.maxTouchPoints,
-    orientation: window.screen.orientation?.type ?? null,
-    platform: userAgentData?.platform ?? null
-  };
-};
-
 const apiRequest = async <T,>(
   input: RequestInfo,
   init?: RequestInit
@@ -294,7 +279,7 @@ export function HomePortal({
 
         const data = await apiRequest<SessionResponse>('/api/auth/tenant/login', {
           method: 'POST',
-          body: JSON.stringify({ idToken, deviceSignals: getClientDeviceSignals() })
+          body: JSON.stringify({ idToken })
         });
         setPendingProviderLink(null);
         setPendingProviderEmail(null);
@@ -341,7 +326,7 @@ export function HomePortal({
 
         const data = await apiRequest<SessionResponse>('/api/auth/tenant/login', {
           method: 'POST',
-          body: JSON.stringify({ idToken, deviceSignals: getClientDeviceSignals() })
+          body: JSON.stringify({ idToken })
         });
         setPendingProviderLink(null);
         setPendingProviderEmail(null);

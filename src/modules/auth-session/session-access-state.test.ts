@@ -91,13 +91,13 @@ describe('session access state validation', () => {
     ).toBe(false);
   });
 
-  it('enforces computer-only policy against the session device class', () => {
+  it('does not invalidate a system session when attendance actions are restricted', () => {
     const membershipState = {
       membershipId: 'membership_1',
       tenantId: 'tenant_1',
       role: 'employee' as const,
       status: 'active' as const,
-      deviceAccessPolicy: 'computer_only' as const
+      desktopOnlyAttendanceActions: ['check_in', 'check_out'] as const
     };
     const tenantState = {
       tenantId: 'tenant_1',
@@ -116,22 +116,6 @@ describe('session access state validation', () => {
       onboardingState: 'active' as const,
       onboardingAccessAllowed: false
     };
-
-    expect(
-      sessionAccessStateUtils.isTenantSessionCurrent(
-        { ...session, deviceClass: 'computer' },
-        membershipState,
-        tenantState
-      )
-    ).toBe(true);
-
-    expect(
-      sessionAccessStateUtils.isTenantSessionCurrent(
-        { ...session, deviceClass: 'phone' },
-        membershipState,
-        tenantState
-      )
-    ).toBe(false);
 
     expect(
       sessionAccessStateUtils.isTenantSessionCurrent(
@@ -139,56 +123,8 @@ describe('session access state validation', () => {
         membershipState,
         tenantState
       )
-    ).toBe(false);
-  });
-
-  it('identifies only otherwise-valid sessions denied by device policy', () => {
-    const session = {
-      scope: 'tenant' as const,
-      userId: 'user_1',
-      tenantId: 'tenant_1',
-      membershipId: 'membership_1',
-      role: 'employee' as const,
-      email: 'employee@example.com',
-      displayName: 'Employee User',
-      tenantStatus: 'active' as const,
-      onboardingCompleted: true,
-      onboardingState: 'active' as const,
-      onboardingAccessAllowed: false
-    };
-    const membershipState = {
-      membershipId: 'membership_1',
-      tenantId: 'tenant_1',
-      role: 'employee' as const,
-      status: 'active' as const,
-      deviceAccessPolicy: 'computer_only' as const
-    };
-    const tenantState = {
-      tenantId: 'tenant_1',
-      status: 'active' as const
-    };
-
-    expect(
-      sessionAccessStateUtils.isTenantSessionDeniedByDevicePolicy(
-        { ...session, deviceClass: 'phone' },
-        membershipState,
-        tenantState
-      )
     ).toBe(true);
-    expect(
-      sessionAccessStateUtils.isTenantSessionDeniedByDevicePolicy(
-        { ...session, deviceClass: 'computer' },
-        membershipState,
-        tenantState
-      )
-    ).toBe(false);
-    expect(
-      sessionAccessStateUtils.isTenantSessionDeniedByDevicePolicy(
-        { ...session, deviceClass: 'phone' },
-        { ...membershipState, status: 'disabled' },
-        tenantState
-      )
-    ).toBe(false);
+
   });
 
   it('accepts a platform session only while the platform admin remains active', () => {

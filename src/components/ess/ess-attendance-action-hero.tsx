@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import type { getTodayAttendance } from '@/modules/attendance';
 import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
+import { withAttendanceDeviceSignals } from '@/components/ess/attendance-device-signals';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
@@ -423,10 +424,10 @@ export function EssAttendanceActionHero({
     setStatusMessage(null);
 
     const executeAction = async () => {
-      const response = await requestJson<{ attendance: AttendanceEntry }>(path, {
+      const response = await requestJson<{ attendance: AttendanceEntry }>(path, withAttendanceDeviceSignals({
         method: 'POST',
         ...init
-      });
+      }));
       setToday(response.attendance);
       setAttendance(response.attendance);
       setSelectedWorkMode(toDailyWorkMode(response.attendance.workMode));
@@ -657,6 +658,7 @@ export function EssAttendanceActionHero({
               <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-[color:var(--brand)]">
                 Actions
               </p>
+              {error ? <p className="feedback-error">{error}</p> : null}
               <div className="grid gap-3 sm:grid-cols-3">
               <button
                 type="button"
@@ -813,7 +815,6 @@ export function EssAttendanceActionHero({
             </div>
           </div>
           {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
-          {error ? <p className="feedback-error mt-4">{error}</p> : null}
         </div>
       </div>
 

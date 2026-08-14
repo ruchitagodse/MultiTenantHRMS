@@ -19,7 +19,9 @@ type RouteParams = {
 };
 
 type UpdateDeviceAccessBody = {
-  deviceAccessPolicy?: 'any_device' | 'computer_only';
+  desktopOnlyAttendanceActions?: Array<
+    'check_in' | 'check_out' | 'break_start' | 'break_end'
+  >;
 };
 
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
@@ -42,15 +44,15 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         const { membershipId } = await params;
         const body = (await request.json()) as UpdateDeviceAccessBody;
 
-        if (!body.deviceAccessPolicy) {
-          throw new ValidationError('deviceAccessPolicy is required');
+        if (!Array.isArray(body.desktopOnlyAttendanceActions)) {
+          throw new ValidationError('desktopOnlyAttendanceActions is required');
         }
 
         const membership = await updateMembershipDeviceAccess(
           {
             membershipId,
             tenantId: tenant.tenantId,
-            deviceAccessPolicy: body.deviceAccessPolicy
+            desktopOnlyAttendanceActions: body.desktopOnlyAttendanceActions
           },
           session
         );

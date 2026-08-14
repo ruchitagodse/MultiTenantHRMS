@@ -47,13 +47,15 @@ export const disableMembership = (membershipId: string) =>
 
 export const updateMembershipDeviceAccess = (
   membershipId: string,
-  deviceAccessPolicy: 'any_device' | 'computer_only'
+  desktopOnlyAttendanceActions: Array<
+    'check_in' | 'check_out' | 'break_start' | 'break_end'
+  >
 ) =>
   requestMembershipJson<{ membership: Membership }>(
     `/api/tenant/memberships/${membershipId}/device-access`,
     {
       method: 'PATCH',
-      body: JSON.stringify({ deviceAccessPolicy })
+      body: JSON.stringify({ desktopOnlyAttendanceActions })
     }
   );
 
