@@ -54,7 +54,12 @@ const listTenantBirthdaysSchema = z.object({
   to: z.string().date().optional(),
   departmentId: z.string().min(1).optional(),
   office: z.string().trim().min(1).optional(),
-  jobTitle: z.string().trim().min(1).optional()
+  jobTitle: z.string().trim().min(1).optional(),
+  search: z.string().trim().max(120).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), {
+    message: 'Page size must be 10, 25, or 50'
+  }).default(10)
 });
 
 const sendBirthdayWishSchema = z.object({
@@ -396,6 +401,7 @@ export const updateBirthdaySettings = async (
 
 const employeeWhere = (tenantId: string): Prisma.EmployeeWhereInput => ({
   tenantId,
+  archivedAt: null,
   employmentStatus: {
     in: ACTIVE_EMPLOYMENT_STATUSES
   },
@@ -410,8 +416,12 @@ const listBirthdayEmployees = async (
     departmentId?: string;
     office?: string;
     jobTitle?: string;
+    search?: string;
+    skip?: number;
+    take?: number;
   }
 ) => {
+  const search = filters?.search?.trim();
   const employees = await prisma.employee.findMany({
     where: {
       ...employeeWhere(tenantId),
@@ -419,8 +429,25 @@ const listBirthdayEmployees = async (
       office: filters?.office ? { equals: filters.office, mode: 'insensitive' } : undefined,
       designation: filters?.jobTitle
         ? { equals: filters.jobTitle, mode: 'insensitive' }
-        : undefined
+        : undefined,
+      ...(search
+        ? {
+            OR: [
+              { displayName: { contains: search, mode: 'insensitive' } },
+              { employeeCode: { contains: search, mode: 'insensitive' } },
+              { designation: { contains: search, mode: 'insensitive' } },
+              { office: { contains: search, mode: 'insensitive' } },
+              { department: { name: { contains: search, mode: 'insensitive' } } }
+            ]
+          }
+        : {}),
     },
+    skip: filters?.skip,
+    take: filters?.take,
+    orderBy: [
+      { displayName: 'asc' },
+      { id: 'asc' }
+    ],
     select: {
       id: true,
       displayName: true,
@@ -835,7 +862,8 @@ export const listTenantBirthdays = async (
   const employees = await listBirthdayEmployees(parsedInput.tenantId, {
     departmentId: parsedInput.departmentId,
     office: parsedInput.office,
-    jobTitle: parsedInput.jobTitle
+    jobTitle: parsedInput.jobTitle,
+    search: parsedInput.search
   });
 
   return shapeSummary(settings, employees, {
@@ -857,12 +885,73 @@ export const listTenantCelebrationReadiness = async (
   const employees = await listBirthdayEmployees(parsedInput.tenantId, {
     departmentId: parsedInput.departmentId,
     office: parsedInput.office,
-    jobTitle: parsedInput.jobTitle
+    jobTitle: parsedInput.jobTitle,
+    search: parsedInput.search
   });
 
   return employees
     .map(toCelebrationReadinessRecord)
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
+};
+
+export type BirthdayPagination = {
+  page: number;
+  pageSize: 10 | 25 | 50;
+  totalCount: number;
+  totalPages: number;
+};
+
+export const listTenantCelebrationReadinessPage = async (
+  input: z.input<typeof listTenantBirthdaysSchema>,
+  ctx: BirthdayContext
+): Promise<{ rows: CelebrationReadinessRecord[]; pagination: BirthdayPagination }> => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = listTenantBirthdaysSchema.parse(input);
+  const where = {
+    ...employeeWhere(parsedInput.tenantId),
+    departmentId: parsedInput.departmentId,
+    office: parsedInput.office
+      ? { equals: parsedInput.office, mode: 'insensitive' as const }
+      : undefined,
+    designation: parsedInput.jobTitle
+      ? { equals: parsedInput.jobTitle, mode: 'insensitive' as const }
+      : undefined,
+    ...(parsedInput.search
+      ? {
+          OR: [
+            { displayName: { contains: parsedInput.search, mode: 'insensitive' as const } },
+            { employeeCode: { contains: parsedInput.search, mode: 'insensitive' as const } },
+            { designation: { contains: parsedInput.search, mode: 'insensitive' as const } },
+            { office: { contains: parsedInput.search, mode: 'insensitive' as const } },
+            { department: { name: { contains: parsedInput.search, mode: 'insensitive' as const } } }
+          ]
+        }
+      : {})
+  } satisfies Prisma.EmployeeWhereInput;
+  const totalCount = await prisma.employee.count({ where });
+  const totalPages = Math.max(1, Math.ceil(totalCount / parsedInput.pageSize));
+  const page = Math.min(parsedInput.page, totalPages);
+  const employees = await listBirthdayEmployees(parsedInput.tenantId, {
+    departmentId: parsedInput.departmentId,
+    office: parsedInput.office,
+    jobTitle: parsedInput.jobTitle,
+    search: parsedInput.search,
+    skip: (page - 1) * parsedInput.pageSize,
+    take: parsedInput.pageSize
+  });
+
+  return {
+    rows: employees
+      .map(toCelebrationReadinessRecord)
+      .sort((a, b) => a.displayName.localeCompare(b.displayName)),
+    pagination: {
+      page,
+      pageSize: parsedInput.pageSize as 10 | 25 | 50,
+      totalCount,
+      totalPages
+    }
+  };
 };
 
 export const uploadTenantCelebrationAsset = async (

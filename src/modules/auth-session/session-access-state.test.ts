@@ -91,6 +91,42 @@ describe('session access state validation', () => {
     ).toBe(false);
   });
 
+  it('does not invalidate a system session when attendance actions are restricted', () => {
+    const membershipState = {
+      membershipId: 'membership_1',
+      tenantId: 'tenant_1',
+      role: 'employee' as const,
+      status: 'active' as const,
+      desktopOnlyAttendanceActions: ['check_in', 'check_out'] as const
+    };
+    const tenantState = {
+      tenantId: 'tenant_1',
+      status: 'active' as const
+    };
+    const session = {
+      scope: 'tenant' as const,
+      userId: 'user_1',
+      tenantId: 'tenant_1',
+      membershipId: 'membership_1',
+      role: 'employee' as const,
+      email: 'employee@example.com',
+      displayName: 'Employee User',
+      tenantStatus: 'active' as const,
+      onboardingCompleted: true,
+      onboardingState: 'active' as const,
+      onboardingAccessAllowed: false
+    };
+
+    expect(
+      sessionAccessStateUtils.isTenantSessionCurrent(
+        session,
+        membershipState,
+        tenantState
+      )
+    ).toBe(true);
+
+  });
+
   it('accepts a platform session only while the platform admin remains active', () => {
     expect(
       sessionAccessStateUtils.isPlatformSessionCurrent(

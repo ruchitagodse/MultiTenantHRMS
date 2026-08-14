@@ -68,6 +68,9 @@ export type SessionUser = {
 - active tenant membership required
 - inactive tenant blocks session establishment
 - missing membership blocks session establishment even if Firebase identity is valid
+- tenant login classifies the request by combining server-visible client hints/User-Agent data with raw screen and touch signals collected by the login page
+- the server, not the browser, makes the final device classification decision
+- computer-only memberships reject every classification except `computer`
 
 ### 4.3 Session Cookie
 - httpOnly
@@ -79,6 +82,7 @@ export type SessionUser = {
 - Cookie verification alone is not sufficient for protected access.
 - Every protected request must verify cookie integrity and expiry, then revalidate current access state on the server.
 - Server-side revalidation must check current membership status for tenant-scoped users.
+- Server-side revalidation must check the current membership device-access policy against the server-generated session device class.
 - Server-side revalidation must check current tenant status for tenant-scoped users.
 - Server-side revalidation must check current platform-admin status for platform-admin users.
 - Redis is the primary low-latency access-state store for these checks.

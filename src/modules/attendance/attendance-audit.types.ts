@@ -2,7 +2,14 @@ export type AttendanceAuditEntityType =
   | 'attendance_day'
   | 'attendance_session'
   | 'attendance_break'
-  | 'attendance_correction_request';
+  | 'attendance_correction_request'
+  | 'membership';
+
+export const DEVICE_ACCESS_AUDIT_ACTIONS = [
+  'device_access_policy_updated',
+  'attendance_device_policy_updated',
+  'attendance_device_action_denied'
+] as const;
 
 export const TENANT_ATTENDANCE_AUDIT_ACTIONS = [
   'check_in',
@@ -17,7 +24,8 @@ export const TENANT_ATTENDANCE_AUDIT_ACTIONS = [
   'break_update',
   'correction_request_submit',
   'correction_request_approve',
-  'correction_request_reject'
+  'correction_request_reject',
+  ...DEVICE_ACCESS_AUDIT_ACTIONS
 ] as const;
 
 export type TenantAttendanceAuditAction = (typeof TENANT_ATTENDANCE_AUDIT_ACTIONS)[number];
@@ -35,7 +43,10 @@ export const tenantAttendanceAuditActionLabels: Record<TenantAttendanceAuditActi
   break_update: 'Break corrected',
   correction_request_submit: 'Correction submitted',
   correction_request_approve: 'Correction approved',
-  correction_request_reject: 'Correction rejected'
+  correction_request_reject: 'Correction rejected',
+  device_access_policy_updated: 'Device access changed',
+  attendance_device_policy_updated: 'Attendance device restrictions changed',
+  attendance_device_action_denied: 'Restricted attendance action denied'
 };
 
 export type TenantAttendanceAuditEvent = {

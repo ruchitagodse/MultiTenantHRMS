@@ -1,6 +1,7 @@
 export {
   AppError,
   ConflictError,
+  DeviceNotAllowedError,
   ExternalServiceError,
   ForbiddenError,
   InternalError,

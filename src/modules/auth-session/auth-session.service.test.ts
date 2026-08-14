@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => {
     },
     membership: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(),
       upsert: vi.fn()
     },
     tenant: {
@@ -51,6 +52,10 @@ vi.mock('@/modules/auth-session/session-access-state', () => ({
   writeMembershipAccessState: vi.fn(async () => undefined),
   writePlatformAdminAccessState: vi.fn(async () => undefined),
   writeTenantAccessState: vi.fn(async () => undefined)
+}));
+
+vi.mock('@/shared/audit/audit-writer', () => ({
+  writeAuditEvent: vi.fn(async () => undefined)
 }));
 
 describe('createSessionFromIdentity provider enforcement', () => {
@@ -167,12 +172,13 @@ describe('createSessionFromIdentity provider enforcement', () => {
       email: 'employee@example.com',
       displayName: 'Employee User'
     });
-    mocks.prisma.membership.findUnique.mockResolvedValueOnce({
+    mocks.prisma.membership.findFirst.mockResolvedValueOnce({
       id: 'membership_1',
       tenantId: 'tenant_1',
       userId: 'user_1',
       role: 'employee',
       status: 'active',
+      desktopOnlyAttendanceActions: [],
       tenant: {
         id: 'tenant_1',
         status: 'active',
@@ -198,6 +204,52 @@ describe('createSessionFromIdentity provider enforcement', () => {
       role: 'employee',
       email: 'employee@example.com',
       displayName: 'Employee User'
+    });
+  });
+
+  it('allows system login when attendance actions are restricted to computers', async () => {
+    mocks.verifyIdToken.mockResolvedValueOnce({
+      uid: 'firebase_uid_1',
+      email: 'employee@example.com',
+      name: 'Employee User',
+      firebase: { sign_in_provider: 'google.com' }
+    });
+    mocks.prisma.user.findUnique.mockResolvedValueOnce({
+      id: 'user_1',
+      firebaseUid: 'firebase_uid_1',
+      email: 'employee@example.com',
+      displayName: 'Employee User'
+    });
+    mocks.prisma.membership.findFirst.mockResolvedValueOnce({
+      id: 'membership_1',
+      tenantId: 'tenant_1',
+      userId: 'user_1',
+      role: 'employee',
+      status: 'active',
+      desktopOnlyAttendanceActions: [
+        'check_in',
+        'check_out',
+        'break_start',
+        'break_end'
+      ],
+      tenant: {
+        id: 'tenant_1',
+        status: 'active',
+        settings: { onboardingCompleted: true },
+        onboardingInvite: null
+      }
+    });
+    mocks.prisma.employee.findFirst.mockResolvedValueOnce(null);
+
+    await expect(
+      createSessionFromIdentity({
+        routeScope: 'tenant',
+        idToken: 'token_5',
+        tenantId: 'tenant_1'
+      })
+    ).resolves.toMatchObject({
+      scope: 'tenant',
+      membershipId: 'membership_1'
     });
   });
 });

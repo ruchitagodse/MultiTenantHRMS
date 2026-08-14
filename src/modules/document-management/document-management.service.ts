@@ -242,7 +242,8 @@ const createTenantDocumentVersion = async (
 export const listTenantDocumentVersions = async (
   documentId: string,
   tenantId: string,
-  session: TenantScopedSession
+  session: TenantScopedSession,
+  options: { page?: number; pageSize?: number } = {}
 ) => {
   assertTenantScope(tenantId, session);
   assertTenantAdmin(session);
@@ -274,11 +275,24 @@ export const listTenantDocumentVersions = async (
     }
   );
 
+  const page = Math.max(1, options.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
+  const versionWhere = { tenantDocumentId: document.id };
+  const [totalCount, latestVersion] = await Promise.all([
+    prisma.tenantDocumentVersion.count({ where: versionWhere }),
+    prisma.tenantDocumentVersion.findFirst({
+      where: versionWhere,
+      orderBy: [{ versionNumber: 'desc' }],
+      select: { versionNumber: true }
+    })
+  ]);
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const currentPage = Math.min(page, totalPages);
   const versions = await prisma.tenantDocumentVersion.findMany({
-    where: {
-      tenantDocumentId: document.id
-    },
+    where: versionWhere,
     orderBy: [{ versionNumber: 'desc' }],
+    skip: (currentPage - 1) * pageSize,
+    take: pageSize,
     include: {
       createdByMembership: {
         include: {
@@ -290,23 +304,92 @@ export const listTenantDocumentVersions = async (
 
   return {
     document: formatTenantDocument(document),
-    versions: versions.map(formatTenantDocumentVersion)
+    versions: versions.map(formatTenantDocumentVersion),
+    latestVersionNumber: latestVersion?.versionNumber ?? 1,
+    pagination: {
+      page: currentPage,
+      pageSize,
+      totalCount,
+      totalPages
+    }
   };
 };
 
 export const listTenantDocuments = async (
   tenantId: string,
-  session: TenantScopedSession
+  session: TenantScopedSession,
+  options: {
+    search?: string;
+    visibleToEmployee?: boolean;
+    page?: number;
+    pageSize?: number;
+    excludeExitDocuments?: boolean;
+  } = {}
 ) => {
   assertTenantScope(tenantId, session);
   assertTenantAdmin(session);
 
+  const page = Math.max(1, options.page ?? 1);
+  const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
+  const search = options.search?.trim();
+  const conditions = [
+    { tenantId },
+    { archivedAt: null },
+    ...(options.visibleToEmployee === undefined
+      ? []
+      : [{ visibleToEmployee: options.visibleToEmployee }]),
+    ...(search
+      ? [
+          {
+            OR: [
+              { title: { contains: search, mode: 'insensitive' as const } },
+              { fileName: { contains: search, mode: 'insensitive' as const } },
+              { description: { contains: search, mode: 'insensitive' as const } }
+            ]
+        }
+      ]
+      : []),
+    ...(options.excludeExitDocuments
+      ? [
+          { exitDocuments: { none: {} } },
+          { clearanceAssets: { none: {} } },
+          { clearanceDepartments: { none: {} } },
+          { clearanceAccesses: { none: {} } },
+          { clearanceEvidence: { none: {} } },
+          {
+            NOT: [
+              { description: { contains: 'exit case', mode: 'insensitive' as const } },
+              {
+                description: {
+                  contains: 'auto-generated exit document',
+                  mode: 'insensitive' as const
+                }
+              },
+              {
+                description: {
+                  contains: 'clearance evidence for exit case',
+                  mode: 'insensitive' as const
+                }
+              }
+            ]
+          }
+        ]
+      : []),
+  ];
+  const where = { AND: conditions };
+
+  const [totalCount, totalActiveCount, visibleActiveCount] = await Promise.all([
+    prisma.tenantDocument.count({ where }),
+    prisma.tenantDocument.count({ where: { tenantId, archivedAt: null } }),
+    prisma.tenantDocument.count({ where: { tenantId, archivedAt: null, visibleToEmployee: true } })
+  ]);
+  const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+  const currentPage = Math.min(page, totalPages);
   const documents = await prisma.tenantDocument.findMany({
-    where: {
-      tenantId,
-      archivedAt: null
-    },
-    orderBy: [{ createdAt: 'desc' }]
+    where,
+    orderBy: [{ createdAt: 'desc' }],
+    skip: (currentPage - 1) * pageSize,
+    take: pageSize
   });
 
   await Promise.all(
@@ -334,12 +417,23 @@ export const listTenantDocuments = async (
     tenantId
   );
 
-  return documents.map((document) =>
-    formatTenantDocument({
-      ...document,
-      versionNumber: latestVersionNumbers.get(document.id) ?? 1
-    })
-  );
+  return {
+    documents: documents.map((document) =>
+      formatTenantDocument({
+        ...document,
+        versionNumber: latestVersionNumbers.get(document.id) ?? 1
+      })
+    ),
+    totalCount,
+    summary: {
+      totalActiveCount,
+      visibleActiveCount,
+      hiddenActiveCount: totalActiveCount - visibleActiveCount
+    },
+    page: currentPage,
+    pageSize,
+    totalPages
+  };
 };
 
 export const createTenantDocumentRecord = async (

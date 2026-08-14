@@ -38,8 +38,22 @@ export async function GET(request: NextRequest) {
       throw new ValidationError('Tenant context is required');
     }
 
-    const documents = await listHrDocuments(tenant.tenantId, session);
-    return NextResponse.json({ documents });
+    const searchParams = request.nextUrl.searchParams;
+    const readPositiveInt = (key: string, fallback: number, maximum: number) => {
+      const value = Number(searchParams.get(key));
+      return Number.isInteger(value) && value > 0 ? Math.min(value, maximum) : fallback;
+    };
+    const visibility = searchParams.get('visibility');
+
+    const result = await listHrDocuments(tenant.tenantId, session, {
+      search: searchParams.get('search') ?? undefined,
+      visibleToEmployee:
+        visibility === 'visible' ? true : visibility === 'hidden' ? false : undefined,
+      page: readPositiveInt('page', 1, 10_000),
+      pageSize: readPositiveInt('pageSize', 10, 100)
+    });
+
+    return NextResponse.json(result);
   } catch (error) {
     return toErrorResponse(error);
   }

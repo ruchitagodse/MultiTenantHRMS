@@ -403,7 +403,11 @@ const listEmployeesFiltersSchema = z.object({
   jobTitle: z.string().trim().optional(),
   employeeStatus: employeeStatusSchema.optional(),
   includeOtherStatuses: z.boolean().optional().default(false),
-  includeArchived: z.boolean().optional().default(false)
+  includeArchived: z.boolean().optional().default(false),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), {
+    message: 'Page size must be 10, 25, or 50'
+  }).optional().default(10)
 });
 
 const ensureTenantScope = (tenantId: string, ctx: EmployeeContext) => {
@@ -1607,16 +1611,19 @@ const formatEmployeeSettings = (employee: EmployeeSettingsRecord) => {
     allowGoogleLogin: employee.allowGoogleLogin,
     allowMicrosoftLogin: employee.allowMicrosoftLogin
   });
+  const resolvedLoginRole = employee.accessRole ?? employee.membership?.role ?? null;
+  const loginRole =
+    resolvedLoginRole === 'tenant_admin' || resolvedLoginRole === 'employee'
+      ? resolvedLoginRole
+      : null;
 
   return {
     loginAccessEnabled: hasAnyAllowedLoginMethod(employee),
     accountState,
     accountStateLabel: formatAccountStateLabel(accountState),
     loginEmail: employee.membership?.user.email ?? null,
-    loginRole: employee.accessRole ?? employee.membership?.role ?? null,
-    loginRoleLabel: formatMembershipRoleLabel(
-      employee.accessRole ?? employee.membership?.role ?? null
-    ),
+    loginRole,
+    loginRoleLabel: formatMembershipRoleLabel(loginRole),
     allowPasswordLogin: employee.allowPasswordLogin,
     allowGoogleLogin: employee.allowGoogleLogin,
     allowMicrosoftLogin: employee.allowMicrosoftLogin,
@@ -2014,7 +2021,7 @@ export const getEmployeeEditorOptions = async (
     prisma.department.findMany({
       where: {
         tenantId,
-        status: 'active'
+        status: { in: ['active', 'archived'] }
       },
       orderBy: {
         name: 'asc'
@@ -2029,7 +2036,7 @@ export const getEmployeeEditorOptions = async (
     prisma.office.findMany({
       where: {
         tenantId,
-        status: 'active'
+        status: { in: ['active', 'archived'] }
       },
       orderBy: {
         name: 'asc'
@@ -2140,9 +2147,8 @@ export const listEmployees = async (
       ).map((office) => office.id)
     : [];
 
-  const employees = await prisma.employee.findMany({
-    where: {
-      tenantId: parsedInput.tenantId,
+  const employeeWhere: Prisma.EmployeeWhereInput = {
+    tenantId: parsedInput.tenantId,
       ...(parsedInput.includeArchived ? {} : { archivedAt: null }),
       ...(parsedInput.search
         ? {
@@ -2207,14 +2213,27 @@ export const listEmployees = async (
                 in: [...coreEmployeeStatusValues] as never
               }
             })
-    },
-    select: employeeSummarySelect,
-    orderBy: [{ employeeStatus: 'asc' }, { displayName: 'asc' }]
-  });
+  };
+  const [totalCount, employees] = await Promise.all([
+    prisma.employee.count({ where: employeeWhere }),
+    prisma.employee.findMany({
+      where: employeeWhere,
+      select: employeeSummarySelect,
+      orderBy: [{ employeeStatus: 'asc' }, { displayName: 'asc' }],
+      skip: (parsedInput.page - 1) * parsedInput.pageSize,
+      take: parsedInput.pageSize
+    })
+  ]);
 
   return {
     employees: employees.map(formatEmployeeSummary),
-    filters: await getFilterOptions(parsedInput.tenantId)
+    filters: await getFilterOptions(parsedInput.tenantId),
+    pagination: {
+      page: parsedInput.page,
+      pageSize: parsedInput.pageSize,
+      totalCount,
+      totalPages: Math.max(1, Math.ceil(totalCount / parsedInput.pageSize))
+    }
   };
 };
 

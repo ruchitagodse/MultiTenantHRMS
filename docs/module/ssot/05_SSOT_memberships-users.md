@@ -52,6 +52,7 @@ Minimum `memberships` fields:
 - `user_id`
 - `role`
 - `status`
+- `device_access_policy` (`any_device` or `computer_only`)
 - `created_at`
 - `updated_at`
 
@@ -84,6 +85,7 @@ HTTP surfaces implemented:
 - `GET /api/tenant/memberships`
 - `POST /api/tenant/memberships`
 - `PATCH /api/tenant/memberships/[membershipId]`
+- `PATCH /api/tenant/memberships/[membershipId]/device-access`
 - `DELETE /api/tenant/memberships/[membershipId]`
 - these membership APIs require a tenant session; platform-admin handling is service-level and has no separate platform membership API in v1
 
@@ -95,6 +97,9 @@ Tenant admin UI surfaces implemented:
 - email and Firebase identity mapping must be handled consistently and safely
 - tenant access requires an active membership
 - disabled memberships cannot authenticate into tenant-scoped workspaces
+- `computer_only` memberships may establish and retain sessions only when the server device classifier returns `computer`
+- phone, tablet, conflicting, unknown, and unclassified sessions are rejected for `computer_only` memberships
+- existing memberships default to `any_device`
 - role changes must be audit logged
 - platform admin membership handling may be special-cased, but must still be explicit in implementation
 - `employee` role creation or role conversion requires a matching HR employee record before access is granted

@@ -1,4 +1,5 @@
 import type {
+  AttendanceDeviceAction,
   MembershipRole,
   MembershipStatus,
   PlatformAdminStatus,
@@ -13,6 +14,7 @@ type MembershipAccessState = {
   tenantId: string;
   role: MembershipRole;
   status: MembershipStatus;
+  desktopOnlyAttendanceActions?: AttendanceDeviceAction[];
 };
 
 type TenantAccessState = {
@@ -83,7 +85,8 @@ const loadMembershipAccessStateFromDb = async (
       id: true,
       tenantId: true,
       role: true,
-      status: true
+      status: true,
+      desktopOnlyAttendanceActions: true
     }
   });
 
@@ -96,7 +99,8 @@ const loadMembershipAccessStateFromDb = async (
     membershipId: membership.id,
     tenantId: membership.tenantId,
     role: membership.role,
-    status: membership.status
+    status: membership.status,
+    desktopOnlyAttendanceActions: membership.desktopOnlyAttendanceActions
   };
 
   await writeMembershipAccessState(state);
@@ -164,6 +168,21 @@ const getMembershipAccessState = async (membershipId: string) =>
   (await readCachedJson<MembershipAccessState>(getMembershipAccessKey(membershipId))) ??
   loadMembershipAccessStateFromDb(membershipId);
 
+export const getMembershipDesktopOnlyAttendanceActions = async (
+  membershipId: string
+) => {
+  const state = await getMembershipAccessState(membershipId);
+
+  if (Array.isArray(state?.desktopOnlyAttendanceActions)) {
+    return state.desktopOnlyAttendanceActions;
+  }
+
+  return (
+    (await loadMembershipAccessStateFromDb(membershipId))
+      ?.desktopOnlyAttendanceActions ?? []
+  );
+};
+
 const getTenantAccessState = async (tenantId: string) =>
   (await readCachedJson<TenantAccessState>(getTenantAccessKey(tenantId))) ??
   loadTenantAccessStateFromDb(tenantId);
@@ -174,7 +193,26 @@ const getPlatformAdminAccessState = async (userId: string) =>
 
 export const writeMembershipAccessState = async (
   state: MembershipAccessState
-) => writeCachedJson(getMembershipAccessKey(state.membershipId), state);
+) => {
+  let desktopOnlyAttendanceActions = state.desktopOnlyAttendanceActions;
+
+  if (!desktopOnlyAttendanceActions) {
+    try {
+      const membership = await prisma.membership.findUnique({
+        where: { id: state.membershipId },
+        select: { desktopOnlyAttendanceActions: true }
+      });
+      desktopOnlyAttendanceActions = membership?.desktopOnlyAttendanceActions ?? [];
+    } catch {
+      desktopOnlyAttendanceActions = [];
+    }
+  }
+
+  return writeCachedJson(getMembershipAccessKey(state.membershipId), {
+    ...state,
+    desktopOnlyAttendanceActions
+  });
+};
 
 export const writeTenantAccessState = async (state: TenantAccessState) =>
   writeCachedJson(getTenantAccessKey(state.tenantId), state);
@@ -187,8 +225,8 @@ const isTenantSessionCurrent = (
   session: Extract<AppSession, { scope: 'tenant' }>,
   membershipState: MembershipAccessState | null,
   tenantState: TenantAccessState | null
-) =>
-  Boolean(
+) => {
+  const baseAccessCurrent = Boolean(
     membershipState &&
       tenantState &&
       membershipState.status === 'active' &&
@@ -196,6 +234,13 @@ const isTenantSessionCurrent = (
       membershipState.role === session.role &&
       tenantState.status === session.tenantStatus
   );
+
+  if (!baseAccessCurrent || !membershipState) {
+    return false;
+  }
+
+  return baseAccessCurrent;
+};
 
 const isPlatformSessionCurrent = (
   session: Extract<AppSession, { scope: 'platform' }>,
@@ -216,9 +261,11 @@ export const revalidateSessionAccess = async (
     getTenantAccessState(session.tenantId)
   ]);
 
-  return isTenantSessionCurrent(session, membershipState, tenantState)
-    ? session
-    : null;
+  if (isTenantSessionCurrent(session, membershipState, tenantState)) {
+    return session;
+  }
+
+  return null;
 };
 
 export const sessionAccessStateUtils = {

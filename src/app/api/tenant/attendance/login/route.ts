@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { markAttendanceLogin } from '@/modules/attendance';
 import { toErrorResponse } from '@/shared/http/error-response';
 import {
+  enforceAttendanceDevicePolicy,
   requireTenantAttendanceSession,
   withTenantAttendanceRequestContext
 } from '../route-helpers';
 
 type LoginBody = {
   workMode?: string | null;
+  deviceSignals?: unknown;
 };
 
 export async function POST(request: NextRequest) {
@@ -15,6 +17,13 @@ export async function POST(request: NextRequest) {
     try {
       const { session } = await requireTenantAttendanceSession(request);
       const body = (await request.json().catch(() => ({}))) as LoginBody;
+
+      await enforceAttendanceDevicePolicy({
+        request,
+        session,
+        action: 'check_in',
+        deviceSignals: body.deviceSignals
+      });
 
       const attendance = await markAttendanceLogin(session, body.workMode);
 

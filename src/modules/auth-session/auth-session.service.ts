@@ -20,7 +20,10 @@ import {
   writeTenantAccessState
 } from '@/modules/auth-session/session-access-state';
 import { prisma } from '@/shared/db/prisma';
-import { ForbiddenError, UnauthorizedError } from '@/shared/errors';
+import {
+  ForbiddenError,
+  UnauthorizedError
+} from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
 import { deriveTenantOnboardingState } from '@/modules/tenant-onboarding';
 
@@ -446,25 +449,6 @@ const createTenantSession = async (
     }
   }
 
-  if (
-    membership &&
-    membership.status !== 'active' &&
-    approvedEmployee &&
-    approvedEmployee.employmentStatus !== 'terminated' &&
-    isProviderAllowedForEmployee(approvedEmployee, identity.provider)
-  ) {
-    membership = await activateApprovedEmployeeMembership({
-      tenantId,
-      userId: user.id,
-      employeeId: approvedEmployee.id,
-      currentMembershipId: approvedEmployee.membershipId,
-      accessRole:
-        approvedEmployee.accessRole === 'tenant_admin'
-          ? 'tenant_admin'
-          : 'employee'
-    });
-  }
-
   if (!membership) {
     throw new UnauthorizedError('Active tenant membership is required');
   }
@@ -529,7 +513,8 @@ const createTenantSession = async (
       membershipId: membership.id,
       tenantId: membership.tenantId,
       role: membership.role,
-      status: membership.status
+      status: membership.status,
+      desktopOnlyAttendanceActions: membership.desktopOnlyAttendanceActions
     }),
     writeTenantAccessState({
       tenantId: membership.tenantId,
@@ -561,7 +546,7 @@ export const createSessionFromIdentity = async (
     return createPlatformSession(identity);
   }
 
-  return createTenantSession(identity, input.tenantId);
+  return await createTenantSession(identity, input.tenantId);
 };
 
 export const verifySessionCookie = async (
@@ -573,7 +558,7 @@ export const resolveSessionFromCookieValue = async (
 ): Promise<AppSession | null> => {
   try {
     const session = await verifySessionCookie(cookieValue);
-    return revalidateSessionAccess(session);
+    return await revalidateSessionAccess(session);
   } catch {
     return null;
   }

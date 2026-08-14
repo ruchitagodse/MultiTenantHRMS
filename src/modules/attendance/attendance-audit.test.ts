@@ -94,8 +94,11 @@ describe('listTenantAttendanceAuditEvents', () => {
     expect(mocks.prisma.auditEvent.findMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         tenantId: 'tenant_1',
-        module: 'attendance',
         action: 'session_update',
+        OR: expect.arrayContaining([
+          expect.objectContaining({ module: 'attendance' }),
+          expect.objectContaining({ module: 'memberships-users' })
+        ]),
         createdAt: {
           gte: new Date('2026-07-01T00:00:00.000Z'),
           lte: new Date('2026-07-31T23:59:59.999Z')
@@ -142,20 +145,83 @@ describe('listTenantAttendanceAuditEvents', () => {
     expect(mocks.prisma.auditEvent.findMany).toHaveBeenCalledWith({
       where: expect.objectContaining({
         tenantId: 'tenant_1',
-        module: 'attendance',
-        action: {
-          in: expect.arrayContaining([
-            'check_in',
-            'check_out',
-            'break_start',
-            'break_end'
-          ])
-        }
+        OR: expect.arrayContaining([
+          expect.objectContaining({
+            module: 'attendance',
+            action: {
+              in: expect.arrayContaining([
+                'check_in',
+                'check_out',
+                'break_start',
+                'break_end'
+              ])
+            }
+          }),
+          expect.objectContaining({
+            module: 'memberships-users',
+            action: {
+              in: expect.arrayContaining([
+                'device_access_policy_updated',
+                'attendance_device_policy_updated',
+                'attendance_device_action_denied'
+              ])
+            }
+          })
+        ])
       }),
       orderBy: {
         createdAt: 'desc'
       },
       take: 100
     });
+  });
+
+  it('shows device-access events against the affected employee membership', async () => {
+    mocks.prisma.auditEvent.findMany.mockResolvedValue([
+      {
+        id: 'audit-device-1',
+        createdAt: new Date('2026-08-14T08:30:00.000Z'),
+        action: 'attendance_device_policy_updated',
+        entityType: 'membership',
+        entityId: 'membership_employee_1',
+        summary: 'Membership device access policy updated',
+        actorUserId: 'user_1',
+        actorMembershipId: 'membership_1',
+        actorRole: 'tenant_admin',
+        correlationId: 'corr-device-1',
+        requestMethod: 'PATCH',
+        requestPath: '/api/tenant/memberships/membership_employee_1/device-access',
+        ipAddress: '203.0.113.10',
+        userAgent: 'Vitest',
+        beforeData: { desktopOnlyAttendanceActions: [] },
+        afterData: { desktopOnlyAttendanceActions: ['check_in'] },
+        metadata: { targetUserId: 'employee_user_1' }
+      }
+    ]);
+    mocks.prisma.user.findMany.mockResolvedValue([
+      { id: 'user_1', displayName: 'Admin User', email: 'admin@example.com' }
+    ]);
+    mocks.prisma.employee.findMany.mockResolvedValue([
+      {
+        id: 'emp-1',
+        membershipId: 'membership_employee_1',
+        displayName: 'Employee User',
+        employeeCode: 'EMP-01'
+      }
+    ]);
+
+    const events = await listTenantAttendanceAuditEvents(session, {
+      action: 'attendance_device_policy_updated'
+    });
+
+    expect(events).toEqual([
+      expect.objectContaining({
+        action: 'attendance_device_policy_updated',
+        entityType: 'membership',
+        employeeId: 'emp-1',
+        employeeDisplayName: 'Employee User',
+        employeeCode: 'EMP-01'
+      })
+    ]);
   });
 });

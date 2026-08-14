@@ -451,7 +451,7 @@ const buildRecordFromRow = (row, rowNumber, warnings, errors) => {
       oneYearSalaryRevisionDate: parseDate(
         mapped.oneYearSalaryRevisionDate,
         warnings,
-        '1-Year Salary Revision Date',
+        'Next Salary Revision Date',
         rowNumber
       ),
       office: location,

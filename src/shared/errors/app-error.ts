@@ -30,6 +30,18 @@ export class ForbiddenError extends AppError {
   }
 }
 
+export class DeviceNotAllowedError extends AppError {
+  readonly statusCode = 403;
+  readonly errorCode = 'DEVICE_NOT_ALLOWED';
+
+  constructor(
+    message = 'Your account is restricted to computer access. Please sign in using a laptop or desktop computer.',
+    context?: Record<string, unknown>
+  ) {
+    super(message, context);
+  }
+}
+
 export class NotFoundError extends AppError {
   readonly statusCode = 404;
   readonly errorCode = 'NOT_FOUND';

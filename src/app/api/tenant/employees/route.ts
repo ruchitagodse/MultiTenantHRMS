@@ -12,6 +12,9 @@ import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { toErrorResponse } from '@/shared/http/error-response';
 import { ValidationError } from '@/shared/errors';
 
+const parseOptionalNumber = (value: string | null) =>
+  value === null ? undefined : Number(value);
+
 type CreateEmployeeBody = {
   firstName?: string;
   lastName?: string;
@@ -95,7 +98,9 @@ export async function GET(request: NextRequest) {
             | 'resigned'
             | 'terminated'
             | 'absconding'
-            | null) ?? undefined
+            | null) ?? undefined,
+        page: parseOptionalNumber(searchParams.get('page')),
+        pageSize: parseOptionalNumber(searchParams.get('pageSize'))
       },
       session
     );
