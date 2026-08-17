@@ -1238,6 +1238,7 @@ export function HireContractsManager() {
                         <input
                           type="number"
                           min="0"
+                          step="0.01"
                           value={extendBillingRate}
                           onChange={(event) => { setExtendBillingRate(event.target.value); }}
                           placeholder="Monthly billing"
@@ -1249,6 +1250,7 @@ export function HireContractsManager() {
                         <input
                           type="number"
                           min="0"
+                          step="0.01"
                           value={extendCandidateCost}
                           onChange={(event) => { setExtendCandidateCost(event.target.value); }}
                           placeholder="Monthly cost"

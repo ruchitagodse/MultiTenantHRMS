@@ -20,6 +20,7 @@ type HireContext = TenantScopedSession | PlatformAdminSession;
 type HireMasterKey =
   | 'cities'
   | 'designations'
+  | 'roles'
   | 'skills'
   | 'internal-departments'
   | 'source-channels'
@@ -37,7 +38,7 @@ type HireMasterKey =
 type HireMasterDefinition = {
   key: HireMasterKey;
   label: string;
-  delegate: keyof typeof prisma;
+  delegate: string;
   uniqueFields: string[];
   schema: z.ZodObject<Record<string, z.ZodTypeAny>>;
   seedValues: Record<string, unknown>[];
@@ -111,6 +112,19 @@ const masterDefinitions = [
       { code: 'HR', roleFamily: 'HR' },
       { code: 'TA', roleFamily: 'Recruiter' }
     ]
+  },
+  {
+    key: 'roles',
+    label: 'Roles',
+    delegate: 'hireRole',
+    uniqueFields: ['code'],
+    schema: z.object({
+      roleFamilyId: baseString(64),
+      code: baseString(40).transform((value) => value.toUpperCase()),
+      name: baseString(120),
+      status: statusSchema
+    }),
+    seedValues: []
   },
   {
     key: 'skills',
@@ -541,7 +555,7 @@ const getDefinition = (masterKey: string) => {
 };
 
 const getDelegate = (definition: HireMasterDefinition) =>
-  prisma[definition.delegate] as unknown as {
+  (prisma as unknown as Record<string, unknown>)[definition.delegate] as {
     findMany: (args: Record<string, unknown>) => Promise<Record<string, unknown>[]>;
     findFirst: (args: Record<string, unknown>) => Promise<Record<string, unknown> | null>;
     create: (args: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -562,6 +576,16 @@ const normalizePayload = (definition: HireMasterDefinition, input: Record<string
   }
 
   return payload;
+};
+
+const assertRoleFamilyForRole = async (tenantId: string, payload: Record<string, unknown>) => {
+  const roleFamilyId = payload.roleFamilyId;
+  if (typeof roleFamilyId !== 'string') return;
+  const roleFamily = await prisma.hireDesignation.findFirst({
+    where: { id: roleFamilyId, tenantId, status: 'active' },
+    select: { id: true }
+  });
+  if (!roleFamily) throw new NotFoundError('Active role family', roleFamilyId);
 };
 
 const buildUniqueWhere = (
@@ -653,12 +677,29 @@ export const listHireMasterValues = async (
     orderBy: { createdAt: 'asc' }
   });
 
+  const formattedValues = values.map(formatMasterValue);
+  const valuesWithRoleFamily = definition.key === 'roles'
+    ? await Promise.all(formattedValues.map(async (value) => {
+        const roleFamilyId = value.roleFamilyId;
+        const roleFamily = typeof roleFamilyId === 'string'
+          ? await prisma.hireDesignation.findFirst({
+              where: { id: roleFamilyId, tenantId },
+              select: { code: true, roleFamily: true }
+            })
+          : null;
+        return {
+          ...value,
+          roleFamilyName: roleFamily ? `${roleFamily.roleFamily} (${roleFamily.code})` : '-'
+        };
+      }))
+    : formattedValues;
+
   return {
     master: {
       key: definition.key,
       label: definition.label
     },
-    values: values.map(formatMasterValue)
+    values: valuesWithRoleFamily
   };
 };
 
@@ -672,6 +713,7 @@ export const createHireMasterValue = async (
   const definition = getDefinition(masterKey);
   const delegate = getDelegate(definition);
   const payload = normalizePayload(definition, input);
+  if (definition.key === 'roles') await assertRoleFamilyForRole(tenantId, payload);
   const duplicate = await delegate.findFirst({
     where: buildUniqueWhere(definition, tenantId, payload)
   });
@@ -739,6 +781,7 @@ export const updateHireMasterValue = async (
     ...existing,
     ...input
   });
+  if (definition.key === 'roles') await assertRoleFamilyForRole(tenantId, payload);
   const duplicate = await delegate.findFirst({
     where: {
       ...buildUniqueWhere(definition, tenantId, payload),

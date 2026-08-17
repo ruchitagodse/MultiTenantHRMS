@@ -494,8 +494,11 @@ const normalizeAssetAllocationTransition = ({
     nextAcknowledgedAt = null;
   }
 
-  if (requestedStatus === 'acknowledged' && !nextIssuedAt) {
-    nextIssuedAt = nextAcknowledgedAt ?? new Date();
+  if (requestedStatus === 'acknowledged') {
+    nextAcknowledgedAt = nextAcknowledgedAt ?? new Date();
+    if (!nextIssuedAt) {
+      nextIssuedAt = nextAcknowledgedAt;
+    }
   }
 
   if (nextIssuedAt && nextAcknowledgedAt && nextAcknowledgedAt < nextIssuedAt) {
@@ -1280,7 +1283,7 @@ const evaluateCompletionForCase = async (tenantId: string, onboardingCaseId: str
   const assetsAcknowledged = assetsApplicable
     ? onboardingCase.assetAllocations.length > 0 &&
       onboardingCase.assetAllocations.every(
-        (allocation) => allocation.status === 'allocated' || allocation.status === 'acknowledged'
+        (allocation) => allocation.status === 'acknowledged'
       )
     : true;
 

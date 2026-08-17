@@ -1526,7 +1526,7 @@ export function HireDashboardManager({
                                 rel="noopener noreferrer"
                                 className="btn-secondary no-underline"
                               >
-                                Join call
+                                View more
                               </a>
                             ) : (
                               <span className="text-sm text-[color:var(--text-soft)]">

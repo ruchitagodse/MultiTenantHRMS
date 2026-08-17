@@ -1067,6 +1067,7 @@ model Tenant {
   hireRequirements                       HireRequirement[]
   hireRequirementApprovals               HireRequirementApproval[]
   hireRequisitions                       HireRequisition[]
+  hireRoles                              HireRole[]
   hireRequisitionSkills                  HireRequisitionSkill[]
   hireRequisitionRounds                  HireRequisitionRound[]
   hireCandidates                         HireCandidate[]
@@ -1864,6 +1865,7 @@ model HireClientLocation {
   id        String           @id @default(cuid())
   tenantId  String           @map("tenant_id")
   clientId  String           @map("client_id")
+  systemKey String?          @map("system_key")
   label     String
   address   String?
   cityId    String?          @map("city_id")
@@ -1878,6 +1880,7 @@ model HireClientLocation {
 
   @@index([tenantId, clientId, status])
   @@index([tenantId, cityId])
+  @@unique([tenantId, clientId, systemKey])
   @@map("hire_client_locations")
 }
 
@@ -2013,6 +2016,7 @@ model HireRequisition {
   clientId                   String                  @map("client_id")
   positionTitle              String                  @map("position_title")
   roleFamilyId               String?                 @map("role_family_id")
+  roleId                     String?                 @map("role_id")
   experienceMinYears         Decimal?                @map("experience_min_years") @db.Decimal(4, 1)
   experienceMaxYears         Decimal?                @map("experience_max_years") @db.Decimal(4, 1)
   numberOfPositions          Int                     @default(1) @map("number_of_positions")
@@ -2055,6 +2059,7 @@ model HireRequisition {
   tenant            Tenant                     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   client            HireClient                 @relation(fields: [clientId], references: [id], onDelete: Restrict)
   roleFamily        HireDesignation?           @relation(fields: [roleFamilyId], references: [id], onDelete: SetNull)
+  role              HireRole?                  @relation(fields: [roleId], references: [id], onDelete: SetNull)
   clientLocation    HireClientLocation?        @relation(fields: [clientLocationId], references: [id], onDelete: SetNull)
   createdBy         Membership?                @relation("HireRequisitionCreatedByMembership", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
   accountOwner      Membership?                @relation("HireRequisitionAccountOwnerMembership", fields: [accountOwnerMembershipId], references: [id], onDelete: SetNull)
@@ -2068,6 +2073,7 @@ model HireRequisition {
   @@index([tenantId, hiringStream, status])
   @@index([tenantId, accountOwnerMembershipId, status])
   @@index([roleFamilyId])
+  @@index([roleId])
   @@index([clientLocationId])
   @@index([createdByMembershipId])
   @@map("hire_requisitions")
@@ -2599,6 +2605,9 @@ model HireInvoiceLine {
   feeEventId  String   @map("fee_event_id")
   description String
   amountInr   Decimal  @map("amount_inr") @db.Decimal(12, 2)
+  workStartDate DateTime? @map("work_start_date")
+  workEndDate   DateTime? @map("work_end_date")
+  workingDays   Decimal?  @map("working_days") @db.Decimal(6, 2)
   createdAt   DateTime @default(now()) @map("created_at")
   updatedAt   DateTime @updatedAt @map("updated_at")
 
@@ -2742,8 +2751,12 @@ model ExitDocument {
   id            String             @id @default(cuid())
   tenantId      String             @map("tenant_id")
   exitCaseId    String             @map("exit_case_id")
-  documentId    String?            @map("document_id")
   documentType  String             @map("document_type")
+  fileName      String?            @map("file_name")
+  fileUrl       String?            @map("file_url")
+  storagePath   String?            @map("storage_path")
+  mimeType      String?            @map("mime_type")
+  fileSizeBytes Int?               @map("file_size_bytes")
   status        ExitDocumentStatus @default(missing)
   isGenerated   Boolean            @default(false) @map("is_generated")
   issuedAt      DateTime?          @map("issued_at")
@@ -2753,7 +2766,6 @@ model ExitDocument {
 
   tenant   Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   exitCase ExitCase    @relation(fields: [exitCaseId], references: [id], onDelete: Cascade)
-  document TenantDocument? @relation(fields: [documentId], references: [id], onDelete: SetNull)
 
   @@unique([exitCaseId, documentType])
   @@index([tenantId, status])
@@ -3051,6 +3063,7 @@ model HireScreening {
   confirmedCtcMonthlyInr    Decimal?             @map("confirmed_ctc_monthly_inr") @db.Decimal(12, 2)
   confirmedNoticePeriodId   String?              @map("confirmed_notice_period_id")
   confirmedAvailabilityDate DateTime?            @map("confirmed_availability_date")
+  confirmedAvailabilityEndDate DateTime?         @map("confirmed_availability_end_date")
   skillFit                  String?              @map("skill_fit")
   locationFit               String?              @map("location_fit")
   shiftFit                  String?              @map("shift_fit")
@@ -3146,10 +3159,31 @@ model HireDesignation {
 
   clientRoundConfigs HireClientRoundConfig[]
   requisitions       HireRequisition[]
+  roles              HireRole[]
 
   @@unique([tenantId, code])
   @@index([tenantId, status, roleFamily])
   @@map("hire_designations")
+}
+
+model HireRole {
+  id           String           @id @default(cuid())
+  tenantId     String           @map("tenant_id")
+  roleFamilyId String           @map("role_family_id")
+  code         String
+  name         String
+  status       HireMasterStatus @default(active)
+  systemSeeded Boolean          @default(false) @map("system_seeded")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+
+  tenant       Tenant           @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  roleFamily   HireDesignation  @relation(fields: [roleFamilyId], references: [id], onDelete: Restrict)
+  requisitions HireRequisition[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, roleFamilyId, status])
+  @@map("hire_roles")
 }
 
 model HireSkill {
@@ -4941,7 +4975,6 @@ model TenantDocument {
   createdAt             DateTime  @default(now()) @map("created_at")
   updatedAt             DateTime  @updatedAt @map("updated_at")
 
-  exitDocuments         ExitDocument[]
   clearanceAssets       ExitClearanceAsset[]            @relation("ExitClearanceAssetEvidence")
   clearanceDepartments  ExitClearanceDepartment[]       @relation("ExitClearanceDepartmentEvidence")
   clearanceAccesses     ExitClearanceAccess[]           @relation("ExitClearanceAccessEvidence")

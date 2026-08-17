@@ -1,6 +1,6 @@
 'use client';
 
-import { type Dispatch, type SetStateAction, useEffect, useMemo, useState, useTransition } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { FormLabel, SectionCard, StatCard } from '@/components/ui/workspace-primitives';
 
@@ -77,9 +77,15 @@ type HireRoleFamilyOption = {
   roleFamily: string;
 };
 
+type MembershipOption = {
+  id: string;
+  user: { displayName: string | null; email: string };
+};
+
 type ClientReferenceData = {
   roundTypes: HireRoundTypeOption[];
   roleFamilies: HireRoleFamilyOption[];
+  memberships: MembershipOption[];
 };
 
 type RoundConfigRow = {
@@ -144,7 +150,8 @@ const emptyClientForm = {
   name: '',
   code: '',
   gstin: '',
-  status: 'active' as ClientStatus
+  status: 'active' as ClientStatus,
+  accountOwnerMembershipId: ''
 };
 
 const emptyLocationForm = {
@@ -378,12 +385,14 @@ export function HireClientsManager() {
   const [roundRows, setRoundRows] = useState<RoundConfigRow[]>([emptyRoundRow()]);
   const [referenceData, setReferenceData] = useState<ClientReferenceData>({
     roundTypes: [],
-    roleFamilies: []
+    roleFamilies: [],
+    memberships: []
   });
   const [archiveTarget, setArchiveTarget] = useState<HireClient | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingAction, setLoadingAction] = useState<LoadingAction>(null);
+  const savingClientRef = useRef(false);
   const [, startTransition] = useTransition();
 
   const activeCount = clients.filter((client) => client.status === 'active').length;
@@ -439,7 +448,7 @@ export function HireClientsManager() {
         const response = await requestJson<ClientReferenceData>('/api/v1/hire/clients/reference-data');
         setReferenceData(response);
       } catch {
-        setReferenceData({ roundTypes: [], roleFamilies: [] });
+        setReferenceData({ roundTypes: [], roleFamilies: [], memberships: [] });
       }
     });
   }, []);
@@ -471,7 +480,8 @@ export function HireClientsManager() {
       name: client.name,
       code: client.code,
       gstin: client.gstin ?? '',
-      status: client.status
+      status: client.status,
+      accountOwnerMembershipId: client.accountOwnerMembershipId ?? ''
     });
     setError(null);
     setStatusMessage(null);
@@ -569,6 +579,10 @@ export function HireClientsManager() {
   };
 
   const saveClient = () => {
+    if (savingClientRef.current) {
+      return;
+    }
+    savingClientRef.current = true;
     setLoadingAction('save');
     setError(null);
     setStatusMessage(null);
@@ -577,7 +591,8 @@ export function HireClientsManager() {
       try {
         const payload = {
           ...clientForm,
-          gstin: clientForm.gstin || null
+          gstin: clientForm.gstin || null,
+          accountOwnerMembershipId: clientForm.accountOwnerMembershipId || null
         };
         if (drawerMode === 'edit' && selectedClient) {
           await requestJson<{ client: HireClient }>(`/api/v1/hire/clients/${selectedClient.id}`, {
@@ -586,17 +601,19 @@ export function HireClientsManager() {
           });
           setStatusMessage('Client updated.');
         } else {
-          await requestJson<{ client: HireClient }>('/api/v1/hire/clients', {
+          const response = await requestJson<{ client: HireClient }>('/api/v1/hire/clients', {
             method: 'POST',
             body: JSON.stringify(payload)
           });
-          setStatusMessage('Client created.');
+          setSelectedClient(response.client);
+          setDrawerMode('edit');
+          setStatusMessage('Client created. You can now update its details.');
         }
-        closeDrawer();
         loadClients(false);
       } catch (saveError) {
         setError(saveError instanceof Error ? saveError.message : 'Unable to save client');
       } finally {
+        savingClientRef.current = false;
         setLoadingAction(null);
       }
     });
@@ -1065,6 +1082,7 @@ export function HireClientsManager() {
               <ClientFormDrawer
                 mode={drawerMode}
                 form={clientForm}
+                memberships={referenceData.memberships}
                 loading={loadingAction === 'save'}
                 onFormChange={setClientForm}
                 onClose={closeDrawer}
@@ -1081,6 +1099,7 @@ export function HireClientsManager() {
 function ClientFormDrawer({
   mode,
   form,
+  memberships,
   loading,
   onFormChange,
   onClose,
@@ -1088,6 +1107,7 @@ function ClientFormDrawer({
 }: {
   mode: DrawerMode;
   form: typeof emptyClientForm;
+  memberships: MembershipOption[];
   loading: boolean;
   onFormChange: (form: typeof emptyClientForm) => void;
   onClose: () => void;
@@ -1095,7 +1115,11 @@ function ClientFormDrawer({
 }) {
   const nameError = form.name.trim() ? null : 'Client name is required.';
   const codeError = form.code.trim() ? null : 'Client code is required.';
+  const gstinError = form.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(form.gstin)
+    ? 'GSTIN must be a valid 15-character GSTIN.'
+    : null;
   const canSave = !loading && !nameError && !codeError;
+  const [touched, setTouched] = useState({ name: false, code: false, gstin: false });
 
   return (
     <>
@@ -1113,17 +1137,18 @@ function ClientFormDrawer({
       <div className="mt-8 space-y-5">
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
           <FormLabel required>Client name</FormLabel>
-          <input value={form.name} onChange={(event) => { onFormChange({ ...form, name: event.target.value }); }} className="control-input" />
-          {nameError ? <span className="text-xs font-semibold text-red-600">{nameError}</span> : null}
+          <input value={form.name} onBlur={() => { setTouched((current) => ({ ...current, name: true })); }} onChange={(event) => { onFormChange({ ...form, name: event.target.value }); }} aria-invalid={touched.name && Boolean(nameError)} className="control-input" />
+          {touched.name && nameError ? <span className="text-xs font-semibold text-red-600">{nameError}</span> : null}
         </label>
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
           <FormLabel required>Client code</FormLabel>
-          <input value={form.code} onChange={(event) => { onFormChange({ ...form, code: event.target.value }); }} className="control-input" />
-          {codeError ? <span className="text-xs font-semibold text-red-600">{codeError}</span> : <span className="text-xs text-slate-500">Use a short unique code, for example FLOW-CONV.</span>}
+          <input value={form.code} onBlur={() => { setTouched((current) => ({ ...current, code: true })); }} onChange={(event) => { onFormChange({ ...form, code: event.target.value }); }} aria-invalid={touched.code && Boolean(codeError)} className="control-input" />
+          {touched.code && codeError ? <span className="text-xs font-semibold text-red-600">{codeError}</span> : <span className="text-xs text-slate-500">Use a short unique code, for example FLOW-CONV.</span>}
         </label>
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
           GSTIN
-          <input value={form.gstin} onChange={(event) => { onFormChange({ ...form, gstin: event.target.value }); }} className="control-input" />
+          <input value={form.gstin} maxLength={15} onBlur={() => { setTouched((current) => ({ ...current, gstin: true })); }} onChange={(event) => { onFormChange({ ...form, gstin: event.target.value.toUpperCase() }); }} aria-invalid={touched.gstin && Boolean(gstinError)} className="control-input" />
+          {touched.gstin && gstinError ? <span className="text-xs font-semibold text-red-600">{gstinError}</span> : null}
         </label>
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
           Status
@@ -1131,6 +1156,17 @@ function ClientFormDrawer({
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
             <option value="archived">Archived</option>
+          </select>
+        </label>
+        <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+          Account owner
+          <select value={form.accountOwnerMembershipId} onChange={(event) => { onFormChange({ ...form, accountOwnerMembershipId: event.target.value }); }} className="control-input">
+            <option value="">Unassigned</option>
+            {memberships.map((membership) => (
+              <option key={membership.id} value={membership.id}>
+                {membership.user.displayName || membership.user.email}
+              </option>
+            ))}
           </select>
         </label>
         <div className="flex flex-wrap gap-3">
@@ -1627,7 +1663,7 @@ function ClientDetailDrawer({
                       </label>
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         {billingRules.rateValueLabel}
-                        <input value={billingForm.defaultRateValue} onChange={(event) => { setBillingForm({ ...billingForm, defaultRateValue: event.target.value }); }} className="control-input" type="number" placeholder={billingRules.rateValuePlaceholder} />
+                        <input value={billingForm.defaultRateValue} onChange={(event) => { setBillingForm({ ...billingForm, defaultRateValue: event.target.value }); }} className="control-input" type="number" step="0.01" placeholder={billingRules.rateValuePlaceholder} />
                       </label>
                     </>
                   ) : null}
@@ -1644,7 +1680,7 @@ function ClientDetailDrawer({
                   {billingRules.showOverhead ? (
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Overhead percent
-                      <input value={billingForm.overheadPercent} onChange={(event) => { setBillingForm({ ...billingForm, overheadPercent: event.target.value }); }} className="control-input" type="number" placeholder="Overhead %" />
+                      <input value={billingForm.overheadPercent} onChange={(event) => { setBillingForm({ ...billingForm, overheadPercent: event.target.value }); }} className="control-input" type="number" step="0.01" placeholder="Overhead %" />
                     </label>
                   ) : null}
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
@@ -1687,7 +1723,7 @@ function ClientDetailDrawer({
                         </label>
                         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                           Conversion fee value
-                          <input value={billingForm.conversionDefaultFeeValue} onChange={(event) => { setBillingForm({ ...billingForm, conversionDefaultFeeValue: event.target.value }); }} className="control-input" type="number" placeholder="Fee value" />
+                          <input value={billingForm.conversionDefaultFeeValue} onChange={(event) => { setBillingForm({ ...billingForm, conversionDefaultFeeValue: event.target.value }); }} className="control-input" type="number" step="0.01" placeholder="Fee value" />
                         </label>
                       </div>
                     ) : null}

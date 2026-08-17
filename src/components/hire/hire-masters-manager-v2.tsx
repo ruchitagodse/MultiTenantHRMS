@@ -215,11 +215,15 @@ const buildPayload = (master: HireMasterRegistryItem, formValues: FormValues) =>
     })
   );
 
-const displayFieldsFor = (master: HireMasterRegistryItem) =>
-  master.fieldDefinitions.filter(
+const displayFieldsFor = (master: HireMasterRegistryItem) => {
+  const fields = master.fieldDefinitions.filter(
     (field) =>
-      !['behaviorFlags', 'bodyTemplate', 'mergeFields', 'status'].includes(field.key)
+      !['behaviorFlags', 'bodyTemplate', 'mergeFields', 'status', 'roleFamilyId'].includes(field.key)
   );
+  return master.key === 'roles'
+    ? [{ key: 'roleFamilyName', label: 'Role family', type: 'text' as const }, ...fields]
+    : fields;
+};
 
 const InlineSpinner = () => (
   <span
@@ -327,6 +331,7 @@ export function HireMastersManagerV2({ registry }: { registry: HireMasterRegistr
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingAction, setLoadingAction] = useState<LoadingAction | null>(null);
+  const [roleFamilies, setRoleFamilies] = useState<Array<{ id: string; code: string; roleFamily: string }>>([]);
   const [pending, startTransition] = useTransition();
 
   const selectedMaster = useMemo(
@@ -385,6 +390,15 @@ export function HireMastersManagerV2({ registry }: { registry: HireMasterRegistr
     setStatusTarget(null);
     loadValues(true);
   }, [selectedKey, includeInactive, reasonKind]);
+
+  useEffect(() => {
+    if (selectedMaster?.key !== 'roles') return;
+    requestJson<HireMasterValueResponse>('/api/v1/hire/masters/designations')
+      .then((response) => setRoleFamilies(response.values.map((value) => ({
+        id: String(value.id), code: String(value.code), roleFamily: String(value.roleFamily)
+      }))))
+      .catch(() => setRoleFamilies([]));
+  }, [selectedMaster?.key]);
 
   const openCreateDrawer = () => {
     if (!selectedMaster) {
@@ -774,7 +788,9 @@ export function HireMastersManagerV2({ registry }: { registry: HireMasterRegistr
               {selectedMaster.fieldDefinitions.map((field) => (
                 <MasterFieldControl
                   key={field.key}
-                  field={field}
+                  field={selectedMaster.key === 'roles' && field.key === 'roleFamilyId'
+                    ? { ...field, label: 'Role family', type: 'select', required: true, options: roleFamilies.map((family) => ({ label: `${family.roleFamily} (${family.code})`, value: family.id })) }
+                    : field}
                   value={formValues[field.key] ?? fieldDefaultValue(field)}
                   onChange={(nextValue) => {
                     setFormValues((current) => ({

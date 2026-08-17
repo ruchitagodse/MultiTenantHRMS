@@ -15,13 +15,26 @@ describe('hireScreeningUtils', () => {
       score: '4',
       outcome: 'shortlisted',
       confirmedCtcMonthlyInr: '85000',
-      confirmedAvailabilityDate: '2026-08-01'
+      confirmedAvailabilityDate: '2026-08-01',
+      confirmedAvailabilityEndDate: '2026-08-05'
     });
 
     expect(payload.score).toBe(4);
     expect(payload.confirmedCtcMonthlyInr).toBe(85000);
     expect(payload.confirmedAvailabilityDate).toBeInstanceOf(Date);
+    expect(payload.confirmedAvailabilityEndDate).toBeInstanceOf(Date);
     expect(payload.reasonId).toBeNull();
+  });
+
+  it('rejects an availability range ending before it starts', () => {
+    expect(() =>
+      hireScreeningUtils.screeningInputSchema.parse({
+        score: 4,
+        outcome: 'shortlisted',
+        confirmedAvailabilityDate: '2026-08-05',
+        confirmedAvailabilityEndDate: '2026-08-01'
+      })
+    ).toThrow('Available to date cannot be earlier than available from date');
   });
 
   it('rejects out-of-range screening score', () => {

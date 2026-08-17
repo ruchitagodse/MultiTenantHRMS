@@ -31,6 +31,7 @@ type RequisitionOption = {
   derivedEmployeeCategory?: string | null;
   conversionClause?: Record<string, unknown> | null;
   contractTerm?: string | null;
+  roleFamilyId?: string | null;
   skills?: Array<{ skill: SkillOption }>;
   rounds?: Array<{
     id: string;
@@ -151,6 +152,7 @@ type CandidateLink = {
     confirmedCtcMonthlyInr: string | null;
     confirmedNoticePeriodId: string | null;
     confirmedAvailabilityDate: string | null;
+    confirmedAvailabilityEndDate: string | null;
     remarks: string | null;
   }>;
   interviewRounds: Array<{
@@ -279,6 +281,7 @@ const emptyScreeningForm = {
   confirmedCtcMonthlyInr: '',
   confirmedNoticePeriodId: '',
   confirmedAvailabilityDate: '',
+  confirmedAvailabilityEndDate: '',
   skillFit: 'unknown',
   locationFit: 'unknown',
   shiftFit: 'unknown',
@@ -339,6 +342,10 @@ const emptySubmissionForm = {
   status: 'submitted',
   remarks: ''
 };
+
+const todayIsoDate = () => new Date().toISOString().slice(0, 10);
+const isFutureDate = (value: string) => Boolean(value) && value > todayIsoDate();
+const isBeforeDate = (value: string, earlierValue: string) => Boolean(value && earlierValue) && value < earlierValue;
 
 const emptySelectionForm = {
   candidateRequisitionId: '',
@@ -511,6 +518,30 @@ const formatDateTime = (value: string | null | undefined) => {
   }).format(date);
 };
 
+const LinkOrVenueValue = ({ value }: { value: string | null | undefined }) => {
+  const displayValue = value?.trim();
+
+  if (!displayValue) {
+    return <>-</>;
+  }
+
+  if (/^https?:\/\//i.test(displayValue)) {
+    return (
+      <a
+        href={displayValue}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="font-semibold text-blue-700 underline underline-offset-2"
+        aria-label="Open interview link in a new tab"
+      >
+        View more
+      </a>
+    );
+  }
+
+  return <span className="whitespace-pre-wrap break-words">{displayValue}</span>;
+};
+
 const humanize = (value: string | null | undefined) => value?.replace(/_/g, ' ') ?? '-';
 
 const commercialLabels: Record<string, string> = {
@@ -561,6 +592,9 @@ const clientContactNames = (contacts: ClientContact[], ids: unknown) => {
 };
 
 const roundCanChange = (status: string) => status !== 'cleared' && status !== 'rejected';
+
+const allInterviewRoundsCompleted = (rounds: CandidateLink['interviewRounds']) =>
+  rounds.length > 0 && rounds.every((round) => ['cleared', 'rejected'].includes(round.status));
 
 const selectionDecisionLabel = (value: string | null | undefined) =>
   value === 'not_approved'
@@ -729,6 +763,27 @@ const latestApplication = (candidate: Candidate) => candidate.requisitionLinks[0
 const isExternalRequisition = (link: CandidateLink | null | undefined) =>
   link?.requisition.hiringStream === 'external';
 
+type ClientRoundConfigEntry = {
+  roundTypeId: string;
+  conductor: 'internal' | 'client';
+};
+
+const isClientRoundConfigEntry = (value: unknown): value is ClientRoundConfigEntry =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as { roundTypeId?: unknown }).roundTypeId === 'string' &&
+  ['internal', 'client'].includes((value as { conductor?: unknown }).conductor as string);
+
+const configuredClientInterviewRounds = (link: CandidateLink | null | undefined) => {
+  const configs = link?.requisition.client.roundConfigs ?? [];
+  const roleFamilyId = link?.requisition.roleFamilyId ?? null;
+  const config = configs.find((item) => item.roleFamilyId === roleFamilyId) ??
+    configs.find((item) => item.roleFamilyId === null);
+  return Array.isArray(config?.orderedRounds)
+    ? config.orderedRounds.filter(isClientRoundConfigEntry)
+    : [];
+};
+
 const selectionStepLabel = (link: CandidateLink | null | undefined) =>
   isExternalRequisition(link) ? 'Selection & client approval' : 'Selection';
 
@@ -810,7 +865,7 @@ const readableActivityEntry = (
   item: CandidateTimelineItem,
   candidate: Candidate,
   referenceData: ReferenceData
-): { title: string; summary: string; details: Array<{ label: string; value: string | null | undefined }> } => {
+): { title: string; summary: string; details: Array<{ label: string; value: ReactNode }> } => {
   const { event, link, round } = item;
   const actor = actorLabel(event.actorMembership);
   const when = new Date(event.createdAt).toLocaleString('en-IN');
@@ -1102,7 +1157,7 @@ const readableActivityEntry = (
         { label: 'Round', value: `R${round.sequence} / ${round.roundType.name}` },
         { label: 'Scheduled for', value: formatDateTime(round.scheduledAt) },
         { label: 'Mode', value: round.mode?.mode },
-        { label: 'Link or venue', value: round.modeLinkOrVenue },
+        { label: 'Link or venue', value: round.modeLinkOrVenue ? <LinkOrVenueValue value={round.modeLinkOrVenue} /> : null },
         { label: 'Panel', value: round.conductor === 'client'
           ? clientContactNames(referenceData.clientContacts, round.clientPanelContactIds)
           : membershipNames(referenceData.memberships, round.internalInterviewerMembershipIds) },
@@ -1159,7 +1214,7 @@ const readableActivityEntry = (
         { label: 'Previous schedule', value: formatDateTime(metadataText(event.metadata, 'previousScheduledAt')) },
         { label: 'New schedule', value: formatDateTime(metadataText(event.metadata, 'nextScheduledAt') ?? round.scheduledAt) },
         { label: 'Mode', value: round.mode?.mode },
-        { label: 'Link or venue', value: round.modeLinkOrVenue },
+        { label: 'Link or venue', value: round.modeLinkOrVenue ? <LinkOrVenueValue value={round.modeLinkOrVenue} /> : null },
         { label: 'Done by', value: actor },
         { label: 'Time', value: when }
       ]
@@ -1255,7 +1310,10 @@ const InterviewTimeline = ({
   onSchedule: () => void;
   onOutcome: (round: CandidateLink['interviewRounds'][number]) => void;
   onReschedule: (round: CandidateLink['interviewRounds'][number]) => void;
-}) => (
+}) => {
+  const scheduleComplete = allInterviewRoundsCompleted(link.interviewRounds);
+
+  return (
   <div className="mt-4 space-y-3">
     {link.interviewRounds.length === 0 ? (
       <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 p-4 text-sm text-[color:var(--text-muted)]">
@@ -1297,7 +1355,7 @@ const InterviewTimeline = ({
           <dl className="mt-4 grid gap-2 text-sm md:grid-cols-2">
             <div><dt className="text-slate-500">Scheduled</dt><dd className="font-semibold text-slate-900">{formatDateTime(round.scheduledAt)}</dd></div>
             <div><dt className="text-slate-500">Scheduled by</dt><dd className="font-semibold text-slate-900">{actorLabel(round.scheduledBy)}</dd></div>
-            <div><dt className="text-slate-500">Link or venue</dt><dd className="font-semibold text-slate-900">{round.modeLinkOrVenue ?? '-'}</dd></div>
+            <div><dt className="text-slate-500">Link or venue</dt><dd className="font-semibold text-slate-900"><LinkOrVenueValue value={round.modeLinkOrVenue} /></dd></div>
             <div><dt className="text-slate-500">Panel</dt><dd className="font-semibold text-slate-900">{round.conductor === 'client' ? clientContactNames(clientContacts, round.clientPanelContactIds) : membershipNames(memberships, round.internalInterviewerMembershipIds)}</dd></div>
             <div><dt className="text-slate-500">Rating</dt><dd className="font-semibold text-slate-900">{round.rating ? `${round.rating}/5` : '-'}</dd></div>
             <div><dt className="text-slate-500">Reason</dt><dd className="font-semibold text-slate-900">{round.outcomeReason?.value ?? '-'}</dd></div>
@@ -1336,11 +1394,21 @@ const InterviewTimeline = ({
         </div>
       ))
     )}
-    <button type="button" onClick={onSchedule} className="btn-secondary">
+    <button
+      type="button"
+      onClick={onSchedule}
+      disabled={scheduleComplete}
+      title={scheduleComplete ? 'All interview rounds are complete.' : undefined}
+      className="btn-secondary"
+    >
       Schedule next round
     </button>
+    {scheduleComplete ? (
+      <p className="text-xs text-[color:var(--text-muted)]">All interview rounds are complete.</p>
+    ) : null}
   </div>
-);
+  );
+};
 
 const pipelineChipClass = (isDone: boolean) =>
   isDone
@@ -1454,6 +1522,10 @@ export function HireCandidatesManager() {
   const selectedInterviewLink = selectedCandidate?.requisitionLinks.find(
     (link) => link.id === interviewForm.candidateRequisitionId
   );
+  const configuredInterviewRounds = configuredClientInterviewRounds(selectedInterviewLink);
+  const selectedConfiguredInterviewRound = configuredInterviewRounds.find(
+    (round) => round.roundTypeId === interviewForm.roundTypeId
+  );
   const selectedInterviewOutcomeRound = selectedCandidate?.requisitionLinks
     .flatMap((link) => link.interviewRounds.map((round) => ({ link, round })))
     .find((item) => item.round.id === interviewOutcomeForm.roundId);
@@ -1463,6 +1535,7 @@ export function HireCandidatesManager() {
   const selectedSubmissionLink = selectedCandidate?.requisitionLinks.find(
     (link) => link.id === submissionForm.candidateRequisitionId
   );
+  const feedbackSourceLabel = isExternalRequisition(selectedSubmissionLink) ? 'Client' : 'Management';
   const selectedSelectionLink = selectedCandidate?.requisitionLinks.find(
     (link) => link.id === selectionForm.candidateRequisitionId
   );
@@ -1704,6 +1777,9 @@ export function HireCandidatesManager() {
         confirmedAvailabilityDate: latestScreening.confirmedAvailabilityDate
           ? latestScreening.confirmedAvailabilityDate.slice(0, 10)
           : '',
+        confirmedAvailabilityEndDate: latestScreening.confirmedAvailabilityEndDate
+          ? latestScreening.confirmedAvailabilityEndDate.slice(0, 10)
+          : '',
         skillFit: latestScreening.skillFit ?? 'unknown',
         locationFit: latestScreening.locationFit ?? 'unknown',
         shiftFit: latestScreening.shiftFit ?? 'unknown',
@@ -1730,13 +1806,16 @@ export function HireCandidatesManager() {
       link.interviewRounds.length > 0
         ? Math.max(...link.interviewRounds.map((round) => round.sequence)) + 1
         : 1;
+    const configuredRounds = configuredClientInterviewRounds(link);
+    const firstConfiguredRound = configuredRounds[0];
     setSelectedCandidateId(candidate.id);
     setSelectedPipelineLinkId(link.id);
     setInterviewForm({
       ...emptyInterviewForm,
       candidateRequisitionId: link.id,
       sequence: String(nextSequence),
-      roundTypeId: referenceData.roundTypes[0]?.id ?? '',
+      roundTypeId: firstConfiguredRound?.roundTypeId ?? referenceData.roundTypes[0]?.id ?? '',
+      conductor: firstConfiguredRound?.conductor ?? 'internal',
       modeId: referenceData.interviewModes[0]?.id ?? ''
     });
     setStatusMessage(null);
@@ -2211,6 +2290,7 @@ export function HireCandidatesManager() {
             confirmedCtcMonthlyInr: screeningForm.confirmedCtcMonthlyInr || null,
             confirmedNoticePeriodId: screeningForm.confirmedNoticePeriodId || null,
             confirmedAvailabilityDate: screeningForm.confirmedAvailabilityDate || null,
+            confirmedAvailabilityEndDate: screeningForm.confirmedAvailabilityEndDate || null,
             skillFit: screeningForm.skillFit,
             locationFit: screeningForm.locationFit,
             shiftFit: screeningForm.shiftFit,
@@ -2247,6 +2327,8 @@ export function HireCandidatesManager() {
 
     if (!interviewForm.scheduledAt) {
       nextErrors.scheduledAt = 'Scheduled date and time is required.';
+    } else if (new Date(interviewForm.scheduledAt) <= new Date()) {
+      nextErrors.scheduledAt = 'Schedule the interview for a future date and time.';
     }
 
     if (interviewForm.conductor === 'internal') {
@@ -2572,6 +2654,15 @@ export function HireCandidatesManager() {
 
     if (!interviewRescheduleForm.scheduledAt) {
       nextErrors.scheduledAt = 'Scheduled date and time is required.';
+    } else if (new Date(interviewRescheduleForm.scheduledAt) <= new Date()) {
+      nextErrors.scheduledAt = 'Reschedule for a future date and time.';
+    } else {
+      const currentRound = selectedCandidate?.requisitions
+        .flatMap((link) => link.interviewRounds)
+        .find((round) => round.id === interviewRescheduleForm.roundId);
+      if (currentRound?.scheduledAt && new Date(interviewRescheduleForm.scheduledAt) <= new Date(currentRound.scheduledAt)) {
+        nextErrors.scheduledAt = 'Rescheduled time must be after the current scheduled time.';
+      }
     }
 
     if (!interviewRescheduleForm.reason?.trim()) {
@@ -2620,6 +2711,8 @@ export function HireCandidatesManager() {
 
     if (!submissionForm.submittedAt) {
       nextErrors.submittedAt = 'Submission date is required.';
+    } else if (isFutureDate(submissionForm.submittedAt)) {
+      nextErrors.submittedAt = 'Submission date cannot be in the future.';
     }
 
     if (!submissionForm.clientContactId) {
@@ -2632,6 +2725,17 @@ export function HireCandidatesManager() {
       }
       if (!submissionForm.externalPortalSubmittedAt) {
         nextErrors.externalPortalSubmittedAt = 'Portal submission date is required.';
+      } else if (isFutureDate(submissionForm.externalPortalSubmittedAt) || isBeforeDate(submissionForm.externalPortalSubmittedAt, submissionForm.submittedAt)) {
+        nextErrors.externalPortalSubmittedAt = 'Portal submission date must be between the submission date and today.';
+      }
+    }
+    for (const [field, label] of [
+      ['clientFeedbackAt', `${feedbackSourceLabel} feedback date`],
+      ['candidateFeedbackAt', 'Candidate feedback date']
+    ] as const) {
+      const value = submissionForm[field];
+      if (value && (isFutureDate(value) || isBeforeDate(value, submissionForm.submittedAt))) {
+        nextErrors[field] = `${label} must be between the submission date and today.`;
       }
     }
 
@@ -2671,13 +2775,19 @@ export function HireCandidatesManager() {
             body: JSON.stringify(body)
           });
         } else {
-          await requestJson(
+          const response = await requestJson<{ emailDelivery?: { status: 'sent' | 'failed'; errorMessage?: string } }>(
             '/api/v1/hire/candidate-requisitions/' + submissionForm.candidateRequisitionId + '/submissions',
             {
               method: 'POST',
               body: JSON.stringify(body)
             }
           );
+          if (response.emailDelivery?.status === 'failed') {
+            setStatusMessage('Candidate submission was saved, but the client email could not be delivered. Check email settings and retry the submission.');
+            setDrawerMode('view');
+            loadData(false);
+            return;
+          }
         }
 
         setStatusMessage(submissionForm.submissionId ? 'Submission updated' : 'Candidate submitted to client');
@@ -2980,6 +3090,11 @@ export function HireCandidatesManager() {
                       const interviewLabel = interviewStageLabel(link);
                       const selectionLabel = selectionStageLabel(link);
                       const offerLabel = offerStageLabel(link);
+                      const clientInterview = link.interviewRounds.find(
+                        (round) =>
+                          round.conductor === 'client' &&
+                          !['cleared', 'rejected', 'cancelled'].includes(round.status)
+                      );
                       return (
                         <div className="space-y-3">
                           <div className="flex items-start justify-between gap-3">
@@ -3024,6 +3139,12 @@ export function HireCandidatesManager() {
                               Offer {offerLabel}
                             </span>
                           </div>
+                          {clientInterview ? (
+                            <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-900">
+                              <span className="font-semibold">Client interview:</span>{' '}
+                              {clientInterview.roundType.name} / {formatDateTime(clientInterview.scheduledAt)}
+                            </div>
+                          ) : null}
                           <div className="flex flex-wrap items-center gap-3 text-xs">
                             <span className="font-semibold text-slate-600">
                               {commercialLabel(link.requisition.commercialModel)}
@@ -3181,7 +3302,7 @@ export function HireCandidatesManager() {
 
                 <FormSection title="Tracker details">
                   <label>
-                    <FormLabel>Position</FormLabel>
+                    <FormLabel>Candidate&apos;s target position</FormLabel>
                     <input
                       value={candidateForm.positionTitle}
                       onChange={(event) => { setCandidateForm({ ...candidateForm, positionTitle: event.target.value }); }}
@@ -3190,9 +3311,14 @@ export function HireCandidatesManager() {
                     />
                   </label>
                   <label>
+<<<<<<< Updated upstream
                     <FormLabel>Date</FormLabel>
                     <input
                       type="date"
+=======
+                    <FormLabel>Candidate added to tracker on</FormLabel>
+                    <FormattedDateInput
+>>>>>>> Stashed changes
                       value={candidateForm.candidateDate}
                       onChange={(event) => { setCandidateForm({ ...candidateForm, candidateDate: event.target.value }); }}
                       className={fieldClass}
@@ -3329,7 +3455,7 @@ export function HireCandidatesManager() {
                     <input
                       type="number"
                       min="0"
-                      step="0.5"
+                      step="0.1"
                       value={candidateForm.totalExperienceYears}
                       onChange={(event) => { setCandidateForm({ ...candidateForm, totalExperienceYears: event.target.value }); }}
                       className={getControlClass(Boolean(formErrors.totalExperienceYears))}
@@ -3341,7 +3467,7 @@ export function HireCandidatesManager() {
                     <input
                       type="number"
                       min="0"
-                      step="0.5"
+                      step="0.1"
                       value={candidateForm.relevantExperienceYears}
                       onChange={(event) => { setCandidateForm({ ...candidateForm, relevantExperienceYears: event.target.value }); }}
                       className={getControlClass(Boolean(formErrors.relevantExperienceYears))}
@@ -3353,6 +3479,7 @@ export function HireCandidatesManager() {
                     <input
                       type="number"
                       min="0"
+                      step="0.01"
                       value={candidateForm.currentCtcMonthlyInr}
                       onChange={(event) => { setCandidateForm({ ...candidateForm, currentCtcMonthlyInr: event.target.value }); }}
                       className={getControlClass(Boolean(formErrors.currentCtcMonthlyInr))}
@@ -3364,6 +3491,7 @@ export function HireCandidatesManager() {
                     <input
                       type="number"
                       min="0"
+                      step="0.01"
                       value={candidateForm.expectedCtcMonthlyInr}
                       onChange={(event) => { setCandidateForm({ ...candidateForm, expectedCtcMonthlyInr: event.target.value }); }}
                       className={getControlClass(Boolean(formErrors.expectedCtcMonthlyInr))}
@@ -3486,7 +3614,7 @@ export function HireCandidatesManager() {
                           Source: {selectedCandidate?.defaultSourceChannel?.channel ?? 'Not set'}
                         </span>
                         <span className="rounded-full bg-white px-2 py-1 font-semibold text-slate-700">
-                          Date: {formatShortDate(selectedCandidate?.candidateDate) ?? '-'}
+                          Added to tracker: {formatShortDate(selectedCandidate?.candidateDate) ?? '-'}
                         </span>
                         <span className="rounded-full bg-white px-2 py-1 font-semibold text-slate-700">
                           Recruiter: {actorLabel(selectedCandidate?.owner)}
@@ -4385,6 +4513,7 @@ export function HireCandidatesManager() {
                     <input
                       type="number"
                       min="0"
+                      step="0.01"
                       value={screeningForm.confirmedCtcMonthlyInr}
                       onChange={(event) =>
                         { setScreeningForm({ ...screeningForm, confirmedCtcMonthlyInr: event.target.value }); }
@@ -4394,15 +4523,58 @@ export function HireCandidatesManager() {
                     <FieldError message={formErrors.confirmedCtcMonthlyInr} />
                   </label>
                   <label>
+<<<<<<< Updated upstream
                     <FormLabel>Confirmed availability</FormLabel>
                     <input
                       type="date"
+=======
+                    <FormLabel>Available from</FormLabel>
+                    <FormattedDateInput
+>>>>>>> Stashed changes
                       value={screeningForm.confirmedAvailabilityDate}
                       onChange={(event) =>
-                        { setScreeningForm({ ...screeningForm, confirmedAvailabilityDate: event.target.value }); }
+                        {
+                          const confirmedAvailabilityDate = event.target.value;
+                          setScreeningForm({
+                            ...screeningForm,
+                            confirmedAvailabilityDate,
+                            confirmedAvailabilityEndDate:
+                              !screeningForm.confirmedAvailabilityEndDate ||
+                              screeningForm.confirmedAvailabilityEndDate < confirmedAvailabilityDate
+                                ? confirmedAvailabilityDate
+                                : screeningForm.confirmedAvailabilityEndDate
+                          });
+                        }
                       }
                       className={fieldClass}
                     />
+                  </label>
+                  <label>
+                    <FormLabel>Available to</FormLabel>
+                    <FormattedDateInput
+                      value={screeningForm.confirmedAvailabilityEndDate}
+                      onChange={(event) => {
+                        const confirmedAvailabilityEndDate = event.target.value;
+                        if (
+                          screeningForm.confirmedAvailabilityDate &&
+                          confirmedAvailabilityEndDate &&
+                          confirmedAvailabilityEndDate < screeningForm.confirmedAvailabilityDate
+                        ) {
+                          setFormErrors((current) => ({
+                            ...current,
+                            confirmedAvailabilityEndDate: 'Available to date cannot be earlier than available from date.'
+                          }));
+                          return;
+                        }
+                        setFormErrors((current) => {
+                          const { confirmedAvailabilityEndDate: _removed, ...rest } = current;
+                          return rest;
+                        });
+                        setScreeningForm({ ...screeningForm, confirmedAvailabilityEndDate });
+                      }}
+                      className={getControlClass(Boolean(formErrors.confirmedAvailabilityEndDate))}
+                    />
+                    <FieldError message={formErrors.confirmedAvailabilityEndDate} />
                   </label>
                   <label className="md:col-span-2">
                     <FormLabel>Confirmed notice period</FormLabel>
@@ -4497,6 +4669,7 @@ export function HireCandidatesManager() {
                 <FormSection title="Submission">
                   <label>
                     <FormLabel>Submitted date *</FormLabel>
+<<<<<<< Updated upstream
                     <input
                       type="date"
                       value={submissionForm.submittedAt}
@@ -4504,6 +4677,15 @@ export function HireCandidatesManager() {
                       className={getControlClass(Boolean(formErrors.submittedAt))}
                     />
                     <FieldError message={formErrors.submittedAt} />
+=======
+                  <FormattedDateInput
+                    value={submissionForm.submittedAt}
+                    onChange={(event) => { setSubmissionForm({ ...submissionForm, submittedAt: event.target.value }); }}
+                    max={todayIsoDate()}
+                    className={getControlClass(Boolean(formErrors.submittedAt))}
+                  />
+                  <FieldError message={formErrors.submittedAt} />
+>>>>>>> Stashed changes
                   </label>
                   <label>
                     <FormLabel>Status</FormLabel>
@@ -4576,6 +4758,8 @@ export function HireCandidatesManager() {
                           onChange={(event) =>
                             { setSubmissionForm({ ...submissionForm, externalPortalSubmittedAt: event.target.value }); }
                           }
+                          min={submissionForm.submittedAt || undefined}
+                          max={todayIsoDate()}
                           className={getControlClass(Boolean(formErrors.externalPortalSubmittedAt))}
                         />
                         <FieldError message={formErrors.externalPortalSubmittedAt} />
@@ -4620,15 +4804,22 @@ export function HireCandidatesManager() {
                   </label>
                 </FormSection>
 
-                <FormSection title="Feedback">
+                <FormSection title={`${feedbackSourceLabel} and candidate feedback`}>
                   <label>
+<<<<<<< Updated upstream
                     <FormLabel>Client feedback date</FormLabel>
                     <input
                       type="date"
+=======
+                    <FormLabel>{feedbackSourceLabel} feedback date</FormLabel>
+                    <FormattedDateInput
+>>>>>>> Stashed changes
                       value={submissionForm.clientFeedbackAt}
                       onChange={(event) =>
                         { setSubmissionForm({ ...submissionForm, clientFeedbackAt: event.target.value }); }
                       }
+                      min={submissionForm.submittedAt || undefined}
+                      max={todayIsoDate()}
                       className={fieldClass}
                     />
                   </label>
@@ -4640,11 +4831,13 @@ export function HireCandidatesManager() {
                       onChange={(event) =>
                         { setSubmissionForm({ ...submissionForm, candidateFeedbackAt: event.target.value }); }
                       }
+                      min={submissionForm.submittedAt || undefined}
+                      max={todayIsoDate()}
                       className={fieldClass}
                     />
                   </label>
                   <label className="md:col-span-2">
-                    <FormLabel>Client feedback</FormLabel>
+                    <FormLabel>{feedbackSourceLabel} feedback</FormLabel>
                     <textarea
                       value={submissionForm.clientFeedback}
                       onChange={(event) =>
@@ -4757,6 +4950,7 @@ export function HireCandidatesManager() {
                     <input
                       type="number"
                       min="0"
+                      step="0.01"
                       value={selectionForm.recommendedCompMonthlyInr}
                       onChange={(event) => { setSelectionForm({ ...selectionForm, recommendedCompMonthlyInr: event.target.value }); }}
                       className={getControlClass(Boolean(formErrors.recommendedCompMonthlyInr))}
@@ -4911,6 +5105,7 @@ export function HireCandidatesManager() {
                         <input
                           type="number"
                           min="0"
+                          step="0.01"
                           value={offerForm.candidateCompMonthlyInr}
                           onChange={(event) => {
                             const val = event.target.value;
@@ -4937,6 +5132,7 @@ export function HireCandidatesManager() {
                         <input
                           type="number"
                           min="0"
+                          step="0.01"
                           value={offerForm.candidateAnnualCtcInr}
                           onChange={(event) => {
                             const val = event.target.value;
@@ -4967,6 +5163,7 @@ export function HireCandidatesManager() {
                         <input
                           type="number"
                           min="0"
+                          step="0.01"
                           value={offerForm.clientBillingRateMonthlyInr}
                           onChange={(event) => {
                             setOfferForm({ ...offerForm, clientBillingRateMonthlyInr: event.target.value });
@@ -5246,12 +5443,16 @@ export function HireCandidatesManager() {
                       onChange={(event) =>
                         { updateInterviewRescheduleFormValue('scheduledAt', event.target.value); }
                       }
+<<<<<<< Updated upstream
                       onInput={(event) =>
                         { updateInterviewRescheduleFormValue(
                           'scheduledAt',
                           event.currentTarget.value
                         ); }
                       }
+=======
+                      min={todayIsoDate()}
+>>>>>>> Stashed changes
                       className={getControlClass(Boolean(formErrors.scheduledAt))}
                     />
                     <FieldError message={formErrors.scheduledAt} />
@@ -5404,13 +5605,34 @@ export function HireCandidatesManager() {
                     <FormLabel>Round type *</FormLabel>
                     <select
                       value={interviewForm.roundTypeId}
-                      onChange={(event) => { setInterviewForm({ ...interviewForm, roundTypeId: event.target.value }); }}
+                      onChange={(event) => {
+                        const nextRoundTypeId = event.target.value;
+                        const configuredRound = configuredInterviewRounds.find(
+                          (round) => round.roundTypeId === nextRoundTypeId
+                        );
+                        setInterviewForm({
+                          ...interviewForm,
+                          roundTypeId: nextRoundTypeId,
+                          conductor: configuredRound?.conductor ?? interviewForm.conductor,
+                          clientPanelContactId: configuredRound?.conductor === 'client'
+                            ? interviewForm.clientPanelContactId
+                            : '',
+                          internalInterviewerMembershipIds: configuredRound?.conductor === 'internal'
+                            ? interviewForm.internalInterviewerMembershipIds
+                            : []
+                        });
+                      }}
                       className={getControlClass(Boolean(formErrors.roundTypeId))}
                     >
                       <option value="">Select round</option>
-                      {referenceData.roundTypes.map((roundType) => (
+                      {(configuredInterviewRounds.length > 0
+                        ? referenceData.roundTypes.filter((roundType) =>
+                            configuredInterviewRounds.some((configuredRound) => configuredRound.roundTypeId === roundType.id)
+                          )
+                        : referenceData.roundTypes
+                      ).map((roundType) => (
                         <option key={roundType.id} value={roundType.id}>
-                          {roundType.name}
+                          {roundType.name}{selectedConfiguredInterviewRound?.roundTypeId === roundType.id ? ` (${selectedConfiguredInterviewRound.conductor})` : ''}
                         </option>
                       ))}
                     </select>
@@ -5430,10 +5652,16 @@ export function HireCandidatesManager() {
                         }); }
                       }
                       className={fieldClass}
+                      disabled={configuredInterviewRounds.length > 0}
                     >
                       <option value="internal">Internal</option>
                       <option value="client">Client</option>
                     </select>
+                    {configuredInterviewRounds.length > 0 ? (
+                      <p className="mt-2 text-xs text-[color:var(--text-muted)]">
+                        Conductor is set by the selected client&apos;s interview-round configuration.
+                      </p>
+                    ) : null}
                   </label>
                 </FormSection>
 
@@ -5446,9 +5674,13 @@ export function HireCandidatesManager() {
                       onChange={(event) =>
                         { updateInterviewFormValue('scheduledAt', event.target.value); }
                       }
+<<<<<<< Updated upstream
                       onInput={(event) =>
                         { updateInterviewFormValue('scheduledAt', event.currentTarget.value); }
                       }
+=======
+                      min={todayIsoDate()}
+>>>>>>> Stashed changes
                       className={getControlClass(Boolean(formErrors.scheduledAt))}
                     />
                     <FieldError message={formErrors.scheduledAt} />

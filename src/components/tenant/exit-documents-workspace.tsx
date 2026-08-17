@@ -86,23 +86,14 @@ export function ExitDocumentsWorkspace({ exitCaseId, onBack }: { exitCaseId: str
       try {
         const form = new FormData();
         form.append('file', file);
-        form.append('title', documentType.replaceAll('_', ' '));
-        form.append('description', `Exit case ${exitCaseId}: ${documentType.replaceAll('_', ' ')}`);
-        form.append('visibleToEmployee', 'false');
-        form.append('documentKind', 'exit');
-
-        const response = await fetch('/api/tenant/hr-documents', {
+        form.append('documentType', documentType);
+        const response = await fetch(`/api/tenant/exit/cases/${exitCaseId}/documents`, {
           method: 'POST',
           credentials: 'include',
           body: form
         });
         const created = await response.json();
         if (!response.ok) throw new Error(created?.error?.message ?? 'Upload failed');
-
-        await api(`/api/tenant/exit/cases/${exitCaseId}/documents`, {
-          method: 'POST',
-          body: JSON.stringify({ action: 'link', documentType, documentId: created.document.id })
-        });
         setError(null);
         setNotice('Document uploaded and linked successfully.');
         load();

@@ -95,7 +95,13 @@ export async function GET(request: NextRequest) {
             | 'resigned'
             | 'terminated'
             | 'absconding'
+<<<<<<< Updated upstream
             | null) ?? undefined
+=======
+            | null) ?? undefined,
+        page: searchParams.get('page') === null ? undefined : Number(searchParams.get('page')),
+        pageSize: searchParams.get('pageSize') === null ? undefined : Number(searchParams.get('pageSize'))
+>>>>>>> Stashed changes
       },
       session
     );

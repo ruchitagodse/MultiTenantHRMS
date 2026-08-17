@@ -4,6 +4,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '@/shared/db/prisma';
 import { NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { syncInternalOrgClientFromTenantSettings } from '@/modules/hire/hire-clients.service';
 import type {
   PlatformAdminSession,
   TenantScopedSession
@@ -720,6 +721,21 @@ export const upsertTenantSettings = async (
   });
 
   const savedSettings = settings as unknown as TenantSettingsLike;
+
+  await syncInternalOrgClientFromTenantSettings({
+    tenantId: parsedInput.tenantId,
+    tenantName: tenant.name,
+    legalCompanyName: savedSettings.legalCompanyName,
+    brandingName: savedSettings.brandingName,
+    officeAddress: {
+      officeAddressStreetName: savedSettings.officeAddressStreetName,
+      officeAddressLandmark: savedSettings.officeAddressLandmark,
+      officeAddressCity: savedSettings.officeAddressCity,
+      officeAddressState: savedSettings.officeAddressState,
+      officeAddressPostalCode: savedSettings.officeAddressPostalCode,
+      officeAddressCountry: savedSettings.officeAddressCountry
+    }
+  });
 
   return {
     tenantId: savedSettings.tenantId,

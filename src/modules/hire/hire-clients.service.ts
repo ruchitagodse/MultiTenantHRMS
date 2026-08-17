@@ -15,6 +15,7 @@ import {
 } from '@/modules/hire/hire-foundation.service';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, NotFoundError, ValidationError } from '@/shared/errors';
+import { formatStructuredAddressText, normalizeStructuredAddress } from '@/shared/structured-address';
 
 type HireContext = TenantScopedSession | PlatformAdminSession;
 
@@ -22,12 +23,24 @@ const statusSchema = z.enum(['active', 'inactive', 'archived']).default('active'
 const childStatusSchema = z.enum(['active', 'inactive']).default('active');
 const nullableString = (max = 240) => z.string().trim().max(max).optional().nullable();
 const requiredString = (max = 240) => z.string().trim().min(1).max(max);
+const gstinSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .max(15)
+  .optional()
+  .nullable()
+  .transform((value) => value || null)
+  .refine(
+    (value) => value === null || /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(value),
+    'GSTIN must be a valid 15-character GSTIN'
+  );
 
 const clientInputSchema = z.object({
   name: requiredString(180),
   code: requiredString(40).transform((value) => value.toUpperCase()),
   status: statusSchema,
-  gstin: nullableString(20),
+  gstin: gstinSchema,
   accountOwnerMembershipId: nullableString(64),
   isInternalOrg: z.boolean().default(false)
 });
@@ -72,7 +85,7 @@ const billingConfigInputSchema = z.object({
   conversionDefaultFeeValue: z.coerce.number().min(0).optional().nullable(),
   replacementGuaranteeDays: z.coerce.number().int().min(0).max(3650).default(90),
   overheadPercent: z.coerce.number().min(0).max(100).optional().nullable(),
-  gstin: nullableString(20)
+  gstin: gstinSchema
 });
 
 const commercialModelBillingRules: Record<
@@ -410,7 +423,7 @@ export const listHireClients = async (
 
 export const listHireClientReferenceData = async (tenantId: string, ctx: HireContext) => {
   await ensureClientAccess(tenantId, ctx);
-  const [roundTypes, roleFamilies] = await Promise.all([
+  const [roundTypes, roleFamilies, memberships] = await Promise.all([
     prisma.hireRoundType.findMany({
       where: { tenantId, status: 'active' },
       select: { id: true, name: true },
@@ -420,10 +433,15 @@ export const listHireClientReferenceData = async (tenantId: string, ctx: HireCon
       where: { tenantId, status: 'active' },
       select: { id: true, code: true, roleFamily: true },
       orderBy: { roleFamily: 'asc' }
+    }),
+    prisma.membership.findMany({
+      where: { tenantId, status: 'active' },
+      select: { id: true, user: { select: { displayName: true, email: true } } },
+      orderBy: { user: { displayName: 'asc' } }
     })
   ]);
 
-  return { roundTypes, roleFamilies };
+  return { roundTypes, roleFamilies, memberships };
 };
 
 export const listClientRoundConfigs = async (
@@ -558,28 +576,127 @@ export const ensureInternalOrgClient = async (tenantId: string, ctx: HireContext
   await ensureClientAccess(tenantId, ctx);
   const tenant = await prisma.tenant.findUnique({
     where: { id: tenantId },
-    select: { name: true }
+    select: {
+      name: true,
+      settings: {
+        select: {
+          legalCompanyName: true,
+          brandingName: true,
+          officeAddressStreetName: true,
+          officeAddressLandmark: true,
+          officeAddressCity: true,
+          officeAddressState: true,
+          officeAddressPostalCode: true,
+          officeAddressCountry: true
+        }
+      }
+    }
   });
+  const result = await syncInternalOrgClientFromTenantSettings({
+    tenantId,
+    tenantName: tenant?.name ?? 'Internal Organization',
+    legalCompanyName: tenant?.settings?.legalCompanyName ?? null,
+    brandingName: tenant?.settings?.brandingName ?? null,
+    officeAddress: tenant?.settings ?? null
+  });
+
+  return { client: result.client, created: result.created };
+};
+
+type InternalOrgOfficeAddress = {
+  officeAddressStreetName: string | null;
+  officeAddressLandmark: string | null;
+  officeAddressCity: string | null;
+  officeAddressState: string | null;
+  officeAddressPostalCode: string | null;
+  officeAddressCountry: string | null;
+};
+
+type InternalHeadOfficeLocationStore = {
+  upsert: (input: {
+    where: {
+      tenantId_clientId_systemKey: {
+        tenantId: string;
+        clientId: string;
+        systemKey: string;
+      };
+    };
+    update: { label: string; address: string | null; status: 'active' };
+    create: {
+      tenantId: string;
+      clientId: string;
+      systemKey: string;
+      label: string;
+      address: string | null;
+      status: 'active';
+    };
+  }) => Promise<unknown>;
+};
+
+export const syncInternalOrgClientFromTenantSettings = async ({
+  tenantId,
+  tenantName,
+  legalCompanyName,
+  brandingName,
+  officeAddress
+}: {
+  tenantId: string;
+  tenantName: string;
+  legalCompanyName: string | null;
+  brandingName: string | null;
+  officeAddress: InternalOrgOfficeAddress | null;
+}) => {
+  const name = legalCompanyName?.trim() || brandingName?.trim() || tenantName;
+  const address = officeAddress
+    ? formatStructuredAddressText(
+        normalizeStructuredAddress({
+          streetName: officeAddress.officeAddressStreetName,
+          landmark: officeAddress.officeAddressLandmark,
+          city: officeAddress.officeAddressCity,
+          state: officeAddress.officeAddressState,
+          postalCode: officeAddress.officeAddressPostalCode,
+          country: officeAddress.officeAddressCountry
+        })
+      )
+    : null;
   const existing = await prisma.hireClient.findFirst({
     where: { tenantId, isInternalOrg: true }
   });
+  const client = existing
+    ? await prisma.hireClient.update({ where: { id: existing.id }, data: { name } })
+    : await prisma.hireClient.create({
+        data: {
+          tenantId,
+          name,
+          code: 'INTERNAL',
+          status: 'active',
+          isInternalOrg: true,
+          internalOrgKey: 'internal'
+        }
+      });
 
-  if (existing) {
-    return { client: existing, created: false };
-  }
-
-  const client = await prisma.hireClient.create({
-    data: {
+  // The generated Prisma client gains `systemKey` when the accompanying migration is applied.
+  const internalHeadOfficeLocations = prisma.hireClientLocation as unknown as InternalHeadOfficeLocationStore;
+  await internalHeadOfficeLocations.upsert({
+    where: {
+      tenantId_clientId_systemKey: {
+        tenantId,
+        clientId: client.id,
+        systemKey: 'internal_head_office'
+      }
+    },
+    update: { label: 'Head Office', address, status: 'active' },
+    create: {
       tenantId,
-      name: tenant?.name ?? 'Internal Organization',
-      code: 'INTERNAL',
-      status: 'active',
-      isInternalOrg: true,
-      internalOrgKey: 'internal'
+      clientId: client.id,
+      systemKey: 'internal_head_office',
+      label: 'Head Office',
+      address,
+      status: 'active'
     }
   });
 
-  return { client, created: true };
+  return { client, created: !existing };
 };
 
 export const addClientLocation = async (

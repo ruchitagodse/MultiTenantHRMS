@@ -19,6 +19,23 @@ next-env.d.ts
 !/prisma/migrations/20260723000000_add_performance_review_attachment_ids/migration.sql
 !/prisma/migrations/20260725000000_add_work_task_start_date/
 !/prisma/migrations/20260725000000_add_work_task_start_date/migration.sql
+<<<<<<< Updated upstream
+=======
+!/prisma/migrations/20260806000000_remove_asset_serial_number_uniqueness/
+!/prisma/migrations/20260806000000_remove_asset_serial_number_uniqueness/migration.sql
+!/prisma/migrations/20260810000000_add_employee_personal_email/
+!/prisma/migrations/20260810000000_add_employee_personal_email/migration.sql
+!/prisma/migrations/20260814000000_sync_internal_hire_client/
+!/prisma/migrations/20260814000000_sync_internal_hire_client/migration.sql
+!/prisma/migrations/20260814000002_add_hire_roles/
+!/prisma/migrations/20260814000002_add_hire_roles/migration.sql
+!/prisma/migrations/20260814000001_add_hire_availability_end_date/
+!/prisma/migrations/20260814000001_add_hire_availability_end_date/migration.sql
+!/prisma/migrations/20260814000001_add_hire_availability_end_date/
+!/prisma/migrations/20260814000001_add_hire_availability_end_date/migration.sql
+!/prisma/migrations/20260810000002_enforce_single_default_leave_bucket/
+!/prisma/migrations/20260810000002_enforce_single_default_leave_bucket/migration.sql
+>>>>>>> Stashed changes
 !/prisma/migrations/20260805000000_add_exit_cases_foundation/
 !/prisma/migrations/20260805000000_add_exit_cases_foundation/migration.sql
 !/prisma/migrations/20260806000000_add_optional_exit_access_items/
@@ -46,3 +63,14 @@ tsconfig.tsbuildinfo
 *.staging
 next-env.d.ts
 next-env.d.ts
+<<<<<<< Updated upstream
+=======
+prisma/migrations/20260806000000_remove_asset_serial_number_uniqueness/migration.sql
+/prisma/migrations
+!/prisma/migrations/
+!/prisma/migrations/20260814000000_sync_internal_hire_client/
+!/prisma/migrations/20260814000000_sync_internal_hire_client/migration.sql
+
+# Generated attendance seeder script
+/scripts/mark-attendance.mjs
+>>>>>>> Stashed changes

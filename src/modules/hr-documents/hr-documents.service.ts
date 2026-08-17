@@ -10,7 +10,6 @@ import {
   updateTenantDocumentRecord
 } from '@/modules/document-management';
 import { ForbiddenError, ValidationError } from '@/shared/errors';
-import { prisma } from '@/shared/db/prisma';
 
 const hrDocumentKindSchema = z.enum(['policy', 'handbook', 'hr_notice', 'exit']);
 
@@ -92,26 +91,8 @@ export const listHrDocuments = async (
 ) => {
   ensureTenantAdmin(tenantId, session);
   const documents = await listTenantDocuments(tenantId, session);
-  const exitDocumentLinks = await prisma.tenantDocument.findMany({
-    where: {
-      tenantId,
-      OR: [
-        { exitDocuments: { some: {} } },
-        { clearanceAssets: { some: {} } },
-        { clearanceDepartments: { some: {} } },
-        { clearanceAccesses: { some: {} } },
-        { clearanceEvidence: { some: {} } }
-      ]
-    },
-    select: { id: true }
-  });
-  const exitDocumentIds = new Set(exitDocumentLinks.map((document) => document.id));
   return documents
-    .filter((document) => {
-      if (exitDocumentIds.has(document.id)) return false;
-      const description = document.description ?? '';
-      return !/(?:^|\s)(?:exit case|auto-generated exit document|clearance evidence for exit case)\b/i.test(description);
-    })
+    .filter((document) => decorateWithKind(document).documentKind === 'policy')
     .map((document) => decorateWithKind(document));
 };
 

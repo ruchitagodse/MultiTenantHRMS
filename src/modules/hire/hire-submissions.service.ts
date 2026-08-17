@@ -14,6 +14,8 @@ import {
 } from '@/modules/hire/hire-foundation.service';
 import { prisma } from '@/shared/db/prisma';
 import { NotFoundError, ValidationError } from '@/shared/errors';
+import { sendEmailJsTemplate, type EmailDeliveryResult } from '@/modules/email/emailjs-runtime';
+import { logger } from '@/shared/logging/logger';
 
 type HireContext = TenantScopedSession | PlatformAdminSession;
 
@@ -43,6 +45,28 @@ const candidateSubmissionInputSchema = z.object({
     .enum(['submitted', 'awaiting_feedback', 'shortlisted', 'rejected', 'hold', 'withdrawn'])
     .default('submitted'),
   remarks: nullableString(2000)
+}).superRefine((value, ctx) => {
+  const endOfToday = new Date();
+  endOfToday.setHours(23, 59, 59, 999);
+  const submittedAt = value.submittedAt ?? new Date();
+  const datedFields: Array<[keyof typeof value, string]> = [
+    ['submittedAt', 'Submission date'],
+    ['externalPortalSubmittedAt', 'Portal submission date'],
+    ['clientFeedbackAt', 'Client feedback date'],
+    ['candidateFeedbackAt', 'Candidate feedback date']
+  ];
+  for (const [field, label] of datedFields) {
+    const date = value[field];
+    if (date instanceof Date && date > endOfToday) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: `${label} cannot be in the future` });
+    }
+  }
+  for (const field of ['externalPortalSubmittedAt', 'clientFeedbackAt', 'candidateFeedbackAt'] as const) {
+    const date = value[field];
+    if (date && date < submittedAt) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field], message: 'This date cannot be earlier than the submission date' });
+    }
+  }
 });
 
 const ensureSubmissionAccess = async (tenantId: string, ctx: HireContext) => {
@@ -58,7 +82,22 @@ const findCandidateRequisitionOrThrow = async (tenantId: string, linkId: string)
         select: {
           id: true,
           clientId: true,
-          status: true
+          status: true,
+          requisitionCode: true,
+          positionTitle: true,
+          client: { select: { name: true } }
+        }
+      },
+      candidate: {
+        select: {
+          fullName: true,
+          email: true,
+          phone: true,
+          positionTitle: true,
+          totalExperienceYears: true,
+          relevantExperienceYears: true,
+          currentCity: { select: { city: true, state: true } },
+          skills: { include: { skill: { select: { name: true } } } }
         }
       }
     }
@@ -71,23 +110,69 @@ const findCandidateRequisitionOrThrow = async (tenantId: string, linkId: string)
   return link;
 };
 
-const assertClientContactBelongsToRequisitionClient = async (
+const getClientContactForSubmission = async (
   tenantId: string,
   clientId: string,
   contactId: string | null
 ) => {
   if (!contactId) {
-    return;
+    return null;
   }
 
   const contact = await prisma.hireClientContact.findFirst({
     where: { id: contactId, tenantId, clientId, status: 'active' },
-    select: { id: true }
+    select: { id: true, name: true, email: true }
   });
 
   if (!contact) {
     throw new ValidationError('Submission SPOC must belong to the requisition client');
   }
+
+  if (!contact.email) {
+    throw new ValidationError('Submission SPOC needs an email address before candidate details can be sent');
+  }
+
+  return contact;
+};
+
+const escapeHtml = (value: string | null | undefined) =>
+  String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+
+const sendCandidateSubmissionEmail = async (input: {
+  tenantId: string;
+  contact: { name: string; email: string };
+  link: Awaited<ReturnType<typeof findCandidateRequisitionOrThrow>>;
+}): Promise<EmailDeliveryResult> => {
+  const { candidate, requisition } = input.link;
+  const experience = candidate.relevantExperienceYears ?? candidate.totalExperienceYears;
+  const skills = candidate.skills.map((item) => item.skill.name).join(', ') || 'Not specified';
+  const location = candidate.currentCity
+    ? `${candidate.currentCity.city}, ${candidate.currentCity.state}`
+    : 'Not specified';
+  return sendEmailJsTemplate({
+    toEmail: input.contact.email,
+    subject: `Candidate profile: ${candidate.fullName} for ${requisition.positionTitle}`,
+    bodyHtml: `
+      <p>Dear ${escapeHtml(input.contact.name)},</p>
+      <p>Please find the candidate details for <strong>${escapeHtml(requisition.positionTitle)}</strong> (${escapeHtml(requisition.requisitionCode)}).</p>
+      <ul>
+        <li><strong>Name:</strong> ${escapeHtml(candidate.fullName)}</li>
+        <li><strong>Current role:</strong> ${escapeHtml(candidate.positionTitle) || 'Not specified'}</li>
+        <li><strong>Email:</strong> ${escapeHtml(candidate.email) || 'Not specified'}</li>
+        <li><strong>Phone:</strong> ${escapeHtml(candidate.phone) || 'Not specified'}</li>
+        <li><strong>Experience:</strong> ${experience?.toString() ?? 'Not specified'} years</li>
+        <li><strong>Location:</strong> ${escapeHtml(location)}</li>
+        <li><strong>Skills:</strong> ${escapeHtml(skills)}</li>
+      </ul>
+      <p>Please share your feedback at your convenience.</p>
+      <p>Regards,<br/>SaasHRMS Recruitment Team</p>
+    `
+  });
 };
 
 const updateCandidateRequisitionStatus = async (
@@ -129,7 +214,7 @@ export const createHireCandidateSubmission = async (
     throw new ValidationError('Candidate cannot be submitted for a closed or cancelled requisition');
   }
 
-  await assertClientContactBelongsToRequisitionClient(
+  const clientContact = await getClientContactForSubmission(
     tenantId,
     link.requisition.clientId,
     payload.clientContactId
@@ -166,14 +251,28 @@ export const createHireCandidateSubmission = async (
 
   await updateCandidateRequisitionStatus(candidateRequisitionId, payload.status, submittedAt);
 
+  const emailDelivery = clientContact
+    ? await sendCandidateSubmissionEmail({ tenantId, contact: clientContact, link })
+    : null;
+  if (emailDelivery?.status === 'failed') {
+    logger.warn({
+      service: 'hire-submissions',
+      message: 'Candidate submission was recorded but client email delivery failed',
+      candidateRequisitionId,
+      recipient: clientContact?.email,
+      error: emailDelivery.errorMessage
+    });
+  }
+
   await recordHireActivity(
     {
       tenantId,
-      entityType: 'hire_candidate_submission',
-      entityId: submission.id,
+      entityType: 'hire_candidate_requisition',
+      entityId: candidateRequisitionId,
       eventType: 'hire_candidate_submitted_to_client',
       metadata: {
         candidateRequisitionId,
+        submissionId: submission.id,
         status: payload.status,
         clientContactId: payload.clientContactId
       }
@@ -181,7 +280,7 @@ export const createHireCandidateSubmission = async (
     ctx
   );
 
-  return { submission };
+  return { submission, emailDelivery };
 };
 
 export const updateHireCandidateSubmission = async (
@@ -225,7 +324,7 @@ export const updateHireCandidateSubmission = async (
     submittedAt: patch.submittedAt ?? existing.submittedAt
   };
 
-  await assertClientContactBelongsToRequisitionClient(
+  await getClientContactForSubmission(
     tenantId,
     existing.candidateRequisition.requisition.clientId,
     payload.clientContactId
