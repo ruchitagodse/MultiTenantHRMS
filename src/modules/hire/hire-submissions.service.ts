@@ -28,7 +28,7 @@ const nullableString = (max = 2000) =>
     .nullable()
     .transform((value) => (value?.trim() ? value.trim() : null));
 
-const candidateSubmissionInputSchema = z.object({
+const candidateSubmissionFieldsSchema = z.object({
   submittedAt: z.coerce.date().optional().nullable(),
   clientContactId: nullableString(64),
   externalPortalSubmitted: z.boolean().default(false),
@@ -45,7 +45,9 @@ const candidateSubmissionInputSchema = z.object({
     .enum(['submitted', 'awaiting_feedback', 'shortlisted', 'rejected', 'hold', 'withdrawn'])
     .default('submitted'),
   remarks: nullableString(2000)
-}).superRefine((value, ctx) => {
+});
+
+const candidateSubmissionInputSchema = candidateSubmissionFieldsSchema.superRefine((value, ctx) => {
   const endOfToday = new Date();
   endOfToday.setHours(23, 59, 59, 999);
   const submittedAt = value.submittedAt ?? new Date();
@@ -132,7 +134,7 @@ const getClientContactForSubmission = async (
     throw new ValidationError('Submission SPOC needs an email address before candidate details can be sent');
   }
 
-  return contact;
+  return { ...contact, email: contact.email };
 };
 
 const escapeHtml = (value: string | null | undefined) =>
@@ -305,7 +307,7 @@ export const updateHireCandidateSubmission = async (
     throw new NotFoundError('Hire candidate submission', submissionId);
   }
 
-  const patch = candidateSubmissionInputSchema.partial().parse(input);
+  const patch = candidateSubmissionFieldsSchema.partial().parse(input);
   const payload = {
     clientContactId: existing.clientContactId,
     externalPortalSubmitted: existing.externalPortalSubmitted,

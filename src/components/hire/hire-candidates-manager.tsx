@@ -2659,7 +2659,7 @@ export function HireCandidatesManager() {
     } else if (new Date(interviewRescheduleForm.scheduledAt) <= new Date()) {
       nextErrors.scheduledAt = 'Reschedule for a future date and time.';
     } else {
-      const currentRound = selectedCandidate?.requisitions
+      const currentRound = selectedCandidate?.requisitionLinks
         .flatMap((link) => link.interviewRounds)
         .find((round) => round.id === interviewRescheduleForm.roundId);
       if (currentRound?.scheduledAt && new Date(interviewRescheduleForm.scheduledAt) <= new Date(currentRound.scheduledAt)) {

@@ -777,7 +777,7 @@ export const listHireRequisitions = async (
 
 export const listHireRequisitionReferenceData = async (tenantId: string, ctx: HireContext) => {
   await ensureRequisitionAccess(tenantId, ctx);
-  const [clients, skills, roleFamilies, roundTypes, internalDepartments] = await Promise.all([
+  const [clients, skills, roleFamilies, roles, roundTypes, internalDepartments] = await Promise.all([
     prisma.hireClient.findMany({
       where: { tenantId, status: 'active' },
       select: {

@@ -14,7 +14,7 @@ type MembershipAccessState = {
   tenantId: string;
   role: MembershipRole;
   status: MembershipStatus;
-  desktopOnlyAttendanceActions?: AttendanceDeviceAction[];
+  desktopOnlyAttendanceActions?: readonly AttendanceDeviceAction[];
 };
 
 type TenantAccessState = {
