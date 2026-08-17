@@ -31,6 +31,7 @@ export const getEmployeeBandReportRouteContext = async (request: NextRequest) =>
     filters: {
       bandId: params.get('bandId'),
       status: params.get('status') as 'active' | 'archived' | 'all' | null,
+      assignment: params.get('assignment') as 'assigned' | 'unassigned' | null,
       departmentId: params.get('departmentId'),
       officeId: params.get('officeId'),
       employeeStatus,

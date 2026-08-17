@@ -499,9 +499,11 @@ export const listEmployeeAccess = async (
     ]);
     const summary = allMemberships.reduce((counts, membership) => {
       if (membership.status === 'active') counts.activeAccess += 1;
+      else if (membership.status === 'invited') counts.invited += 1;
+      else if (membership.status === 'disabled') counts.disabled += 1;
       if (membership.role === 'tenant_admin') counts.tenantAdmins += 1;
       return counts;
-    }, { activeAccess: 0, tenantAdmins: 0 });
+    }, { activeAccess: 0, tenantAdmins: 0, invited: 0, disabled: 0 });
     return {
       rows: memberships.map((membership) => ({
         employee: {
@@ -518,8 +520,8 @@ export const listEmployeeAccess = async (
         activeAccess: summary.activeAccess,
         tenantAdmins: summary.tenantAdmins,
         noAccess: allEmployees.filter((employee) => !employee.membershipId).length,
-        invited: 0,
-        disabled: 0
+        invited: summary.invited,
+        disabled: summary.disabled
       }
     };
   }
@@ -553,9 +555,11 @@ export const listEmployeeAccess = async (
     ]);
     const summary = allMemberships.reduce((counts, membership) => {
       if (membership.status === 'active') counts.activeAccess += 1;
+      else if (membership.status === 'invited') counts.invited += 1;
+      else if (membership.status === 'disabled') counts.disabled += 1;
       if (membership.role === 'tenant_admin') counts.tenantAdmins += 1;
       return counts;
-    }, { activeAccess: 0, tenantAdmins: 0 });
+    }, { activeAccess: 0, tenantAdmins: 0, invited: 0, disabled: 0 });
     return {
       rows: tenantAdmins.map((membership) => ({
         employee: {
@@ -572,8 +576,8 @@ export const listEmployeeAccess = async (
         activeAccess: summary.activeAccess,
         tenantAdmins: summary.tenantAdmins,
         noAccess: allEmployees.filter((employee) => !employee.membershipId).length,
-        invited: 0,
-        disabled: 0
+        invited: summary.invited,
+        disabled: summary.disabled
       }
     };
   }

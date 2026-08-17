@@ -10,6 +10,12 @@ type TenantAttendancePageProps = {
     fromDate?: string;
     toDate?: string;
     employeeId?: string;
+    search?: string;
+    department?: string;
+    attendanceState?: string;
+    workMode?: string;
+    page?: string;
+    pageSize?: string;
   }>;
 };
 
@@ -21,7 +27,13 @@ export default async function TenantAttendancePage({
   const [data, settings] = await Promise.all([
     getTenantAttendanceWorkspaceData(session, {
       fromDate: params.fromDate,
-      toDate: params.toDate
+      toDate: params.toDate,
+      search: params.search,
+      department: params.department,
+      attendanceState: params.attendanceState,
+      workMode: params.workMode,
+      page: params.page ? Number(params.page) : 1,
+      pageSize: params.pageSize ? Number(params.pageSize) : 25
     }),
     getTenantSettings(session.tenantId, session)
   ]);
@@ -30,6 +42,12 @@ export default async function TenantAttendancePage({
     <TenantAttendanceWorkspace
       data={data}
       focusEmployeeId={params.employeeId ?? null}
+      initialAppliedFilters={{
+        search: params.search ?? '',
+        department: params.department ?? '',
+        attendanceState: params.attendanceState ?? '',
+        workMode: params.workMode ?? ''
+      }}
       initialDateDisplaySettings={{
         dateFormat: normalizeDisplayDateFormat(settings.dateFormat),
         timeFormat: normalizeDisplayTimeFormat(settings.timeFormat)

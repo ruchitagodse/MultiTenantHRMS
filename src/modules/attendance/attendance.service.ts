@@ -3891,8 +3891,9 @@ export const getManagerTeamAttendanceExportData = async (
         scheduleName: string;
         timezone: string;
         totalWorkedLabel: string;
-        attendanceState: TenantAttendanceStatusKey;
-        attendanceLabel: string;
+    attendanceState: TenantAttendanceStatusKey;
+    attendanceLabel: string;
+    reportCode: string;
       }>
     };
   }
@@ -4072,13 +4073,67 @@ const resolveTenantAttendanceStatus = ({
   };
 };
 
+const getAttendanceDayReportCode = (input: {
+  attendanceState: TenantAttendanceStatusKey;
+  liveActivityDetail: string;
+  isLateMark: boolean;
+}) => {
+  if (input.isLateMark) {
+    return 'P / LM';
+  }
+
+  if (
+    input.attendanceState === 'full_day' ||
+    input.attendanceState === 'present' ||
+    input.attendanceState === 'logged_in'
+  ) {
+    return 'P';
+  }
+
+  if (input.attendanceState === 'half_day' || input.attendanceState === 'short_day') {
+    return 'HD';
+  }
+
+  if (input.attendanceState === 'on_leave') {
+    const leaveDetail = input.liveActivityDetail.toLowerCase();
+    if (leaveDetail.includes('lop') || leaveDetail.includes('loss of pay') || leaveDetail.includes('unpaid')) {
+      return 'LOP';
+    }
+    if (leaveDetail.includes('sick') || /\bsl\b/i.test(input.liveActivityDetail)) {
+      return 'SL';
+    }
+    if (leaveDetail.includes('casual') || /\bcl\b/i.test(input.liveActivityDetail)) {
+      return 'CL';
+    }
+    return 'PL';
+  }
+
+  if (input.attendanceState === 'holiday') return 'NH';
+  if (input.attendanceState === 'off_day') return 'WO';
+  if (input.attendanceState === 'missed') return 'A';
+  return '';
+};
+
 export const getTenantAttendanceWorkspaceData = async (
   session: TenantScopedSession,
   filters?: {
     fromDate?: string;
     toDate?: string;
+    search?: string;
+    department?: string;
+    attendanceState?: string;
+    workMode?: string;
+    page?: number;
+    pageSize?: number;
   }
 ) => {
+  const shouldPaginate = filters?.page !== undefined || filters?.pageSize !== undefined;
+  const pageSize = [10, 25, 50].includes(filters?.pageSize ?? 25)
+    ? (filters?.pageSize ?? 25)
+    : 25;
+  const requestedPage = Number.isInteger(filters?.page) && (filters?.page ?? 0) > 0
+    ? filters?.page ?? 1
+    : 1;
   const referenceNow = new Date();
   const tenantSettings = await prisma.tenantSettings.findUnique({
     where: {
@@ -4129,9 +4184,24 @@ export const getTenantAttendanceWorkspaceData = async (
         employeeCount: 0,
         markedCount: 0,
         activeCount: 0,
-        pendingCount: 0
+        pendingCount: 0,
+        presentCount: 0,
+        absentCount: 0,
+        nonWorkingCount: 0
       },
       reports: [],
+      filterOptions: {
+        departments: [],
+        attendanceStates: [],
+        workModes: [],
+        employees: []
+      },
+      pagination: {
+        page: 1,
+        pageSize,
+        total: 0,
+        totalPages: 1
+      },
       filters: dateRange
     };
   }
@@ -4182,8 +4252,16 @@ export const getTenantAttendanceWorkspaceData = async (
         select: {
           employeeId: true,
           leaveType: true,
+          halfDayPlacement: true,
           startDate: true,
-          endDate: true
+          endDate: true,
+          allocations: {
+            select: {
+              totalDays: true,
+              paidDays: true,
+              lopDays: true
+            }
+          }
         }
       }),
       prisma.holiday.findMany({
@@ -4253,18 +4331,52 @@ export const getTenantAttendanceWorkspaceData = async (
     attendanceDaysByEmployeeAndDate.set(day.employeeId, daysByDate);
   }
 
-  const approvedLeaveByEmployeeAndDate = new Map<string, { leaveType: string }>();
+  const approvedLeaveByEmployeeAndDate = new Map<
+    string,
+    { leaveType: string; paidFraction: number | null; lopFraction: number | null }
+  >();
   for (const leaveRequest of approvedLeaveRequests) {
     const clampedStart =
       leaveRequest.startDate < rangeStart ? rangeStart : leaveRequest.startDate;
     const clampedEnd = leaveRequest.endDate > rangeEnd ? rangeEnd : leaveRequest.endDate;
     const leaveKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd);
+    const hasAllocations = leaveRequest.allocations.length > 0;
+    let remainingPaidDays = leaveRequest.allocations.reduce(
+      (total, allocation) => total + Number(allocation.paidDays),
+      0
+    );
+    let remainingLopDays = leaveRequest.allocations.reduce(
+      (total, allocation) => total + Number(allocation.lopDays),
+      0
+    );
+    const requestStartKey = leaveRequest.startDate.toISOString().slice(0, 10);
+    const requestEndKey = leaveRequest.endDate.toISOString().slice(0, 10);
 
     for (const businessDateKey of leaveKeys) {
       const leaveMapKey = `${leaveRequest.employeeId}:${businessDateKey}`;
       if (!approvedLeaveByEmployeeAndDate.has(leaveMapKey)) {
+        const dayFraction =
+          leaveRequest.halfDayPlacement === 'start' && businessDateKey === requestStartKey
+            ? 0.5
+            : leaveRequest.halfDayPlacement === 'end' && businessDateKey === requestEndKey
+              ? 0.5
+              : 1;
+        const paidFraction = hasAllocations
+          ? Math.min(remainingPaidDays, dayFraction)
+          : null;
+        const lopFraction = hasAllocations
+          ? Math.min(remainingLopDays, Math.max(0, dayFraction - (paidFraction ?? 0)))
+          : null;
+
+        if (hasAllocations) {
+          remainingPaidDays = Math.max(0, remainingPaidDays - (paidFraction ?? 0));
+          remainingLopDays = Math.max(0, remainingLopDays - (lopFraction ?? 0));
+        }
+
         approvedLeaveByEmployeeAndDate.set(leaveMapKey, {
-          leaveType: leaveRequest.leaveType
+          leaveType: leaveRequest.leaveType,
+          paidFraction,
+          lopFraction
         });
       }
     }
@@ -4308,6 +4420,7 @@ export const getTenantAttendanceWorkspaceData = async (
     logoutTimeLabel: string;
      attendanceState: TenantAttendanceStatusKey;
      attendanceLabel: string;
+     reportCode: string;
      workMode: AttendanceWorkMode | null;
      nextAction: string;
     totalWorkedLabel: string;
@@ -4506,6 +4619,26 @@ export const getTenantAttendanceWorkspaceData = async (
                 : businessDateKey === todayBusinessDateKey
                   ? 'Attendance is not marked yet for today.'
                   : 'Attendance is not marked yet for the selected day.';
+      const leaveCode = leave
+        ? leave.paidFraction === null || leave.lopFraction === null
+          ? mapAttendanceLeaveTypeToReportCode(leave.leaveType)
+          : resolveAttendanceLeaveDisplayCode({
+              leaveType: leave.leaveType,
+              paidFraction: leave.paidFraction,
+              lopFraction: leave.lopFraction
+            })
+        : null;
+      const baseReportCode = getAttendanceDayReportCode({
+        attendanceState: status.state,
+        liveActivityDetail: liveActivity.detail,
+        isLateMark
+      });
+      const reportCode =
+        !isLateMark && status.state === 'half_day' && leaveCode
+          ? `HD/${leaveCode}`
+          : !isLateMark && status.state === 'on_leave' && leaveCode
+            ? leaveCode
+            : baseReportCode;
 
       reports.push({
         reportId: `${employee.id}:${businessDateKey}`,
@@ -4537,6 +4670,7 @@ export const getTenantAttendanceWorkspaceData = async (
           : formatTimestampTimeOnlyInTimezone(lastLogoutAt, timezone),
         attendanceState: status.state,
         attendanceLabel: status.label,
+        reportCode,
         workMode: day?.workMode ?? null,
         nextAction,
         totalWorkedLabel: formatMinutesAsHours(totalWorkedMinutes),
@@ -4601,14 +4735,95 @@ export const getTenantAttendanceWorkspaceData = async (
       .map((report) => report.employeeId)
   );
 
+  const availableDepartments = Array.from(
+    new Set(
+      reports
+        .map((report) => report.departmentName?.trim())
+        .filter((department): department is string => Boolean(department))
+    )
+  ).sort((left, right) => left.localeCompare(right));
+  const availableAttendanceStates = Array.from(
+    new Set(reports.map((report) => report.attendanceState))
+  );
+  const availableWorkModes = Array.from(
+    new Set(reports.map((report) => report.workMode).filter((workMode): workMode is 'wfo' | 'wfh' => Boolean(workMode)))
+  );
+  const availableEmployees = Array.from(
+    new Map(
+      reports.map((report) => [
+        report.employeeId,
+        {
+          employeeId: report.employeeId,
+          displayName: report.displayName,
+          employeeCode: report.employeeCode,
+          departmentName: report.departmentName
+        }
+      ])
+    ).values()
+  ).sort((left, right) => left.displayName.localeCompare(right.displayName));
+  const searchTerm = filters?.search?.trim().toLowerCase() ?? '';
+  const departmentFilter = filters?.department?.trim() ?? '';
+  const attendanceStateFilter = filters?.attendanceState?.trim() ?? '';
+  const attendanceStateFilters = attendanceStateFilter
+    ? attendanceStateFilter.split(',').map((state) => state.trim()).filter(Boolean)
+    : [];
+  const workModeFilter = filters?.workMode?.trim() ?? '';
+  const filteredReports = reports.filter((report) => {
+    const matchesSearch =
+      !searchTerm ||
+      report.displayName.toLowerCase().includes(searchTerm) ||
+      (report.employeeCode ?? '').toLowerCase().includes(searchTerm) ||
+      (report.phone ?? '').toLowerCase().includes(searchTerm) ||
+      report.email.toLowerCase().includes(searchTerm);
+    const matchesDepartment = !departmentFilter || report.departmentName === departmentFilter;
+    const matchesAttendanceState =
+      attendanceStateFilters.length === 0 || attendanceStateFilters.includes(report.attendanceState);
+    const matchesWorkMode = !workModeFilter || report.workMode === workModeFilter;
+
+    return matchesSearch && matchesDepartment && matchesAttendanceState && matchesWorkMode;
+  });
+  const total = filteredReports.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+
   return {
     summary: {
       employeeCount: employees.length,
       markedCount: markedEmployeeIds.size,
       activeCount: activeEmployeeIds.size,
-      pendingCount: pendingEmployeeIds.size
+      pendingCount: pendingEmployeeIds.size,
+      presentCount: reports.filter((report) =>
+        report.attendanceState === 'present' ||
+        report.attendanceState === 'full_day' ||
+        report.attendanceState === 'half_day' ||
+        report.attendanceState === 'short_day' ||
+        report.attendanceState === 'logged_in'
+      ).length,
+      absentCount: reports.filter((report) =>
+        report.attendanceState === 'missed' ||
+        report.attendanceState === 'attendance_not_marked'
+      ).length,
+      nonWorkingCount: reports.filter((report) =>
+        report.attendanceState === 'on_leave' ||
+        report.attendanceState === 'holiday' ||
+        report.attendanceState === 'off_day'
+      ).length
     },
-    reports,
+    reports: shouldPaginate
+      ? filteredReports.slice((page - 1) * pageSize, page * pageSize)
+      : filteredReports,
+    filterOptions: {
+      departments: availableDepartments,
+      attendanceStates: availableAttendanceStates,
+      workModes: availableWorkModes,
+      employees: availableEmployees
+    },
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages
+    },
     filters: dateRange
   };
 };
@@ -4667,52 +4882,11 @@ const isAttendanceReportDateBeforeJoinDate = (
 const mapAttendanceStateToReportCode = (
   report: Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>['reports'][number]
 ) => {
-  if (
-    report.attendanceState === 'full_day' ||
-    report.attendanceState === 'present' ||
-    report.attendanceState === 'logged_in'
-  ) {
-    return 'P';
-  }
-
-  if (report.attendanceState === 'half_day' || report.attendanceState === 'short_day') {
-    return 'HD';
-  }
-
-  if (report.attendanceState === 'on_leave') {
-    const leaveDetail = report.liveActivity.detail.toLowerCase();
-    if (
-      leaveDetail.includes('lop') ||
-      leaveDetail.includes('loss of pay') ||
-      leaveDetail.includes('unpaid')
-    ) {
-      return 'LOP';
-    }
-
-    if (leaveDetail.includes('sick') || /\bsl\b/i.test(report.liveActivity.detail)) {
-      return 'SL';
-    }
-
-    if (leaveDetail.includes('casual') || /\bcl\b/i.test(report.liveActivity.detail)) {
-      return 'CL';
-    }
-
-    return 'PL';
-  }
-
-  if (report.attendanceState === 'holiday') {
-    return 'NH';
-  }
-
-  if (report.attendanceState === 'off_day') {
-    return 'WO';
-  }
-
-  if (report.attendanceState === 'missed') {
-    return 'A';
-  }
-
-  return '';
+  return getAttendanceDayReportCode({
+    attendanceState: report.attendanceState,
+    liveActivityDetail: report.liveActivity.detail,
+    isLateMark: false
+  });
 };
 
 const mapAttendanceLeaveTypeToReportCode = (leaveType: string) => {

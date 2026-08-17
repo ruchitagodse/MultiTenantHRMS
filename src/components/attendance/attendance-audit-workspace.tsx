@@ -14,6 +14,7 @@ import {
   formatDisplayDateTimeInTimeZone,
   type DateDisplaySettings
 } from '@/shared/config/date-display';
+import { AttendanceTabs } from '@/components/attendance/attendance-tabs';
 
 type AttendanceAuditWorkspaceProps = {
   events: TenantAttendanceAuditEvent[];
@@ -171,6 +172,7 @@ export function AttendanceAuditWorkspace({
 
   return (
     <>
+      <AttendanceTabs active="audit" />
       <PageHeader
         label="Audit"
         title="Tenant activity audit log"

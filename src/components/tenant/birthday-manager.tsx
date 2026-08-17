@@ -5,6 +5,7 @@ import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import type { BirthdayPagination, BirthdaySummary, CelebrationReadinessRecord } from '@/modules/birthdays';
 import { BirthdaySummaryCards } from './birthdays/birthday-summary-cards';
+import type { BirthdayKpi } from './birthdays/birthday-summary-cards';
 import { BirthdayFilters } from './birthdays/birthday-filters';
 import { BirthdaySettingsForm } from './birthdays/birthday-settings';
 import { CelebrationDetailDrawer } from './birthdays/celebration-detail-drawer';
@@ -71,6 +72,7 @@ export function BirthdayManager({ initialData, filters }: BirthdayManagerProps) 
   const [drawerCloseConfirmationOpen, setDrawerCloseConfirmationOpen] = useState(false);
   const [drawerMode, setDrawerMode] = useState<'view' | 'manage'>('view');
   const [activeCelebrationTab, setActiveCelebrationTab] = useState<CelebrationTab>('today');
+  const [selectedCelebrationKpi, setSelectedCelebrationKpi] = useState<BirthdayKpi | null>(null);
   const [celebrationPage, setCelebrationPage] = useState(1);
   const [celebrationPageSize, setCelebrationPageSize] = useState<10 | 25 | 50>(10);
   const [activeSectionTab, setActiveSectionTab] = useState<BirthdaySectionTab>('celebrations');
@@ -108,13 +110,14 @@ export function BirthdayManager({ initialData, filters }: BirthdayManagerProps) 
       }
       if (requestedCelebration === 'today' || requestedCelebration === 'upcoming') {
         setActiveCelebrationTab(requestedCelebration);
+        setSelectedCelebrationKpi(null);
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => { window.removeEventListener('popstate', onPopState); };
   }, []);
 
-  const selectCelebrationTab = (tab: CelebrationTab) => {
+  const openCelebrationTab = (tab: CelebrationTab) => {
     setActiveSectionTab('celebrations');
     setActiveCelebrationTab(tab);
     setCelebrationPage(1);
@@ -124,6 +127,16 @@ export function BirthdayManager({ initialData, filters }: BirthdayManagerProps) 
     window.requestAnimationFrame(() => {
       celebrationsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
+  };
+
+  const selectCelebrationTab = (tab: CelebrationTab) => {
+    setSelectedCelebrationKpi(null);
+    openCelebrationTab(tab);
+  };
+
+  const selectCelebrationKpi = (kpi: BirthdayKpi) => {
+    setSelectedCelebrationKpi(kpi);
+    openCelebrationTab(kpi.startsWith('today') ? 'today' : 'upcoming');
   };
 
   const loadCelebrations = (nextFilters: FilterValues = filterValues) => {
@@ -293,12 +306,22 @@ export function BirthdayManager({ initialData, filters }: BirthdayManagerProps) 
       <BirthdaySectionTabs activeTab={activeSectionTab} pending={isPending} onChange={handleSectionChange} />
 
       {activeSectionTab === 'celebrations' ? <>
-        <BirthdaySummaryCards data={data} onSelect={selectCelebrationTab} />
+        <BirthdaySummaryCards data={data} selected={selectedCelebrationKpi} onSelect={selectCelebrationKpi} />
         <div ref={celebrationsSectionRef} id="celebrations-section" className="scroll-mt-6">
         <SectionCard title="Celebrations" description="Birthdays and work anniversaries happening today and in the configured upcoming window.">
           <BirthdayFilters filters={filters} values={filterValues} pending={isPending} onChange={updateFilter} onApply={() => { loadCelebrations(); }} onReset={resetFilters} />
           <div className="mt-5">
-          <CelebrationTabs activeTab={activeCelebrationTab} todayRows={todayCelebrations} upcomingRows={upcomingCelebrations} pending={isPending} page={celebrationPage} pageSize={celebrationPageSize} onChange={selectCelebrationTab} onPageChange={setCelebrationPage} onPageSizeChange={(pageSize) => { setCelebrationPageSize(pageSize); setCelebrationPage(1); }} />
+          <CelebrationTabs
+            activeTab={activeCelebrationTab}
+            todayRows={selectedCelebrationKpi === 'todayBirthdays' ? data.today : selectedCelebrationKpi === 'todayAnniversaries' ? data.anniversariesToday : todayCelebrations}
+            upcomingRows={selectedCelebrationKpi === 'upcomingBirthdays' ? data.upcoming : selectedCelebrationKpi === 'upcomingAnniversaries' ? data.anniversariesUpcoming : upcomingCelebrations}
+            pending={isPending}
+            page={celebrationPage}
+            pageSize={celebrationPageSize}
+            onChange={selectCelebrationTab}
+            onPageChange={setCelebrationPage}
+            onPageSizeChange={(pageSize) => { setCelebrationPageSize(pageSize); setCelebrationPage(1); }}
+          />
           </div>
         </SectionCard>
         </div>

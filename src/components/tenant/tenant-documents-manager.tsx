@@ -546,6 +546,15 @@ export function TenantDocumentsManager() {
     loadDocuments(1, pagination.pageSize, nextFilters);
   };
 
+  const focusResults = () => {
+    window.requestAnimationFrame(() => {
+      window.document.getElementById('hr-policies-results')?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'start'
+      });
+    });
+  };
+
   const resetFilters = () => {
     const nextFilters: DocumentFilters = {
       search: '',
@@ -555,6 +564,7 @@ export function TenantDocumentsManager() {
     setVisibility('all');
     appliedFiltersRef.current = nextFilters;
     loadDocuments(1, pagination.pageSize, nextFilters);
+    focusResults();
   };
 
   const selectVisibilityFilter = (nextVisibility: VisibilityFilter) => {
@@ -563,12 +573,14 @@ export function TenantDocumentsManager() {
     }
 
     const nextFilters: DocumentFilters = {
-      search,
+      search: '',
       visibility: nextVisibility
     };
+    setSearch('');
     setVisibility(nextVisibility);
     appliedFiltersRef.current = nextFilters;
     loadDocuments(1, pagination.pageSize, nextFilters);
+    focusResults();
   };
 
   return (
@@ -580,27 +592,35 @@ export function TenantDocumentsManager() {
           hint="All active HR Policies in this tenant."
           tone="brand"
           onClick={pending ? undefined : resetFilters}
+          selected={!search && visibility === 'all'}
         />
         <StatCard
           label="Visible on ESS"
           value={summary.visibleActiveCount}
           hint="HR Policies that employees can view from /ess/hr-policies."
           tone="success"
-          onClick={() => selectVisibilityFilter('visible')}
+          onClick={() => {
+            selectVisibilityFilter('visible');
+          }}
+          selected={!search && visibility === 'visible'}
         />
         <StatCard
           label="Hidden from ESS"
           value={summary.hiddenActiveCount}
           hint="Admin-only HR Policies not shown on employee portal."
           tone="neutral"
-          onClick={() => selectVisibilityFilter('hidden')}
+          onClick={() => {
+            selectVisibilityFilter('hidden');
+          }}
+          selected={!search && visibility === 'hidden'}
         />
       </div>
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      <SectionCard
+      <div id="hr-policies-results" className="scroll-mt-6">
+        <SectionCard
         title="HR Policies list"
         description="Tenant-wide documents that can be opened from admin and ESS workspaces."
         actions={
@@ -779,7 +799,8 @@ export function TenantDocumentsManager() {
             </button>
           </div>
         </div>
-      </SectionCard>
+        </SectionCard>
+      </div>
 
       {drawerOpen ? (
         <>

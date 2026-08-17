@@ -98,6 +98,13 @@ export async function GET(request: NextRequest) {
             | 'resigned'
             | 'terminated'
             | 'absconding'
+            | 'present'
+            | null) ?? undefined,
+        accountState:
+          (searchParams.get('accountState') as
+            | 'activated'
+            | 'need_invitation'
+            | 'disabled'
             | null) ?? undefined,
         page: parseOptionalNumber(searchParams.get('page')),
         pageSize: parseOptionalNumber(searchParams.get('pageSize'))

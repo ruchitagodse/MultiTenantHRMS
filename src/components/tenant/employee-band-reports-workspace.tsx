@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import { EmployeeBandReportFilters } from './employee-band-reports/employee-band-report-filters';
 import { EmployeeBandSummaryCards } from './employee-band-reports/employee-band-summary-cards';
+import type { EmployeeBandKpi } from './employee-band-reports/employee-band-summary-cards';
 import { EmployeeBandReportTabs } from './employee-band-reports/employee-band-report-tabs';
 import { HeadcountReportTable } from './employee-band-reports/headcount-report-table';
 import { EmployeesReportTable } from './employee-band-reports/employees-report-table';
@@ -24,6 +25,7 @@ import type {
 const DEFAULT_FILTERS: Filters = {
   bandId: '',
   status: 'active',
+  assignment: '',
   departmentId: '',
   officeId: '',
   employeeStatus: 'active',
@@ -37,6 +39,7 @@ const toQueryString = (filters: Filters, tab: ActiveTab, pagination: PaginationS
   const params = new URLSearchParams();
   if (filters.bandId) params.set('bandId', filters.bandId);
   if (filters.status !== 'all') params.set('status', filters.status);
+  if (filters.assignment) params.set('assignment', filters.assignment);
 
   if (tab !== 'headcount') {
     if (filters.departmentId) params.set('departmentId', filters.departmentId);
@@ -97,6 +100,7 @@ export function EmployeeBandReportsWorkspace({
 }) {
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [activeTab, setActiveTab] = useState<ActiveTab>('headcount');
+  const [selectedKpi, setSelectedKpi] = useState<EmployeeBandKpi | null>('activeBands');
   const [summary, setSummary] = useState(initialSummary);
   const [headcountRows, setHeadcountRows] = useState(initialHeadcount);
   const [employeeRows, setEmployeeRows] = useState(initialEmployees);
@@ -150,6 +154,7 @@ export function EmployeeBandReportsWorkspace({
   };
 
   const switchTab = (tab: ActiveTab) => {
+    setSelectedKpi(null);
     setActiveTab(tab);
     const nextPagination = { ...pagination[tab], page: 1 };
     setPagination((current) => ({ ...current, [tab]: nextPagination }));
@@ -157,12 +162,14 @@ export function EmployeeBandReportsWorkspace({
   };
 
   const applyFilters = () => {
+    setSelectedKpi(null);
     const nextPagination = { ...pagination[activeTab], page: 1 };
     setPagination((current) => ({ ...current, [activeTab]: nextPagination }));
     loadReportData(activeTab, filters, nextPagination);
   };
 
   const resetFilters = () => {
+    setSelectedKpi(null);
     setFilters(DEFAULT_FILTERS);
     const nextPagination = { ...pagination[activeTab], page: 1 };
     setPagination((current) => ({ ...current, [activeTab]: nextPagination }));
@@ -181,6 +188,29 @@ export function EmployeeBandReportsWorkspace({
     loadReportData(tab, filters, nextPagination);
   };
 
+  const selectKpi = (kpi: EmployeeBandKpi) => {
+    const tab: ActiveTab = kpi === 'totalBands' || kpi === 'activeBands'
+      ? 'headcount'
+      : kpi === 'movementEvents'
+        ? 'movements'
+        : 'employees';
+    const nextFilters: Filters = {
+      ...DEFAULT_FILTERS,
+      status: kpi === 'activeBands' ? 'active' : 'all',
+      assignment: kpi === 'assignedEmployees'
+        ? 'assigned'
+        : kpi === 'unassignedEmployees'
+          ? 'unassigned'
+          : ''
+    };
+    const nextPagination = { ...pagination[tab], page: 1 };
+    setSelectedKpi(kpi);
+    setActiveTab(tab);
+    setFilters(nextFilters);
+    setPagination((current) => ({ ...current, [tab]: nextPagination }));
+    loadReportData(tab, nextFilters, nextPagination);
+  };
+
   return (
     <div className="space-y-6">
       <section className="rounded-2xl border border-[color:var(--border)] bg-white p-6 shadow-sm">
@@ -192,7 +222,7 @@ export function EmployeeBandReportsWorkspace({
       <EmployeeBandReportTabs activeTab={activeTab} pending={pending} onChange={switchTab} />
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
-      <EmployeeBandSummaryCards summary={summary} />
+      <EmployeeBandSummaryCards summary={summary} selected={selectedKpi} onSelect={selectKpi} />
       <SectionCard
         title="Employee Band Reports"
         description={activeTab === 'headcount'

@@ -110,6 +110,7 @@ type EmployeeBandContext = TenantScopedSession | PlatformAdminSession;
 export type EmployeeBandReportFilters = {
   bandId?: string | null;
   status?: 'active' | 'archived' | 'all' | null;
+  assignment?: 'assigned' | 'unassigned' | null;
   departmentId?: string | null;
   officeId?: string | null;
   employeeStatus?: EmployeeProfileStatus | null;
@@ -788,19 +789,15 @@ const buildEmployeeCurrentBandWhere = (
   return {
     tenantId,
     ...(filters.includeArchived ? {} : { archivedAt: null }),
-    ...(bandIds
-      ? {
-          employeeBandId: {
-            in: bandIds
-          }
-        }
-      : filters.status === 'all' || !filters.status
-        ? {}
-        : {
-            employeeBandId: {
-              not: null
-            }
-          }),
+    ...(filters.assignment === 'unassigned'
+      ? { employeeBandId: null }
+      : filters.assignment === 'assigned'
+        ? { employeeBandId: bandIds ? { in: bandIds } : { not: null } }
+        : bandIds
+          ? { employeeBandId: { in: bandIds } }
+          : filters.status === 'all' || !filters.status
+            ? {}
+            : { employeeBandId: { not: null } }),
     ...(filters.departmentId ? { departmentId: filters.departmentId } : {}),
     ...(filters.officeId ? { officeId: filters.officeId } : {}),
     ...buildEmployeeStatusFilter(filters.employeeStatus),

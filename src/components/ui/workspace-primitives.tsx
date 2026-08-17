@@ -43,6 +43,7 @@ type StatCardProps = {
   hint: string;
   tone?: 'brand' | 'success' | 'warning' | 'neutral';
   onClick?: () => void;
+  selected?: boolean;
 };
 
 export function StatCard({
@@ -50,7 +51,8 @@ export function StatCard({
   value,
   hint,
   tone = 'brand',
-  onClick
+  onClick,
+  selected = false
 }: StatCardProps) {
   const renderToneIcon = () => {
     switch (tone) {
@@ -92,9 +94,10 @@ export function StatCard({
 
   return (
     <article
-      className={`kpi-card ${onClick ? 'cursor-pointer transition hover:-translate-y-0.5 hover:shadow-md focus-within:ring-2 focus-within:ring-[color:var(--brand)]' : ''}`}
+      className={`kpi-card ${onClick ? 'cursor-pointer transition hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)]' : ''} ${selected ? 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] ring-2 ring-[color:var(--brand-ring)]' : ''}`}
       role={onClick ? 'button' : undefined}
       tabIndex={onClick ? 0 : undefined}
+      aria-pressed={onClick ? selected : undefined}
       onClick={onClick}
       onKeyDown={onClick ? (event) => {
         if (event.key === 'Enter' || event.key === ' ') {

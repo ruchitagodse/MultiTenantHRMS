@@ -67,6 +67,16 @@ export function EmployeeBandReportFilters({
         </label>
         {activeTab !== 'headcount' ? (
           <>
+            {activeTab === 'employees' ? (
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Assignment
+                <select value={filters.assignment} onChange={(event) => { setFilter('assignment', event.target.value as Filters['assignment']); }} className="control-input">
+                  <option value="">All employees</option>
+                  <option value="assigned">Assigned to a band</option>
+                  <option value="unassigned">Unassigned</option>
+                </select>
+              </label>
+            ) : null}
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Department
               <select value={filters.departmentId} onChange={(event) => setFilter('departmentId', event.target.value)} className="control-input">

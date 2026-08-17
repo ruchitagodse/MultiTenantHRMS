@@ -120,6 +120,12 @@ type EmployeeFiltersResponse = {
 
 type EmployeesResponse = {
   employees: EmployeeSummary[];
+  summary: {
+    total: number;
+    activeCount: number;
+    onboardingCount: number;
+    accessEnabledCount: number;
+  };
   filters: EmployeeFiltersResponse;
   pagination: {
     page: number;
@@ -171,11 +177,12 @@ const DEFAULT_FILTERS = {
   search: '',
   office: '',
   jobTitle: '',
-  employeeStatus: ''
+  employeeStatus: '',
+  accountState: '' as '' | 'activated' | 'need_invitation' | 'disabled'
 };
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
 
-const CORE_EMPLOYEE_STATUS_VALUES = ['active', 'onboarding', 'probation'] as const;
+const CORE_EMPLOYEE_STATUS_VALUES = ['present', 'active', 'onboarding', 'probation'] as const;
 
 const DEFAULT_FORM_STATE: EmployeeFormState = {
   firstName: '',
@@ -275,6 +282,7 @@ const buildQueryString = (filters: {
   office: string;
   jobTitle: string;
   employeeStatus: string;
+  accountState: string;
   includeOtherStatuses: boolean;
   page: number;
   pageSize: number;
@@ -297,6 +305,10 @@ const buildQueryString = (filters: {
     params.set('employeeStatus', filters.employeeStatus);
   }
 
+  if (filters.accountState) {
+    params.set('accountState', filters.accountState);
+  }
+
   if (filters.includeOtherStatuses) {
     params.set('includeOtherStatuses', 'true');
   }
@@ -314,6 +326,12 @@ const toCsvValue = (value: string | null | undefined) =>
 export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
   const router = useRouter();
   const [employees, setEmployees] = useState<EmployeeSummary[]>(initialData?.employees ?? []);
+  const [stats, setStats] = useState(initialData?.summary ?? {
+    total: 0,
+    activeCount: 0,
+    onboardingCount: 0,
+    accessEnabledCount: 0
+  });
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [filterOptions, setFilterOptions] = useState<EmployeeFiltersResponse>(
     initialData?.filters ?? {
@@ -382,6 +400,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         );
 
         setEmployees(employeeResponse.employees);
+        setStats(employeeResponse.summary);
         setPagination(employeeResponse.pagination);
         setFilterOptions(employeeResponse.filters);
         setDepartments(employeeResponse.options.departments);
@@ -422,6 +441,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         );
 
         setEmployees(employeeResponse.employees);
+        setStats(employeeResponse.summary);
         setPagination(employeeResponse.pagination);
         setFilterOptions(employeeResponse.filters);
         setDepartments(employeeResponse.options.departments);
@@ -458,18 +478,23 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
     }
   }, [filters.employeeStatus, includeOtherStatuses]);
 
-  const stats = useMemo(() => {
-    const activeCount = employees.filter((employee) => employee.employeeStatus === 'active').length;
-    const onboardingCount = employees.filter((employee) => employee.employeeStatus === 'onboarding').length;
-    const accessEnabledCount = employees.filter((employee) => employee.accountState === 'activated').length;
-
-    return {
-      total: employees.length,
-      activeCount,
-      onboardingCount,
-      accessEnabledCount
+  const selectEmployeeKpi = (
+    employeeStatus: string,
+    accountState: typeof DEFAULT_FILTERS.accountState,
+    nextIncludeOtherStatuses: boolean
+  ) => {
+    const nextFilters = {
+      ...DEFAULT_FILTERS,
+      employeeStatus,
+      accountState
     };
-  }, [employees]);
+    setFilters(nextFilters);
+    setIncludeArchivedOffices(false);
+    setIncludeOtherStatuses(nextIncludeOtherStatuses);
+    loadEmployees(nextFilters, 'apply', nextIncludeOtherStatuses, 1, pagination.pageSize);
+  };
+
+  const hasOnlyKpiFilters = !filters.search && !filters.office && !filters.jobTitle;
 
   const officeFilterOptions = useMemo(() => {
     const activeOfficeNames = new Set(
@@ -766,29 +791,38 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
         <StatCard
           label="Total employees"
           value={stats.total}
-          hint="Current HR records inside this tenant."
+          hint="Present workforce: active and probation employees."
           tone="brand"
+          onClick={() => { selectEmployeeKpi('present', '', false); }}
+          selected={hasOnlyKpiFilters && filters.employeeStatus === 'present' && !filters.accountState}
         />
         <StatCard
           label="Active"
           value={stats.activeCount}
           hint="Employees currently marked active."
           tone="success"
+          onClick={() => { selectEmployeeKpi('active', '', false); }}
+          selected={hasOnlyKpiFilters && filters.employeeStatus === 'active' && !filters.accountState}
         />
         <StatCard
           label="Onboarding"
           value={stats.onboardingCount}
           hint="Employees still moving through setup."
           tone="warning"
+          onClick={() => { selectEmployeeKpi('onboarding', '', false); }}
+          selected={hasOnlyKpiFilters && filters.employeeStatus === 'onboarding' && !filters.accountState}
         />
         <StatCard
           label="Access granted"
           value={stats.accessEnabledCount}
           hint="Employees with active tenant login access."
           tone="neutral"
+          onClick={() => { selectEmployeeKpi('', 'activated', true); }}
+          selected={hasOnlyKpiFilters && !filters.employeeStatus && filters.accountState === 'activated'}
         />
       </div>
 
+      <div id="employee-results" className="scroll-mt-6">
       <SectionCard
         title="Employees"
         actions={
@@ -863,6 +897,21 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               ))}
             </select>
             <select
+              value={filters.accountState}
+              onChange={(event) => {
+                setFilters((current) => ({
+                  ...current,
+                  accountState: event.target.value as typeof DEFAULT_FILTERS.accountState
+                }));
+              }}
+              className="control-input"
+            >
+              <option value="">All access states</option>
+              <option value="activated">Access granted</option>
+              <option value="need_invitation">No login access</option>
+              <option value="disabled">Access disabled</option>
+            </select>
+            <select
               value={filters.jobTitle}
               onChange={(event) => {
                 setFilters((current) => ({ ...current, jobTitle: event.target.value }));
@@ -887,6 +936,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
               className="control-input"
             >
               <option value="">All statuses</option>
+              <option value="present">Present (active + probation)</option>
               {employeeStatusFilterOptions.map((status) => (
                 <option key={status.value} value={status.value}>
                   {status.label}
@@ -1115,6 +1165,7 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
           </div>
         </div>
       </SectionCard>
+      </div>
 
       {drawerOpen ? (
         <>

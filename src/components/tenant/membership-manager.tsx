@@ -25,6 +25,54 @@ async function requestJson<T>(input: RequestInfo, init?: RequestInit): Promise<T
   return body as T;
 }
 
+type AccessKpiCardProps = {
+  label: string;
+  value: number;
+  hint: string;
+  selected: boolean;
+  tone?: 'default' | 'warning';
+  onClick: () => void;
+};
+
+function AccessKpiCard({
+  label,
+  value,
+  hint,
+  selected,
+  tone = 'default',
+  onClick
+}: AccessKpiCardProps) {
+  const selectedClass = tone === 'warning'
+    ? 'border-amber-400 bg-amber-50 ring-2 ring-amber-200'
+    : 'border-[color:var(--brand)] bg-[color:var(--brand-soft)] ring-2 ring-[color:var(--brand-ring)]';
+  const idleClass = tone === 'warning'
+    ? 'border-amber-200 bg-amber-50 hover:border-amber-400 hover:shadow-md'
+    : 'hover:border-[color:var(--brand)] hover:shadow-md';
+
+  return (
+    <button
+      type="button"
+      className={`kpi-card w-full text-left transition hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[color:var(--brand)] ${selected ? selectedClass : idleClass}`}
+      aria-pressed={selected}
+      aria-controls="users-access-results"
+      onClick={onClick}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium">{label}</p>
+          <p className={`mt-3 text-3xl font-semibold ${tone === 'warning' ? 'text-amber-700' : ''}`}>
+            {value}
+          </p>
+        </div>
+        <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${selected ? 'bg-white text-slate-800' : 'bg-slate-100 text-slate-600'}`}>
+          {selected ? 'Viewing' : 'View'}
+        </span>
+      </div>
+      <p className="mt-3 text-xs leading-5 text-[color:var(--text-muted)]">{hint}</p>
+    </button>
+  );
+}
+
 export function MembershipManager({ initialRows, initialPagination, initialSummary }: Props) {
   const [rows, setRows] = useState(initialRows ?? []);
   const [pagination, setPagination] = useState(initialPagination ?? { page: 1, pageSize: 10, total: 0, totalPages: 1 });
@@ -77,6 +125,11 @@ export function MembershipManager({ initialRows, initialPagination, initialSumma
   }, [search, filter, roleFilter]);
 
   const visibleRows = rows;
+  const selectKpi = (nextFilter: AccessFilter, nextRole: RoleFilter) => {
+    setSearch('');
+    setFilter(nextFilter);
+    setRoleFilter(nextRole);
+  };
   const requestClose = () => { if (pending) return; if (email.trim()) setConfirmClose(true); else setDrawerOpen(false); };
   const closeDrawer = () => { setConfirmClose(false); setDrawerOpen(false); setEmail(''); setError(null); };
   const openGrant = (employee?: AccessRow['employee']) => { setEmail(employee?.email ?? ''); setRole('employee'); setMessage(null); setError(null); setDrawerOpen(true); };
@@ -84,8 +137,13 @@ export function MembershipManager({ initialRows, initialPagination, initialSumma
 
   return <div className="membership-page space-y-6">
     <PageHeader label="Organization" title="Users and access" subtitle="Manage login access, tenant roles, employee links, and module permissions." actions={<div className="flex items-center gap-2"><button type="button" className="btn-danger" disabled={pending} onClick={() => { openGrant(); }}>Grant access</button><button type="button" className="btn-secondary" disabled={pending} onClick={() => { load(1, pagination.pageSize); }}>{pending ? 'Loading...' : 'Refresh'}</button></div>} />
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><div className="kpi-card"><p className="text-sm font-medium">Total users</p><p className="mt-3 text-3xl font-semibold">{summary.totalUsers}</p></div><div className="kpi-card"><p className="text-sm font-medium">Active access</p><p className="mt-3 text-3xl font-semibold">{summary.activeAccess}</p></div><div className="kpi-card"><p className="text-sm font-medium">Tenant admins</p><p className="mt-3 text-3xl font-semibold">{summary.tenantAdmins}</p></div><div className="kpi-card border-amber-200 bg-amber-50"><p className="text-sm font-medium">No access</p><p className="mt-3 text-3xl font-semibold text-amber-700">{summary.noAccess}</p></div></div>
-    <section className="surface-panel p-5"><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold">Users and access</h2></div><div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem_16rem_auto]"><input className="control-input" placeholder="Search by user, email, or employee" value={search} onChange={(event) => { setSearch(event.target.value); }} /><select className="control-input" value={filter} onChange={(event) => { setFilter(event.target.value as AccessFilter); }}><option value="all">All access statuses</option><option value="active">Active access</option><option value="invited">Invited</option><option value="disabled">Disabled</option><option value="no_access">No login access</option><option value="archived">Archived</option></select><select className="control-input" value={roleFilter} onChange={(event) => { setRoleFilter(event.target.value as RoleFilter); }}><option value="all">All roles</option><option value="employee">Employee</option><option value="tenant_admin">Tenant admin</option></select><button type="button" className="btn-secondary" onClick={() => { setSearch(''); setFilter('active'); setRoleFilter('all'); }}>Reset</button></div>
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <AccessKpiCard label="Active access" value={summary.activeAccess} hint="Show accounts that can currently sign in." selected={!search && filter === 'active' && roleFilter === 'all'} onClick={() => { selectKpi('active', 'all'); }} />
+      <AccessKpiCard label="Tenant admins" value={summary.tenantAdmins} hint="Review users with organization-wide administration rights." selected={!search && filter === 'all' && roleFilter === 'tenant_admin'} onClick={() => { selectKpi('all', 'tenant_admin'); }} />
+      <AccessKpiCard label="Disabled access" value={summary.disabled} hint="Review login accounts that have been deactivated." selected={!search && filter === 'disabled' && roleFilter === 'all'} onClick={() => { selectKpi('disabled', 'all'); }} />
+      <AccessKpiCard label="No access" value={summary.noAccess} hint="Find employees who still need login access." tone="warning" selected={!search && filter === 'no_access' && roleFilter === 'all'} onClick={() => { selectKpi('no_access', 'all'); }} />
+    </div>
+    <section id="users-access-results" className="surface-panel scroll-mt-6 p-5"><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold">Users and access</h2></div><div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_16rem_16rem_auto]"><input className="control-input" placeholder="Search by user, email, or employee" value={search} onChange={(event) => { setSearch(event.target.value); }} /><select className="control-input" value={filter} onChange={(event) => { setFilter(event.target.value as AccessFilter); }}><option value="all">All access statuses</option><option value="active">Active access</option><option value="disabled">Disabled</option><option value="no_access">No login access</option><option value="archived">Archived</option></select><select className="control-input" value={roleFilter} onChange={(event) => { setRoleFilter(event.target.value as RoleFilter); }}><option value="all">All roles</option><option value="employee">Employee</option><option value="tenant_admin">Tenant admin</option></select><button type="button" className="btn-secondary" onClick={() => { setSearch(''); setFilter('active'); setRoleFilter('all'); }}>Reset</button></div>
       <div className="table-shell relative mt-4" aria-busy={pending}><TableLoading pending={pending} />{visibleRows.length === 0 ? <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">No users match the current access filters.</div> : <table className="w-full min-w-[1050px] text-left text-sm"><thead><tr><th className="w-16 px-5 py-3">Sr.</th><th className="px-5 py-3">User</th><th className="px-5 py-3">Employee status</th><th className="px-5 py-3">Tenant role</th><th className="px-5 py-3">Login access</th><th className="px-5 py-3">Module access</th><th className="px-5 py-3 text-right">Action</th></tr></thead><tbody>{visibleRows.map((row, index) => <tr key={row.employee.id}><td>{(pagination.page - 1) * pagination.pageSize + index + 1}</td><td>{row.membership ? <Link href={`/app/users/${row.membership.id}/access`} className="font-semibold text-slate-900 hover:underline">{row.membership.user.displayName} ↗</Link> : <p className="font-semibold text-slate-900">{row.employee.displayName}</p>}<p className="mt-1 text-xs text-[color:var(--text-muted)]">{row.membership?.user.email ?? row.employee.email}</p></td><td>{row.employee.employmentStatus}</td><td>{row.membership ? row.membership.role === 'tenant_admin' ? 'Tenant admin' : 'Employee' : '—'}</td><td>{row.membership ? <span className={row.membership.status === 'active' ? 'status-pill-success' : 'status-pill-neutral'}>{statusLabel[row.membership.status]}</span> : <span className="text-[color:var(--text-muted)]">No login access</span>}</td><td>{row.membership?.moduleRoles?.length ? `${row.membership.moduleRoles.length} assigned` : 'No module access'}</td><td className="text-right">{row.membership ? <Link href={`/app/users/${row.membership.id}/access`} className="btn-secondary !rounded-full !px-4 !py-2">Manage access</Link> : <button type="button" className="btn-danger !rounded-full !px-4 !py-2" onClick={() => { openGrant(row.employee); }}>Grant access</button>}</td></tr>)}</tbody></table>}</div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-[color:var(--text-muted)]"><span>Showing {visibleRows.length} of {pagination.total} employees</span><div className="flex items-center gap-2"><span>Per page</span><select className="control-input !w-auto !py-1.5" value={pagination.pageSize} disabled={pending} onChange={(event) => { load(1, Number(event.target.value), search, filter, roleFilter); }}><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select><button type="button" className="btn-secondary" disabled={pending || pagination.page <= 1} onClick={() => { load(pagination.page - 1, pagination.pageSize, search, filter, roleFilter); }}>Previous</button><span>Page {pagination.page} of {pagination.totalPages}</span><button type="button" className="btn-secondary" disabled={pending || pagination.page >= pagination.totalPages} onClick={() => { load(pagination.page + 1, pagination.pageSize, search, filter, roleFilter); }}>Next</button></div></div></section>
     {drawerOpen ? <><button type="button" className="app-drawer-backdrop" aria-label="Close grant access panel" onClick={requestClose} /><aside className="app-drawer-panel" aria-label="Grant access"><div className="flex items-start justify-between gap-4 border-b pb-5" style={{ borderColor: 'var(--border)' }}><div><p className="section-label">Organization</p><h2 className="mt-2 text-2xl font-semibold">Grant access</h2></div><button type="button" onClick={requestClose} className="btn-secondary" aria-label="Close grant access panel">×</button></div><div className="mt-6 space-y-6"><MembershipGrantAccess email={email} role={role} pending={pending} statusMessage={message} error={error} onEmailChange={setEmail} onRoleChange={setRole} onGrant={grant} /><InfoCard label="Note">Employee access requires a matching HR employee record.</InfoCard></div></aside></> : null}<ConfirmModal open={confirmClose} title="Discard grant access changes?" message="The entered email will be cleared if you close this panel." confirmLabel="Discard changes" onConfirm={closeDrawer} onCancel={() => { setConfirmClose(false); }} /></div>;

@@ -401,7 +401,8 @@ const listEmployeesFiltersSchema = z.object({
   search: z.string().trim().optional(),
   office: z.string().trim().optional(),
   jobTitle: z.string().trim().optional(),
-  employeeStatus: employeeStatusSchema.optional(),
+  employeeStatus: z.union([employeeStatusSchema, z.literal('present')]).optional(),
+  accountState: z.enum(['activated', 'need_invitation', 'disabled']).optional(),
   includeOtherStatuses: z.boolean().optional().default(false),
   includeArchived: z.boolean().optional().default(false),
   page: z.coerce.number().int().min(1).optional().default(1),
@@ -2147,6 +2148,41 @@ export const listEmployees = async (
       ).map((office) => office.id)
     : [];
 
+  const accountStateWhere: Prisma.EmployeeWhereInput = parsedInput.accountState === 'activated'
+    ? {
+        AND: [
+          {
+            OR: [
+              { membership: { is: { status: { notIn: ['disabled', 'archived'] } } } },
+              {
+                AND: [
+                  { membership: { is: null } },
+                  {
+                    OR: [
+                      { allowPasswordLogin: true },
+                      { allowGoogleLogin: true },
+                      { allowMicrosoftLogin: true }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    : parsedInput.accountState === 'need_invitation'
+      ? {
+          AND: [
+            { membership: { is: null } },
+            { allowPasswordLogin: false },
+            { allowGoogleLogin: false },
+            { allowMicrosoftLogin: false }
+          ]
+        }
+      : parsedInput.accountState === 'disabled'
+        ? { AND: [{ membership: { is: { status: { in: ['disabled', 'archived'] } } } }] }
+        : {};
+
   const employeeWhere: Prisma.EmployeeWhereInput = {
     tenantId: parsedInput.tenantId,
       ...(parsedInput.includeArchived ? {} : { archivedAt: null }),
@@ -2203,18 +2239,46 @@ export const listEmployees = async (
           }
         : {}),
       ...(parsedInput.employeeStatus
-        ? {
-            employeeStatus: parsedInput.employeeStatus as never
-          }
+        ? parsedInput.employeeStatus === 'present'
+          ? {
+              employeeStatus: {
+                in: ['active', 'probation'] as never
+              }
+            }
+          : {
+              employeeStatus: parsedInput.employeeStatus as never
+            }
         : parsedInput.includeOtherStatuses
           ? {}
           : {
               employeeStatus: {
                 in: [...coreEmployeeStatusValues] as never
               }
-            })
+            }),
+      ...accountStateWhere
   };
-  const [totalCount, employees] = await Promise.all([
+  const summaryBaseWhere: Prisma.EmployeeWhereInput = {
+    tenantId: parsedInput.tenantId,
+    archivedAt: null
+  };
+  const activatedAccountWhere: Prisma.EmployeeWhereInput = {
+    OR: [
+      { membership: { is: { status: { notIn: ['disabled', 'archived'] } } } },
+      {
+        AND: [
+          { membership: { is: null } },
+          {
+            OR: [
+              { allowPasswordLogin: true },
+              { allowGoogleLogin: true },
+              { allowMicrosoftLogin: true }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  const [totalCount, employees, presentEmployees, activeEmployees, onboardingEmployees, accessGrantedEmployees] = await Promise.all([
     prisma.employee.count({ where: employeeWhere }),
     prisma.employee.findMany({
       where: employeeWhere,
@@ -2222,7 +2286,16 @@ export const listEmployees = async (
       orderBy: [{ employeeStatus: 'asc' }, { displayName: 'asc' }],
       skip: (parsedInput.page - 1) * parsedInput.pageSize,
       take: parsedInput.pageSize
-    })
+    }),
+    prisma.employee.count({
+      where: {
+        ...summaryBaseWhere,
+        employeeStatus: { in: ['active', 'probation'] }
+      }
+    }),
+    prisma.employee.count({ where: { ...summaryBaseWhere, employeeStatus: 'active' } }),
+    prisma.employee.count({ where: { ...summaryBaseWhere, employeeStatus: 'onboarding' } }),
+    prisma.employee.count({ where: { ...summaryBaseWhere, ...activatedAccountWhere } })
   ]);
 
   return {
@@ -2233,6 +2306,12 @@ export const listEmployees = async (
       pageSize: parsedInput.pageSize,
       totalCount,
       totalPages: Math.max(1, Math.ceil(totalCount / parsedInput.pageSize))
+    },
+    summary: {
+      total: presentEmployees,
+      activeCount: activeEmployees,
+      onboardingCount: onboardingEmployees,
+      accessEnabledCount: accessGrantedEmployees
     }
   };
 };

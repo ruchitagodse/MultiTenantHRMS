@@ -93,6 +93,7 @@ export type MovementRow = {
 export type Filters = {
   bandId: string;
   status: 'all' | 'active' | 'archived';
+  assignment: '' | 'assigned' | 'unassigned';
   departmentId: string;
   officeId: string;
   employeeStatus: EmployeeStatus | '';

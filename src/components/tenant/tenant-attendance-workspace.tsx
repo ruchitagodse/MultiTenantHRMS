@@ -6,10 +6,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  SectionCard,
-  StatCard
+  SectionCard
 } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { TableLoading } from '@/components/ui/table-loading';
+import { AttendanceViewDrawer } from '@/components/attendance/attendance-view-drawer';
+import { AttendanceSummaryCards } from '@/components/attendance/attendance-summary-cards';
+import { AttendancePagination } from '@/components/attendance/attendance-pagination';
+import { AttendanceFilterBar } from '@/components/attendance/attendance-filter-bar';
+import { AttendanceTabs } from '@/components/attendance/attendance-tabs';
 import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import type { getTenantAttendanceWorkspaceData } from '@/modules/attendance';
@@ -26,6 +31,12 @@ import {
 type TenantAttendanceWorkspaceProps = {
   data: Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>;
   focusEmployeeId?: string | null;
+  initialAppliedFilters?: {
+    search: string;
+    department: string;
+    attendanceState: string;
+    workMode: string;
+  };
   initialDateDisplaySettings?: DateDisplaySettings;
 };
 
@@ -204,30 +215,6 @@ const spinnerIcon = (
   </svg>
 );
 
-const formatAttendanceStateLabel = (state: AttendanceReport['attendanceState']) => {
-  if (state === 'attendance_not_marked') {
-    return 'Attendance not marked';
-  }
-
-  if (state === 'logged_in') {
-    return 'Loggedin';
-  }
-
-  if (state === 'full_day') {
-    return 'Full day';
-  }
-
-  if (state === 'half_day') {
-    return 'Half day';
-  }
-
-  if (state === 'short_day') {
-    return 'Short day';
-  }
-
-  return state.replaceAll('_', ' ');
-};
-
 const formatWorkModeLabel = (workMode: AttendanceReport['workMode']) => {
   if (workMode === 'wfo') {
     return 'Office';
@@ -288,6 +275,12 @@ const buildAttendanceDateTimeLocalValue = (
 export function TenantAttendanceWorkspace({
   data,
   focusEmployeeId = null,
+  initialAppliedFilters = {
+    search: '',
+    department: '',
+    attendanceState: '',
+    workMode: ''
+  },
   initialDateDisplaySettings
 }: TenantAttendanceWorkspaceProps) {
   const router = useRouter();
@@ -297,7 +290,7 @@ export function TenantAttendanceWorkspace({
   const AttendanceDateCell = ({ value }: { value: string | null }) => (
     <div className="min-w-0">
       <p className="text-sm text-slate-700">{formatDisplayDate(value, '--', dateDisplaySettings)}</p>
-      <p className="mt-1 text-xs text-[color:var(--text-muted)]">Format: {dateHint}</p>
+      <p className="mt-1 text-xs text-[color:var(--text-muted)]">{dateHint}</p>
     </div>
   );
   const todayDateKey = formatDateKeyInTimeZone(new Date(), 'Asia/Kolkata');
@@ -314,7 +307,12 @@ export function TenantAttendanceWorkspace({
   const [exportPending, setExportPending] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
+  const [viewDrawerOpen, setViewDrawerOpen] = useState(false);
   const [detailPending, setDetailPending] = useState(false);
+  const [detailDirty, setDetailDirty] = useState(false);
+  const detailDirtyRef = useRef(false);
+  const [discardDetailConfirmationOpen, setDiscardDetailConfirmationOpen] = useState(false);
+  const [filterError, setFilterError] = useState<string | null>(null);
   const [savePendingId, setSavePendingId] = useState<string | null>(null);
   const [breakSavePendingId, setBreakSavePendingId] = useState<string | null>(null);
   const [breakCreatePendingSessionId, setBreakCreatePendingSessionId] = useState<string | null>(null);
@@ -323,6 +321,7 @@ export function TenantAttendanceWorkspace({
   const [cancelConfirmationDateKey, setCancelConfirmationDateKey] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [detailData, setDetailData] = useState<AttendanceDetailResponse | null>(null);
+  const [selectedViewReport, setSelectedViewReport] = useState<AttendanceReport | null>(null);
   const [sessionEdits, setSessionEdits] = useState<Record<string, SessionEditState>>({});
   const [createEdits, setCreateEdits] = useState<Record<string, SessionCreateState>>({});
   const [breakEdits, setBreakEdits] = useState<Record<string, BreakEditState>>({});
@@ -331,18 +330,18 @@ export function TenantAttendanceWorkspace({
   const [breakCreateErrors, setBreakCreateErrors] = useState<Record<string, string>>({});
   const [viewPendingReportId, setViewPendingReportId] = useState<string | null>(null);
   const [detailCache, setDetailCache] = useState<Record<string, AttendanceDetailResponse>>({});
+  const detailRequestIdRef = useRef(0);
   const autoOpenedDetailKeyRef = useRef<string | null>(null);
   const [filters, setFilters] = useState({
     search: '',
     department: '',
     attendanceState: '',
+    workMode: '',
     fromDate: data.filters.fromDateKey,
     toDate: data.filters.toDateKey
   });
   const [appliedFilters, setAppliedFilters] = useState({
-    search: '',
-    department: '',
-    attendanceState: ''
+    ...initialAppliedFilters
   });
 
   useEffect(() => {
@@ -352,6 +351,20 @@ export function TenantAttendanceWorkspace({
       toDate: data.filters.toDateKey
     }));
   }, [data.filters.fromDateKey, data.filters.toDateKey]);
+
+  useEffect(() => {
+    setAppliedFilters(initialAppliedFilters);
+    setFilters((current) => ({
+      ...current,
+      ...initialAppliedFilters
+    }));
+    setFilterError(null);
+  }, [
+    initialAppliedFilters.attendanceState,
+    initialAppliedFilters.workMode,
+    initialAppliedFilters.department,
+    initialAppliedFilters.search
+  ]);
 
   useEffect(() => {
     setExportMonth(data.filters.toDateKey.slice(0, 7));
@@ -365,70 +378,47 @@ export function TenantAttendanceWorkspace({
         label: 'Active employees',
         value: data.summary.employeeCount,
         hint: 'Current non-terminated employees in this tenant.',
-        tone: 'brand' as const
+        tone: 'brand' as const,
+        filter: ''
       },
       {
-        label: data.filters.isRange ? 'Marked in range' : 'Marked on date',
-        value: data.summary.markedCount,
+        label: data.filters.isRange ? 'Present in range' : 'Present today',
+        value: data.summary.presentCount,
         hint: data.filters.isRange
-          ? 'Employees with attendance marked in the selected date range.'
-          : 'Employees with attendance marked on the selected date.',
-        tone: 'success' as const
+          ? 'Employees with a present attendance status in the selected date range.'
+          : 'Employees with a present attendance status on the selected date.',
+        tone: 'success' as const,
+        filter: 'present,full_day,half_day,short_day,logged_in'
       },
       {
-        label: data.filters.isRange ? 'Active on end date' : 'Active now',
-        value: data.summary.activeCount,
+        label: data.filters.isRange ? 'Absent in range' : 'Absent today',
+        value: data.summary.absentCount,
         hint: data.filters.isRange
-          ? 'Employees still active on the selected range end date.'
-          : 'Employees currently checked in or on an active break.',
-        tone: 'brand' as const
+          ? 'Employees missed or without attendance in the selected date range.'
+          : 'Employees missed or without attendance on the selected date.',
+        tone: 'warning' as const,
+        filter: 'missed,attendance_not_marked'
       },
       {
-        label: data.filters.isRange ? 'Pending in range' : 'Pending',
-        value: data.summary.pendingCount,
+        label: data.filters.isRange ? 'Leave / non-working' : 'Leave / non-working day',
+        value: data.summary.nonWorkingCount,
         hint: data.filters.isRange
-          ? 'Employees without attendance in the selected date range.'
-          : 'Employees without attendance marked for the selected date.',
-        tone: 'warning' as const
+          ? 'Employees covered by leave, holiday, or weekly off in the selected date range.'
+          : 'Employees covered by approved leave, holiday, or weekly off on the selected date.',
+        tone: 'neutral' as const,
+        filter: 'on_leave,holiday,off_day'
       }
     ],
     [data.filters.isRange, data.summary]
   );
 
   const filterOptions = useMemo(() => {
-    const departments = Array.from(
-      new Set(
-        data.reports
-          .map((report) => report.departmentName?.trim())
-          .filter((department): department is string => Boolean(department))
-      )
-    ).sort((left, right) => left.localeCompare(right));
-
-    const attendanceStates = Array.from(
-      new Set(data.reports.map((report) => report.attendanceState))
-    );
-
-    return { departments, attendanceStates };
-  }, [data.reports]);
+    return data.filterOptions;
+  }, [data.filterOptions]);
 
   const exportEmployeeOptions = useMemo<ExportEmployeeOption[]>(() => {
-    const uniqueEmployees = new Map<string, ExportEmployeeOption>();
-
-    for (const report of data.reports) {
-      if (!uniqueEmployees.has(report.employeeId)) {
-        uniqueEmployees.set(report.employeeId, {
-          employeeId: report.employeeId,
-          displayName: report.displayName,
-          employeeCode: report.employeeCode,
-          departmentName: report.departmentName
-        });
-      }
-    }
-
-    return Array.from(uniqueEmployees.values()).sort((left, right) =>
-      left.displayName.localeCompare(right.displayName)
-    );
-  }, [data.reports]);
+    return data.filterOptions.employees;
+  }, [data.filterOptions.employees]);
 
   const filteredExportEmployees = useMemo(() => {
     const searchTerm = exportEmployeeSearch.trim().toLowerCase();
@@ -448,6 +438,27 @@ export function TenantAttendanceWorkspace({
 
   const selectedExportEmployeeCount = exportEmployeeIds.length;
 
+  const applySummaryCardFilter = (attendanceState: string) => {
+    const nextFilters = { ...appliedFilters, attendanceState };
+    setAppliedFilters(nextFilters);
+    setFilters((current) => ({ ...current, attendanceState }));
+
+    const params = new URLSearchParams();
+    const fromDate = filters.fromDate || filters.toDate;
+    const toDate = filters.toDate || filters.fromDate;
+    if (fromDate) params.set('fromDate', fromDate);
+    if (toDate) params.set('toDate', toDate);
+    if (nextFilters.search.trim()) params.set('search', nextFilters.search.trim());
+    if (nextFilters.department) params.set('department', nextFilters.department);
+    if (nextFilters.attendanceState) params.set('attendanceState', nextFilters.attendanceState);
+    if (nextFilters.workMode) params.set('workMode', nextFilters.workMode);
+    params.set('page', '1');
+    params.set('pageSize', String(data.pagination.pageSize));
+    startTransition(() => {
+      router.push(`/app/attendance?${params.toString()}`);
+    });
+  };
+
   const visibleReports = useMemo(() => {
     const searchTerm = appliedFilters.search.trim().toLowerCase();
 
@@ -463,11 +474,16 @@ export function TenantAttendanceWorkspace({
       const matchesDepartment =
         !appliedFilters.department || report.departmentName === appliedFilters.department;
 
+      const attendanceStateFilters = appliedFilters.attendanceState
+        .split(',')
+        .map((state) => state.trim())
+        .filter(Boolean);
       const matchesAttendanceState =
-        !appliedFilters.attendanceState ||
-        report.attendanceState === appliedFilters.attendanceState;
+        attendanceStateFilters.length === 0 || attendanceStateFilters.includes(report.attendanceState);
+      const matchesWorkMode =
+        !appliedFilters.workMode || report.workMode === appliedFilters.workMode;
 
-      return matchesEmployeeFocus && matchesSearch && matchesDepartment && matchesAttendanceState;
+      return matchesEmployeeFocus && matchesSearch && matchesDepartment && matchesAttendanceState && matchesWorkMode;
     });
   }, [appliedFilters, data.reports, focusEmployeeId]);
 
@@ -562,15 +578,42 @@ export function TenantAttendanceWorkspace({
     });
   };
 
+  const buildAttendanceUrl = (page: number, pageSize: number) => {
+    const params = new URLSearchParams();
+    const fromDate = filters.fromDate || filters.toDate;
+    const toDate = filters.toDate || filters.fromDate;
+
+    if (fromDate) params.set('fromDate', fromDate);
+    if (toDate) params.set('toDate', toDate);
+    if (appliedFilters.search.trim()) params.set('search', appliedFilters.search.trim());
+    if (appliedFilters.department) params.set('department', appliedFilters.department);
+    if (appliedFilters.attendanceState) {
+      params.set('attendanceState', appliedFilters.attendanceState);
+    }
+    if (appliedFilters.workMode) params.set('workMode', appliedFilters.workMode);
+    params.set('page', String(page));
+    params.set('pageSize', String(pageSize));
+
+    return `/app/attendance?${params.toString()}`;
+  };
+
   const applyFilters = () => {
+    const fromDate = filters.fromDate || filters.toDate;
+    const toDate = filters.toDate || filters.fromDate;
+
+    if (fromDate && toDate && fromDate > toDate) {
+      setFilterError('From date must be before or equal to the to date.');
+      return;
+    }
+
+    setFilterError(null);
     setAppliedFilters({
       search: filters.search,
       department: filters.department,
-      attendanceState: filters.attendanceState
+      attendanceState: filters.attendanceState,
+      workMode: filters.workMode
     });
 
-    const fromDate = filters.fromDate || filters.toDate;
-    const toDate = filters.toDate || filters.fromDate;
     const params = new URLSearchParams();
 
     if (fromDate) {
@@ -581,27 +624,57 @@ export function TenantAttendanceWorkspace({
       params.set('toDate', toDate);
     }
 
+    if (filters.search.trim()) {
+      params.set('search', filters.search.trim());
+    }
+
+    if (filters.department) {
+      params.set('department', filters.department);
+    }
+
+    if (filters.attendanceState) {
+      params.set('attendanceState', filters.attendanceState);
+    }
+    if (filters.workMode) params.set('workMode', filters.workMode);
+    params.set('page', '1');
+    params.set('pageSize', String(data.pagination.pageSize));
+
     startTransition(() => {
       router.push(params.size > 0 ? `/app/attendance?${params.toString()}` : '/app/attendance');
     });
   };
 
   const resetFilters = () => {
+    setFilterError(null);
     setFilters({
       search: '',
       department: '',
       attendanceState: '',
+      workMode: '',
       fromDate: '',
       toDate: ''
     });
     setAppliedFilters({
       search: '',
       department: '',
-      attendanceState: ''
+      attendanceState: '',
+      workMode: ''
     });
 
     startTransition(() => {
       router.push('/app/attendance');
+    });
+  };
+
+  const goToPage = (page: number) => {
+    startTransition(() => {
+      router.push(buildAttendanceUrl(page, data.pagination.pageSize));
+    });
+  };
+
+  const changePageSize = (pageSize: number) => {
+    startTransition(() => {
+      router.push(buildAttendanceUrl(1, pageSize));
     });
   };
 
@@ -712,6 +785,8 @@ export function TenantAttendanceWorkspace({
 
   const hydrateDetailEditorState = useCallback((detail: AttendanceDetailResponse) => {
     setDetailData(detail);
+    detailDirtyRef.current = false;
+    setDetailDirty(false);
     setSessionEdits(
       Object.fromEntries(
         detail.days.flatMap((day) =>
@@ -783,6 +858,8 @@ export function TenantAttendanceWorkspace({
       cacheKey?: string;
     }
   ) => {
+    const requestId = detailRequestIdRef.current + 1;
+    detailRequestIdRef.current = requestId;
     setDetailPending(true);
     setDetailError(null);
 
@@ -795,6 +872,10 @@ export function TenantAttendanceWorkspace({
         `/api/tenant/attendance/${employeeId}?${params.toString()}`
       );
 
+      if (requestId !== detailRequestIdRef.current) {
+        return;
+      }
+
       hydrateDetailEditorState(detail);
       const cacheKey = options?.cacheKey;
       if (cacheKey) {
@@ -804,11 +885,16 @@ export function TenantAttendanceWorkspace({
         }));
       }
     } catch (error) {
+      if (requestId !== detailRequestIdRef.current) {
+        return;
+      }
       setDetailError(
         error instanceof Error ? error.message : 'Unable to load attendance detail'
       );
     } finally {
-      setDetailPending(false);
+      if (requestId === detailRequestIdRef.current) {
+        setDetailPending(false);
+      }
     }
   }, [hydrateDetailEditorState]);
 
@@ -821,20 +907,37 @@ export function TenantAttendanceWorkspace({
     const cachedDetail = detailCache[cacheKey] as AttendanceDetailResponse | undefined;
 
     setViewPendingReportId(report.reportId);
-    setDetailOpen(true);
+    setSelectedViewReport(report);
+    setViewDrawerOpen(true);
     setDetailError(null);
 
     if (cachedDetail !== undefined) {
       hydrateDetailEditorState(cachedDetail);
     }
-    setDetailPending(false);
     setViewPendingReportId(null);
-    setDetailData(null);
+    if (cachedDetail === undefined) {
+      setDetailData(null);
+    }
     await loadDetail(report.employeeId, report.businessDateKey, report.businessDateKey, {
       cacheKey
     });
     setViewPendingReportId(null);
   }, [detailCache, hydrateDetailEditorState, loadDetail]);
+
+  const openEditDetail = () => {
+    if (!detailData) {
+      return;
+    }
+
+    setViewDrawerOpen(false);
+    setDetailOpen(true);
+  };
+
+  const openEditDetailFromReport = async (report: AttendanceReport) => {
+    await openDetail(report);
+    setViewDrawerOpen(false);
+    setDetailOpen(true);
+  };
 
   useEffect(() => {
     if (
@@ -873,6 +976,7 @@ export function TenantAttendanceWorkspace({
   ]);
 
   const closeDetail = () => {
+    setDiscardDetailConfirmationOpen(false);
     setDetailOpen(false);
     setDetailPending(false);
     setSavePendingId(null);
@@ -884,13 +988,55 @@ export function TenantAttendanceWorkspace({
     setViewPendingReportId(null);
     setDetailError(null);
     setDetailData(null);
+    setSelectedViewReport(null);
     setSessionEdits({});
     setCreateEdits({});
     setBreakEdits({});
     setCreateBreakEdits({});
     setBreakEditErrors({});
     setBreakCreateErrors({});
+    detailDirtyRef.current = false;
+    setDetailDirty(false);
   };
+
+  const detailActionPending = Boolean(
+    detailPending ||
+      savePendingId ||
+      breakSavePendingId ||
+      breakCreatePendingSessionId ||
+      createPendingDateKey ||
+      cancelPendingDateKey
+  );
+
+  const requestCloseDetail = () => {
+    if (detailActionPending) {
+      return;
+    }
+
+    if (detailData) {
+      setDiscardDetailConfirmationOpen(true);
+      return;
+    }
+
+    closeDetail();
+  };
+
+  useEffect(() => {
+    if (!detailOpen || detailActionPending) {
+      return;
+    }
+
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' || event.code === 'Escape') {
+        requestCloseDetail();
+      }
+    };
+
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [detailActionPending, detailDirty, detailOpen]);
 
   const saveSession = async (sessionId: string, timeZone: string) => {
     const edit = sessionEdits[sessionId];
@@ -1173,28 +1319,6 @@ export function TenantAttendanceWorkspace({
     return 'status-pill-brand';
   };
 
-  const getLiveActivityClass = (report: AttendanceReport) => {
-    switch (report.liveActivity.state) {
-      case 'working':
-        return 'border-emerald-200 bg-emerald-50 text-emerald-800';
-      case 'on_break':
-        return 'border-amber-200 bg-amber-50 text-amber-800';
-      case 'logged_out':
-        return 'border-slate-200 bg-slate-50 text-slate-700';
-      case 'not_started':
-        return 'border-slate-200 bg-white text-slate-600';
-      case 'on_leave':
-        return 'border-sky-200 bg-sky-50 text-sky-800';
-      case 'holiday':
-      case 'off_day':
-        return 'border-indigo-100 bg-indigo-50 text-indigo-800';
-      case 'missed':
-        return 'border-red-200 bg-red-50 text-red-700';
-      default:
-        return 'border-slate-200 bg-white text-slate-700';
-    }
-  };
-
   const canOpenDetail = (report: AttendanceReport) =>
     report.attendanceState === 'missed' ||
     report.attendanceState === 'present' ||
@@ -1204,31 +1328,27 @@ export function TenantAttendanceWorkspace({
     report.attendanceState === 'attendance_not_marked' ||
     report.attendanceState === 'logged_in';
 
+  const paginationStart =
+    data.pagination.total === 0 ? 0 : (data.pagination.page - 1) * data.pagination.pageSize + 1;
+  const paginationEnd = Math.min(
+    data.pagination.page * data.pagination.pageSize,
+    data.pagination.total
+  );
+
   return (
     <>
       <div className="space-y-6">
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          {stats.map((stat) => (
-            <StatCard
-              key={stat.label}
-              label={stat.label}
-              value={stat.value}
-              hint={stat.hint}
-              tone={stat.tone}
-            />
-          ))}
-        </div>
+        <AttendanceTabs active="attendance" />
+        <AttendanceSummaryCards
+          cards={stats}
+          selectedFilter={appliedFilters.attendanceState}
+          onSelect={applySummaryCardFilter}
+        />
 
         <SectionCard
           title="Attendance"
           actions={
             <div className="flex flex-wrap items-center gap-3">
-              <Link
-                href="/app/attendance/audit"
-                className="btn-secondary"
-              >
-                Audit logs
-              </Link>
               <button
                 type="button"
                 className="btn-secondary"
@@ -1266,8 +1386,25 @@ export function TenantAttendanceWorkspace({
             </div>
           ) : null}
 
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-            <input
+          <AttendanceFilterBar
+            values={filters}
+            options={filterOptions}
+            pending={pending}
+            error={filterError}
+            dateDisplaySettings={dateDisplaySettings}
+            onChange={(field, value) => {
+              setFilters((current) => ({ ...current, [field]: value }));
+            }}
+            onApply={applyFilters}
+            onReset={resetFilters}
+          />
+          {/*
+          <div className="grid gap-3 lg:grid-cols-3">
+            <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+              Search
+              <input
+              aria-label="Search employees"
+              disabled={pending}
               value={filters.search}
               onChange={(event) => {
                 setFilters((current) => ({
@@ -1277,8 +1414,13 @@ export function TenantAttendanceWorkspace({
               }}
               placeholder="Search employees"
               className="control-input min-w-0"
-            />
-            <select
+              />
+            </label>
+            <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+              Department
+              <select
+              aria-label="Department"
+              disabled={pending}
               value={filters.department}
               onChange={(event) => {
                 setFilters((current) => ({
@@ -1294,8 +1436,13 @@ export function TenantAttendanceWorkspace({
                   {department}
                 </option>
               ))}
-            </select>
-            <select
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+              Status
+              <select
+              aria-label="Attendance status"
+              disabled={pending}
               value={filters.attendanceState}
               onChange={(event) => {
                 setFilters((current) => ({
@@ -1311,10 +1458,35 @@ export function TenantAttendanceWorkspace({
                   {formatAttendanceStateLabel(state)}
                 </option>
               ))}
-            </select>
-            <div className="min-w-0">
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+              Work mode
+              <select
+                aria-label="Work mode"
+                disabled={pending}
+                value={filters.workMode}
+                onChange={(event) => {
+                  setFilters((current) => ({
+                    ...current,
+                    workMode: event.target.value
+                  }));
+                }}
+                className="control-input min-w-0"
+              >
+                <option value="">All work modes</option>
+                {filterOptions.workModes.map((workMode) => (
+                  <option key={workMode} value={workMode}>
+                    {formatWorkModeLabel(workMode)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+              From date
               <FormattedDateInput
-                                value={filters.fromDate}
+                value={filters.fromDate}
+                disabled={pending}
                 onChange={(event) => {
                   setFilters((current) => ({
                     ...current,
@@ -1324,16 +1496,12 @@ export function TenantAttendanceWorkspace({
                 className="control-input min-w-0"
                 aria-label="From date"
               />
-              <DateInputAssist
-                mode="date"
-                value={filters.fromDate}
-                settings={dateDisplaySettings}
-                showValue={false}
-              />
-            </div>
-            <div className="min-w-0">
+            </label>
+            <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+              To date
               <FormattedDateInput
-                                value={filters.toDate}
+                value={filters.toDate}
+                disabled={pending}
                 onChange={(event) => {
                   setFilters((current) => ({
                     ...current,
@@ -1343,123 +1511,102 @@ export function TenantAttendanceWorkspace({
                 className="control-input min-w-0"
                 aria-label="To date"
               />
-              <DateInputAssist
-                mode="date"
-                value={filters.toDate}
-                settings={dateDisplaySettings}
-                showValue={false}
-              />
+            </label>
+            <div className="flex items-end justify-start gap-2 lg:justify-end">
+              <button
+                type="button"
+                onClick={applyFilters}
+                disabled={pending}
+                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {pending ? 'Applying filters...' : 'Apply filters'}
+              </button>
+              <button
+                type="button"
+                onClick={resetFilters}
+                disabled={pending}
+                className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                {pending ? 'Resetting...' : 'Reset'}
+              </button>
             </div>
           </div>
 
-          <div className="mt-6 flex flex-wrap gap-3">
-            <button
-              type="button"
-              onClick={applyFilters}
-              disabled={pending}
-              className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {pending ? 'Applying filters...' : 'Apply filters'}
-            </button>
-            <button
-              type="button"
-              onClick={resetFilters}
-              disabled={pending}
-              className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {pending ? 'Resetting...' : 'Reset'}
-            </button>
-          </div>
+          {filterError ? <div className="feedback-error mt-4">{filterError}</div> : null} */}
 
-          <div className="table-shell mt-6">
-            <div className="max-h-[68vh] overflow-y-auto">
-              <div className="table-grid-header sticky top-0 z-10 bg-white lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_1.15fr_0.9fr_0.55fr]">
-                <span>Employee</span>
-                <span>Department</span>
-                <span>Date</span>
-                <span>Login</span>
-                <span>Logout</span>
-                <span>Total working</span>
-                <span>Total break</span>
-                <span>Status</span>
-                <span>Work mode</span>
-                <span>View</span>
-              </div>
-
-              {visibleReports.length === 0 ? (
-                <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
-                  No attendance records match your current filters.
-                </div>
-              ) : (
-                visibleReports.map((report) => (
-                  <div
-                    key={report.reportId}
-                    className="table-grid-row lg:grid-cols-[1.3fr_0.85fr_0.8fr_0.8fr_0.8fr_0.8fr_0.8fr_1.15fr_0.9fr_0.55fr]"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900">{report.displayName}</p>
-                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
-                        {report.employeeCode ?? 'Code not set'}
-                      </p>
-                    </div>
-                    <p className="text-sm text-slate-700">
-                      {report.departmentName ?? 'Not linked'}
-                    </p>
-                  <AttendanceDateCell value={report.businessDateKey} />
-                    <div className="min-w-0">
-                      <p className="text-sm text-slate-700">{report.loginTimeLabel}</p>
-                    </div>
-                    <p className="text-sm text-slate-700">{report.logoutTimeLabel}</p>
-                    <p className="text-sm text-slate-700">{report.totalWorkedLabel}</p>
-                    <p className="text-sm text-slate-700">{report.totalBreakLabel}</p>
-                    <div className="min-w-0 space-y-2">
-                      <span className={getStatusPillClass(report)}>{report.attendanceLabel}</span>
-                      <div
-                        className={[
-                          'inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-semibold',
-                          getLiveActivityClass(report)
-                        ].join(' ')}
-                      >
-                        <span className="h-2 w-2 rounded-full bg-current" aria-hidden="true" />
-                        {report.liveActivity.label}
-                      </div>
-                      <p className="text-xs text-[color:var(--text-soft)]">
-                        {report.liveActivity.detail}
-                      </p>
-                    </div>
-                    <div className="min-w-0">
-                      <span
-                        className={
-                          report.workMode
-                            ? 'status-pill-neutral'
-                            : 'text-sm text-[color:var(--text-soft)]'
-                        }
-                      >
-                        {formatWorkModeLabel(report.workMode)}
-                      </span>
-                    </div>
-                    <div>
-                      {canOpenDetail(report) ? (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void openDetail(report);
-                          }}
-                          disabled={viewPendingReportId === report.reportId}
-                          className="btn-secondary !rounded-full !px-3 !py-2"
-                          aria-label={`Open attendance detail for ${report.displayName}`}
-                        >
-                          {viewPendingReportId === report.reportId ? spinnerIcon : eyeIcon}
-                        </button>
-                      ) : (
-                        <span className="text-sm text-[color:var(--text-muted)]">--</span>
-                      )}
-                    </div>
-                  </div>
-                ))
-              )}
+          <div className={`relative mt-6 transition-opacity ${pending ? 'opacity-50' : ''}`}>
+            <div className="table-shell overflow-x-auto">
+              <table className="w-full min-w-0 table-fixed text-sm">
+                <colgroup>
+                  <col className="w-[26%]" /><col className="w-[14%]" /><col className="w-[12%]" />
+                  <col className="w-[12%]" /><col className="w-[14%]" /><col className="w-[12%]" /><col className="w-[10%]" />
+                </colgroup>
+                <thead className="sticky top-0 z-10 bg-slate-50 text-left text-[11px] font-semibold uppercase tracking-[0.1em] text-slate-500">
+                  <tr>
+                    {['Employee', 'Date', 'Login', 'Logout', 'Total working', 'Total break', 'Actions'].map((heading) => (
+                      <th key={heading} className="whitespace-nowrap px-5 py-3.5">{heading}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[color:var(--border)]">
+                  {visibleReports.length === 0 ? (
+                    <tr><td colSpan={7} className="px-5 py-12 text-center text-[color:var(--text-muted)]">No attendance records match your current filters.</td></tr>
+                  ) : visibleReports.map((report) => (
+                    <tr key={report.reportId} className="align-middle">
+                      <td className="px-5 py-4"><div className="flex flex-col items-start gap-1.5"><p className="flex items-center gap-2 font-semibold text-slate-900"><Link href={`/app/employees/${report.employeeId}`} className="truncate hover:underline">{report.displayName}</Link><span className="text-xs text-[color:var(--text-muted)]" aria-hidden="true">↗</span></p><span className="text-xs text-[color:var(--text-muted)]">{report.employeeCode ?? 'Code not set'}</span><span className="text-xs text-[color:var(--text-muted)]">{report.departmentName ?? 'Not linked'}</span><span className={getStatusPillClass(report)} title={`Day status: ${report.reportCode}`} aria-label={`Day status: ${report.reportCode}`}>{report.attendanceLabel}</span><span className={report.workMode ? 'status-pill-neutral' : 'text-xs text-[color:var(--text-soft)]'} title={`Work mode: ${formatWorkModeLabel(report.workMode)}`}>{formatWorkModeLabel(report.workMode)}</span></div></td>
+                      <td className="px-5 py-4"><AttendanceDateCell value={report.businessDateKey} /></td>
+                      <td className="px-5 py-4 text-slate-700">{report.loginTimeLabel}</td>
+                      <td className="px-5 py-4 text-slate-700">{report.logoutTimeLabel}</td>
+                      <td className="px-5 py-4 text-slate-700">{report.totalWorkedLabel}</td>
+                      <td className="px-5 py-4 text-slate-700">{report.totalBreakLabel}</td>
+                      <td className="px-5 py-4">
+                        {canOpenDetail(report) ? (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void openDetail(report);
+                              }}
+                              disabled={viewPendingReportId === report.reportId}
+                              className="btn-secondary !rounded-full !px-3 !py-2"
+                              aria-label={`View attendance detail for ${report.displayName}`}
+                            >
+                              {viewPendingReportId === report.reportId ? spinnerIcon : eyeIcon}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void openEditDetailFromReport(report);
+                              }}
+                              disabled={viewPendingReportId === report.reportId}
+                              className="btn-primary !rounded-full !px-3 !py-2"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-sm text-[color:var(--text-muted)]">--</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
+            <TableLoading pending={pending} />
           </div>
+
+          <AttendancePagination
+            start={paginationStart}
+            end={paginationEnd}
+            total={data.pagination.total}
+            page={data.pagination.page}
+            totalPages={data.pagination.totalPages}
+            pageSize={data.pagination.pageSize}
+            pending={pending}
+            onPageChange={goToPage}
+            onPageSizeChange={changePageSize}
+          />
         </SectionCard>
       </div>
 
@@ -1725,7 +1872,8 @@ export function TenantAttendanceWorkspace({
             type="button"
             aria-label="Close attendance detail drawer"
             className="app-drawer-backdrop"
-            onClick={closeDetail}
+            onMouseDown={requestCloseDetail}
+            onClick={requestCloseDetail}
           />
           <aside className="app-drawer-panel">
             <div className="flex items-start justify-between gap-4">
@@ -1742,8 +1890,13 @@ export function TenantAttendanceWorkspace({
                   </p>
                 ) : null}
               </div>
-              <button type="button" onClick={closeDetail} className="btn-secondary">
-                Close
+              <button
+                type="button"
+                onClick={requestCloseDetail}
+                className="btn-secondary"
+                disabled={detailActionPending}
+              >
+                {detailActionPending ? 'Working...' : 'Close'}
               </button>
             </div>
 
@@ -1806,6 +1959,8 @@ export function TenantAttendanceWorkspace({
                                   type="datetime-local"
                                   value={createEdits[dayKey].loginAt}
                                   onChange={(event) => {
+                                    detailDirtyRef.current = true;
+                                    setDetailDirty(true);
                                     setCreateEdits((current) => ({
                                       ...current,
                                       [dayKey]: {
@@ -1830,6 +1985,8 @@ export function TenantAttendanceWorkspace({
                                   type="datetime-local"
                                   value={createEdits[dayKey].logoutAt}
                                   onChange={(event) => {
+                                    detailDirtyRef.current = true;
+                                    setDetailDirty(true);
                                     setCreateEdits((current) => ({
                                       ...current,
                                       [dayKey]: {
@@ -1891,6 +2048,8 @@ export function TenantAttendanceWorkspace({
                                     type="datetime-local"
                                     value={sessionEdits[session.id].loginAt}
                                     onChange={(event) => {
+                                      detailDirtyRef.current = true;
+                                      setDetailDirty(true);
                                       setSessionEdits((current) => ({
                                         ...current,
                                         [session.id]: {
@@ -1915,6 +2074,8 @@ export function TenantAttendanceWorkspace({
                                     type="datetime-local"
                                     value={sessionEdits[session.id].logoutAt}
                                     onChange={(event) => {
+                                      detailDirtyRef.current = true;
+                                      setDetailDirty(true);
                                       setSessionEdits((current) => ({
                                         ...current,
                                         [session.id]: {
@@ -1996,6 +2157,8 @@ export function TenantAttendanceWorkspace({
                                             type="datetime-local"
                                             value={breakEdits[attendanceBreak.id].breakStartAt}
                                             onChange={(event) => {
+                                              detailDirtyRef.current = true;
+                                              setDetailDirty(true);
                                               setBreakEdits((current) => ({
                                                 ...current,
                                                 [attendanceBreak.id]: {
@@ -2025,6 +2188,8 @@ export function TenantAttendanceWorkspace({
                                             type="datetime-local"
                                             value={breakEdits[attendanceBreak.id].breakEndAt}
                                             onChange={(event) => {
+                                              detailDirtyRef.current = true;
+                                              setDetailDirty(true);
                                               setBreakEdits((current) => ({
                                                 ...current,
                                                 [attendanceBreak.id]: {
@@ -2122,6 +2287,8 @@ export function TenantAttendanceWorkspace({
                                       type="datetime-local"
                                         value={createBreakEdits[session.id].breakStartAt}
                                         onChange={(event) => {
+                                          detailDirtyRef.current = true;
+                                          setDetailDirty(true);
                                           setCreateBreakEdits((current) => ({
                                             ...current,
                                             [session.id]: {
@@ -2151,6 +2318,8 @@ export function TenantAttendanceWorkspace({
                                       type="datetime-local"
                                         value={createBreakEdits[session.id].breakEndAt}
                                         onChange={(event) => {
+                                          detailDirtyRef.current = true;
+                                          setDetailDirty(true);
                                           setCreateBreakEdits((current) => ({
                                             ...current,
                                             [session.id]: {
@@ -2216,6 +2385,20 @@ export function TenantAttendanceWorkspace({
           </aside>
         </>
       ) : null}
+      <AttendanceViewDrawer
+        open={viewDrawerOpen}
+        pending={detailPending}
+        error={detailError}
+        detailData={detailData}
+        report={selectedViewReport}
+        dateDisplaySettings={dateDisplaySettings}
+        onClose={() => {
+          if (!detailPending) {
+            setViewDrawerOpen(false);
+          }
+        }}
+        onEdit={openEditDetail}
+      />
       <ConfirmModal
         open={Boolean(cancelConfirmationDateKey)}
         title="Cancel attendance for this day?"
@@ -2234,6 +2417,25 @@ export function TenantAttendanceWorkspace({
         onCancel={() => {
           if (!cancelPendingDateKey) {
             setCancelConfirmationDateKey(null);
+          }
+        }}
+      />
+      <ConfirmModal
+        open={discardDetailConfirmationOpen}
+        title={detailDirty ? 'Discard attendance changes?' : 'Close attendance editor?'}
+        message={
+          <p>
+            {detailDirty
+              ? 'Your unsaved attendance or break changes will be lost.'
+              : 'Close the attendance editor without saving any changes?'}
+          </p>
+        }
+        confirmLabel={detailDirty ? 'Discard changes' : 'Close editor'}
+        confirmButtonClassName="btn-secondary !border-rose-200 !text-rose-700"
+        onConfirm={closeDetail}
+        onCancel={() => {
+          if (!detailActionPending) {
+            setDiscardDetailConfirmationOpen(false);
           }
         }}
       />
