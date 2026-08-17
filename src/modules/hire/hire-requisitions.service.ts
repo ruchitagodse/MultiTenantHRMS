@@ -89,6 +89,7 @@ const requisitionInputSchema = z.object({
   clientId: requiredString(64),
   positionTitle: requiredString(180),
   roleFamilyId: nullableString(64),
+  roleId: nullableString(64),
   experienceMinYears: z.coerce.number().min(0).max(80).optional().nullable(),
   experienceMaxYears: z.coerce.number().min(0).max(80).optional().nullable(),
   numberOfPositions: z.coerce.number().int().min(1).max(999).default(1),
@@ -308,6 +309,23 @@ const assertRoleFamilyBelongsToTenant = async (
   }
 };
 
+const assertRoleBelongsToRoleFamily = async (
+  tenantId: string,
+  roleId: string | null | undefined,
+  roleFamilyId: string | null | undefined
+) => {
+  if (!roleId) return;
+  if (!roleFamilyId) throw new ValidationError('Select a role family before selecting a role');
+  const roleStore = prisma as unknown as {
+    hireRole: { findFirst: (args: Record<string, unknown>) => Promise<{ id: string } | null> };
+  };
+  const role = await roleStore.hireRole.findFirst({
+    where: { id: roleId, tenantId, roleFamilyId, status: 'active' },
+    select: { id: true }
+  });
+  if (!role) throw new NotFoundError('Hire role', roleId);
+};
+
 const assertClientBelongsToTenant = async (tenantId: string, clientId: string) => {
   const client = await prisma.hireClient.findFirst({
     where: { id: clientId, tenantId, status: { not: 'archived' } },
@@ -441,6 +459,7 @@ const generateRequisitionCode = async (tenantId: string) => {
 const includeRequisition = {
   client: { select: { id: true, name: true, code: true, isInternalOrg: true } },
   roleFamily: { select: { id: true, code: true, roleFamily: true } },
+  role: { select: { id: true, code: true, name: true } },
   clientLocation: { select: { id: true, label: true } },
   createdBy: {
     select: {
@@ -567,7 +586,7 @@ const includeRequisition = {
     orderBy: { createdAt: 'desc' as const }
   },
   _count: { select: { candidateLinks: true } }
-};
+} as unknown as Prisma.HireRequisitionInclude;
 
 const hireActivityInclude = {
   actorMembership: {
@@ -693,6 +712,7 @@ const validateRequisitionPayload = async (
 ) => {
   const client = await assertClientBelongsToTenant(tenantId, input.clientId);
   await assertRoleFamilyBelongsToTenant(tenantId, input.roleFamilyId);
+  await assertRoleBelongsToRoleFamily(tenantId, input.roleId, input.roleFamilyId);
   await assertMembershipBelongsToTenant(tenantId, input.accountOwnerMembershipId);
   await assertClientChildrenBelongToClient(
     tenantId,
@@ -806,6 +826,13 @@ export const listHireRequisitionReferenceData = async (tenantId: string, ctx: Hi
       select: { id: true, code: true, roleFamily: true },
       orderBy: { roleFamily: 'asc' }
     }),
+    (prisma as unknown as {
+      hireRole: { findMany: (args: Record<string, unknown>) => Promise<Array<{ id: string; code: string; name: string; roleFamilyId: string }>> };
+    }).hireRole.findMany({
+      where: { tenantId, status: 'active' },
+      select: { id: true, code: true, name: true, roleFamilyId: true },
+      orderBy: { name: 'asc' }
+    }),
     prisma.hireRoundType.findMany({
       where: { tenantId, status: 'active' },
       select: { id: true, name: true },
@@ -818,7 +845,7 @@ export const listHireRequisitionReferenceData = async (tenantId: string, ctx: Hi
     })
   ]);
 
-  return { clients, skills, roleFamilies, roundTypes, internalDepartments };
+  return { clients, skills, roleFamilies, roles, roundTypes, internalDepartments };
 };
 
 export const getHireRequisition = async (
@@ -850,6 +877,7 @@ export const createHireRequisition = async (
         clientId: payload.clientId,
         positionTitle: payload.positionTitle,
         roleFamilyId: payload.roleFamilyId,
+        roleId: payload.roleId,
         experienceMinYears: toDecimalOrNull(payload.experienceMinYears),
         experienceMaxYears: toDecimalOrNull(payload.experienceMaxYears),
         numberOfPositions: payload.numberOfPositions,
@@ -882,7 +910,7 @@ export const createHireRequisition = async (
         clientReference: payload.clientReference,
         createdByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null,
         status: payload.hiringStream === 'external' ? 'open' : 'draft'
-      }
+      } as unknown as Prisma.HireRequisitionUncheckedCreateInput
     });
 
     if (validation.skillIds.length > 0) {
@@ -940,6 +968,7 @@ export const updateHireRequisition = async (
     clientId: existing.clientId,
     positionTitle: existing.positionTitle,
     roleFamilyId: existing.roleFamilyId,
+    roleId: (existing as { roleId?: string | null }).roleId,
     experienceMinYears: existing.experienceMinYears,
     experienceMaxYears: existing.experienceMaxYears,
     numberOfPositions: existing.numberOfPositions,
@@ -988,6 +1017,7 @@ export const updateHireRequisition = async (
         clientId: merged.clientId,
         positionTitle: merged.positionTitle,
         roleFamilyId: merged.roleFamilyId,
+        roleId: merged.roleId,
         experienceMinYears: toDecimalOrNull(merged.experienceMinYears),
         experienceMaxYears: toDecimalOrNull(merged.experienceMaxYears),
         numberOfPositions: merged.numberOfPositions,
@@ -1018,7 +1048,7 @@ export const updateHireRequisition = async (
         conversionClause: toJsonObject(merged.conversionClause),
         accountOwnerMembershipId: merged.accountOwnerMembershipId,
         clientReference: merged.clientReference
-      }
+      } as unknown as Prisma.HireRequisitionUncheckedUpdateInput
     });
     await tx.hireRequisitionSkill.deleteMany({ where: { tenantId, requisitionId } });
     if (validation.skillIds.length > 0) {

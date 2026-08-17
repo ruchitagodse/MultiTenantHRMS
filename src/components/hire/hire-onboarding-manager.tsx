@@ -448,7 +448,7 @@ const deriveCompletionSnapshotFromCase = (selectedCase: OnboardingCase | null): 
   const assetsAcknowledged = assetsApplicable
     ? selectedCase.assetAllocations.length > 0 &&
       selectedCase.assetAllocations.every(
-        (asset) => asset.status === 'allocated' || asset.status === 'acknowledged'
+        (asset) => asset.status === 'acknowledged'
       )
     : true;
   const managerOrSpocConfirmed =
@@ -2125,27 +2125,27 @@ export function HireOnboardingManager() {
                             ))}
                           </select>
                         </label>
-                        <label className="text-sm text-[color:var(--text-muted)]">
-                          <FormLabel required={selectedDocumentRule.required}>Document number</FormLabel>
-                          <input
-                            value={documentForm.documentNumber}
-                            onChange={(event) => { setDocumentForm({ ...documentForm, documentNumber: event.target.value }); }}
-                            placeholder={
-                              selectedDocumentMeta?.documentType.validationKind === 'pan'
-                                ? 'AAAAA9999A'
-                                : selectedDocumentMeta?.documentType.validationKind === 'aadhaar'
-                                  ? '12-digit Aadhaar number'
-                                  : selectedDocumentMeta?.documentType.validationKind === 'bank'
-                                    ? 'Bank reference / account number'
-                                    : 'PAN / Aadhaar / reference number'
-                            }
-                            className={fieldClass}
-                            aria-invalid={Boolean(documentNumberInlineError)}
-                          />
-                          <p className={`mt-2 text-xs ${documentNumberInlineError ? 'font-semibold text-red-700' : 'text-[color:var(--text-muted)]'}`}>
-                            {documentNumberInlineError ?? selectedDocumentRule.helper}
-                          </p>
-                        </label>
+                        {selectedDocumentMeta?.documentType.validationKind ? (
+                          <label className="text-sm text-[color:var(--text-muted)]">
+                            <FormLabel required={selectedDocumentRule.required}>Document number</FormLabel>
+                            <input
+                              value={documentForm.documentNumber}
+                              onChange={(event) => { setDocumentForm({ ...documentForm, documentNumber: event.target.value }); }}
+                              placeholder={
+                                selectedDocumentMeta.documentType.validationKind === 'pan'
+                                  ? 'AAAAA9999A'
+                                  : selectedDocumentMeta.documentType.validationKind === 'aadhaar'
+                                    ? '12-digit Aadhaar number'
+                                    : 'Bank reference / account number'
+                              }
+                              className={fieldClass}
+                              aria-invalid={Boolean(documentNumberInlineError)}
+                            />
+                            <p className={`mt-2 text-xs ${documentNumberInlineError ? 'font-semibold text-red-700' : 'text-[color:var(--text-muted)]'}`}>
+                              {documentNumberInlineError ?? selectedDocumentRule.helper}
+                            </p>
+                          </label>
+                        ) : null}
                         <label className="text-sm text-[color:var(--text-muted)] md:col-span-2">
                           <FormLabel required>File</FormLabel>
                           <input
@@ -2727,11 +2727,13 @@ export function HireOnboardingManager() {
                             {selectedAssets.length === 0 ? (
                               <p className="text-sm text-[color:var(--text-muted)]">No asset or access allocations recorded yet.</p>
                             ) : (
-                              selectedAssets.map((asset) => (
+                              selectedAssets.map((asset, index) => (
                                 <div key={asset.id} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                                   <div className="flex flex-wrap items-start justify-between gap-3">
                                     <div>
-                                      <p className="font-semibold text-slate-900">{asset.assetAccessType.name}</p>
+                                      <p className="font-semibold text-slate-900">
+                                        {asset.assetAccessType.name} <span className="text-sm font-normal text-slate-500">/ Allocation #{index + 1}</span>
+                                      </p>
                                       <p className="mt-1 text-sm text-[color:var(--text-muted)]">
                                         {humanize(asset.providedBy)} provided · Ref: {asset.assetRef || 'Not set'}
                                       </p>
@@ -2742,6 +2744,7 @@ export function HireOnboardingManager() {
                                   </div>
                                   <div className="mt-3 grid gap-2 text-sm text-[color:var(--text-muted)] md:grid-cols-2">
                                     <p><span className="font-semibold text-slate-700">Issued:</span> {formatDate(asset.issuedAt)}</p>
+                                    <p><span className="font-semibold text-slate-700">Acknowledged:</span> {formatDate(asset.acknowledgedAt)}</p>
                                   </div>
                                   <div className="mt-4 flex flex-wrap gap-3">
                                     <button
@@ -2774,6 +2777,24 @@ export function HireOnboardingManager() {
                                       {actionLoading === `asset:${asset.id}` ? <InlineSpinner /> : null}
                                       Mark allocated
                                     </button>
+                                    {asset.status !== 'acknowledged' ? (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          updateAssetStatus(asset.id, {
+                                            status: 'acknowledged',
+                                            issuedAt: toDateInputValue(asset.issuedAt) || toDateInputValue(new Date().toISOString()),
+                                            acknowledgedAt: toDateInputValue(new Date().toISOString())
+                                          })
+                                        }
+                                        disabled={actionLoading !== null || asset.status !== 'allocated'}
+                                        title={asset.status !== 'allocated' ? 'Mark the asset as allocated before recording acknowledgement.' : undefined}
+                                        className="btn-secondary inline-flex items-center gap-2"
+                                      >
+                                        {actionLoading === `asset:${asset.id}` ? <InlineSpinner /> : null}
+                                        Mark acknowledged
+                                      </button>
+                                    ) : null}
                                   </div>
                                 </div>
                               ))

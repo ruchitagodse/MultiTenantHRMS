@@ -26,6 +26,12 @@ next-env.d.ts
 !/prisma/migrations/20260810000000_add_employee_personal_email/migration.sql
 !/prisma/migrations/20260810000002_enforce_single_default_leave_bucket/
 !/prisma/migrations/20260810000002_enforce_single_default_leave_bucket/migration.sql
+!/prisma/migrations/20260814000000_sync_internal_hire_client/
+!/prisma/migrations/20260814000000_sync_internal_hire_client/migration.sql
+!/prisma/migrations/20260814000002_add_hire_roles/
+!/prisma/migrations/20260814000002_add_hire_roles/migration.sql
+!/prisma/migrations/20260814000001_add_hire_availability_end_date/
+!/prisma/migrations/20260814000001_add_hire_availability_end_date/migration.sql
 !/prisma/migrations/20260805000000_add_exit_cases_foundation/
 !/prisma/migrations/20260805000000_add_exit_cases_foundation/migration.sql
 !/prisma/migrations/20260806000000_add_optional_exit_access_items/
@@ -40,6 +46,8 @@ next-env.d.ts
 !/prisma/migrations/20260806010300_add_exit_settlement_policy_fields/migration.sql
 !/prisma/migrations/20260806010400_add_exit_case_client_contact/
 !/prisma/migrations/20260806010400_add_exit_case_client_contact/migration.sql
+!/prisma/migrations/20260817000000_move_exit_files_to_exit_documents/
+!/prisma/migrations/20260817000000_move_exit_files_to_exit_documents/migration.sql
 *.dump
 tmp_*.py
 .agents/
@@ -53,14 +61,5 @@ tsconfig.tsbuildinfo
 *.staging
 next-env.d.ts
 next-env.d.ts
-prisma/migrations/20260806000000_remove_asset_serial_number_uniqueness/migration.sql
-/prisma/migrations
-!/prisma/migrations/
-/prisma/migrations/*
-!/prisma/migrations/20260813000000_add_membership_device_access_policy/
-!/prisma/migrations/20260813000000_add_membership_device_access_policy/migration.sql
-!/prisma/migrations/20260814000000_replace_device_access_with_attendance_actions/
-!/prisma/migrations/20260814000000_replace_device_access_with_attendance_actions/migration.sql
-
 # Generated attendance seeder script
 /scripts/mark-attendance.mjs

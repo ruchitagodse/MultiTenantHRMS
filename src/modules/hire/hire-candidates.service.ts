@@ -467,6 +467,7 @@ const findCandidateOrThrow = async (tenantId: string, candidateId: string) => {
               tenantId: true,
               requisitionCode: true,
               positionTitle: true,
+              roleFamilyId: true,
               hiringStream: true,
               status: true,
               numberOfPositions: true,

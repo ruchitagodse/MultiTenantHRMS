@@ -9,13 +9,17 @@ type FormattedDateTimeInputProps = {
   onChange?: (event: ChangeEvent<HTMLInputElement>) => void;
   className?: string;
   placeholder?: string;
+  min?: string;
+  max?: string;
 };
 
 export function FormattedDateTimeInput({
   value = '',
   onChange,
   className,
-  placeholder
+  placeholder,
+  min,
+  max
 }: FormattedDateTimeInputProps) {
   const { settings } = useTenantDateTimeFormat();
   const [datePart, setDatePart] = useState('');
@@ -68,6 +72,8 @@ export function FormattedDateTimeInput({
           className={className}
           placeholder={placeholder}
           settings={settings}
+          min={min}
+          max={max}
         />
       </div>
       <input

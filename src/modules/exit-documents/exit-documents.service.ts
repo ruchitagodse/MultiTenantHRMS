@@ -4,7 +4,6 @@ import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, NotFoundError } from '@/shared/errors';
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
-import { createTenantDocumentRecord } from '@/modules/document-management';
 import { writeAuditEvent } from '@/shared/audit/audit-writer';
 import { getExitDocumentPolicy } from './exit-document-policy.service';
 
@@ -32,18 +31,18 @@ export const getExitDocumentReadiness = async (exitCaseId: string, tenantId: str
   ensureAdmin(ctx);
   const exitCase = await getCase(exitCaseId, tenantId);
   const policy = await getExitDocumentPolicy(tenantId, ctx);
-  const records = await prisma.exitDocument.findMany({ where: { exitCaseId, tenantId }, include: { document: { select: { id: true, fileName: true, fileUrl: true } } }, orderBy: { documentType: 'asc' } });
+  const records = await prisma.exitDocument.findMany({ where: { exitCaseId, tenantId }, orderBy: { documentType: 'asc' } });
   const byType = new Map(records.map((item) => [item.documentType, item]));
   const documents = getExitDocumentTypes(exitCase.exitReason).map((documentType) => {
     const record = byType.get(documentType);
     return record ? {
       documentType,
       status: record.status,
-      documentId: record.documentId,
+      documentId: record.id,
       isGenerated: record.isGenerated,
       issuedAt: record.issuedAt ? record.issuedAt.toISOString() : null,
       archivedAt: record.archivedAt ? record.archivedAt.toISOString() : null,
-      document: record.document ? { id: record.document.id, fileName: record.document.fileName, fileUrl: record.document.fileUrl } : null,
+      document: record.fileUrl && record.fileName ? { id: record.id, fileName: record.fileName, fileUrl: record.fileUrl } : null,
       isRequired: policy[documentType] !== false
     } : {
       documentType,
@@ -59,25 +58,33 @@ export const getExitDocumentReadiness = async (exitCaseId: string, tenantId: str
   return { documents, ready: documents.every((item) => !item.isRequired || item.status === ExitDocumentStatus.ready || item.status === ExitDocumentStatus.issued) };
 };
 
-export const linkExitDocument = async (exitCaseId: string, tenantId: string, documentType: string, documentId: string, ctx: Context) => {
+export const uploadExitDocument = async (exitCaseId: string, tenantId: string, documentType: string, file: File, ctx: Context) => {
   ensureAdmin(ctx);
   const exitCase = await getCase(exitCaseId, tenantId);
   if (exitCase.status === ExitCaseStatus.completed || exitCase.status === ExitCaseStatus.cancelled) throw new ConflictError('Closed exit cases cannot be changed');
-  const document = await prisma.tenantDocument.findFirst({ where: { id: documentId, tenantId }, select: { id: true } });
-  if (!document) throw new NotFoundError('Document', documentId);
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const storagePath = `tenants/${tenantId}/exit-documents/${randomUUID()}-${file.name}`;
+  let fileUrl = `https://storage.googleapis.com/ujustgrow-mock/${storagePath}`;
+  try {
+    const storageFile = getFirebaseAdminStorage().bucket().file(storagePath);
+    await storageFile.save(buffer, { resumable: false, metadata: { contentType: file.type || 'application/octet-stream' } });
+    [fileUrl] = await storageFile.getSignedUrl({ action: 'read', expires: '03-01-2500' });
+  } catch (storageError) {
+    console.error('Failed to save exit document to Firebase Storage:', storageError);
+  }
   const record = await prisma.exitDocument.upsert({
     where: { exitCaseId_documentType: { exitCaseId, documentType } },
-    create: { tenantId, exitCaseId, documentId, documentType, status: ExitDocumentStatus.ready, isGenerated: false },
-    update: { documentId, status: ExitDocumentStatus.ready, isGenerated: false, archivedAt: null }
+    create: { tenantId, exitCaseId, documentType, fileName: file.name, fileUrl, storagePath, mimeType: file.type || null, fileSizeBytes: file.size, status: ExitDocumentStatus.ready, isGenerated: false },
+    update: { fileName: file.name, fileUrl, storagePath, mimeType: file.type || null, fileSizeBytes: file.size, status: ExitDocumentStatus.ready, isGenerated: false, archivedAt: null }
   });
-  await audit('exit.document.linked', exitCaseId, tenantId, documentType, ctx);
+  await audit('exit.document.uploaded', exitCaseId, tenantId, documentType, ctx);
   return record;
 };
 
 export const issueExitDocument = async (exitCaseId: string, tenantId: string, documentType: string, ctx: Context) => {
   ensureAdmin(ctx);
   const record = await prisma.exitDocument.findFirst({ where: { exitCaseId, tenantId, documentType } });
-  if (!record?.documentId) throw new ConflictError('Link a document before issuing it');
+  if (!record?.fileUrl) throw new ConflictError('Upload a document before issuing it');
   const updated = await prisma.exitDocument.update({ where: { id: record.id }, data: { status: ExitDocumentStatus.issued, issuedAt: new Date() } });
   await audit('exit.document.issued', exitCaseId, tenantId, documentType, ctx);
   return updated;
@@ -203,30 +210,18 @@ export const generateExitDocument = async (
     console.error('Failed to save exit document to Firebase Storage:', storageError);
   }
 
-  const docRecord = await createTenantDocumentRecord({
-    tenantId,
-    title: `${documentType.replaceAll('_', ' ')} - ${employeeName}`,
-    description: `Auto-generated exit document for exit case ${exitCaseId}`,
-    fileName: `${documentType}.html`,
-    fileUrl,
-    storagePath,
-    mimeType: 'text/html',
-    fileSizeBytes: buffer.length,
-    visibleToEmployee: true
-  }, ctx);
-
   const record = await prisma.exitDocument.upsert({
     where: { exitCaseId_documentType: { exitCaseId, documentType } },
     create: {
       tenantId,
       exitCaseId,
-      documentId: docRecord.id,
       documentType,
+      fileName: `${documentType}.html`, fileUrl, storagePath, mimeType: 'text/html', fileSizeBytes: buffer.length,
       status: ExitDocumentStatus.ready,
       isGenerated: true
     },
     update: {
-      documentId: docRecord.id,
+      fileName: `${documentType}.html`, fileUrl, storagePath, mimeType: 'text/html', fileSizeBytes: buffer.length,
       status: ExitDocumentStatus.ready,
       isGenerated: true,
       archivedAt: null
@@ -247,12 +242,6 @@ export const archiveExitDocument = async (
     where: { exitCaseId, tenantId, documentType }
   });
   if (!exitDoc) throw new NotFoundError('Exit document', documentType);
-  if (exitDoc.documentId) {
-    await prisma.tenantDocument.update({
-      where: { id: exitDoc.documentId },
-      data: { archivedAt: new Date() }
-    });
-  }
   const updated = await prisma.exitDocument.update({
     where: { id: exitDoc.id },
     data: {
@@ -274,7 +263,6 @@ export const deleteExitDocument = async (
   const exitDoc = await prisma.exitDocument.findFirst({ where: { exitCaseId, tenantId, documentType } });
   if (!exitDoc) throw new NotFoundError('Exit document', documentType);
   const result = await prisma.$transaction(async (tx) => {
-    if (exitDoc.documentId) await tx.tenantDocument.update({ where: { id: exitDoc.documentId }, data: { archivedAt: new Date() } });
     await tx.exitDocument.delete({ where: { id: exitDoc.id } });
     return { documentType, deleted: true };
   });

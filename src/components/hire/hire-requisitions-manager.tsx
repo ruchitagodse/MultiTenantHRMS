@@ -36,6 +36,7 @@ type ClientOption = Option & {
 };
 type SkillOption = Option & { family: string | null };
 type RoleFamilyOption = { id: string; code: string; roleFamily: string };
+type RoleOption = { id: string; code: string; name: string; roleFamilyId: string };
 type RoundRow = {
   roundTypeId: string;
   conductor: 'internal' | 'client';
@@ -45,6 +46,7 @@ type ReferenceData = {
   clients: ClientOption[];
   skills: SkillOption[];
   roleFamilies: RoleFamilyOption[];
+  roles: RoleOption[];
   roundTypes: Option[];
   internalDepartments: Option[];
 };
@@ -160,6 +162,7 @@ type Requisition = {
   accountOwner: { id: string; user: { displayName: string | null; email: string } } | null;
   sourceRequirement: Requirement | null;
   roleFamily: { id: string; roleFamily: string } | null;
+  role: { id: string; code: string; name: string } | null;
   skills: Array<{ skill: SkillOption }>;
   spocContactIds: string[];
   rounds: Array<{ conductor: 'internal' | 'client'; roundType: Option; isCustom?: boolean; customLabel?: string | null }>;
@@ -203,6 +206,7 @@ const emptyForm = {
   clientId: '',
   positionTitle: '',
   roleFamilyId: '',
+  roleId: '',
   experienceMinYears: '',
   experienceMaxYears: '',
   numberOfPositions: '1',
@@ -396,6 +400,30 @@ const formatDateTime = (value: string | null | undefined) => {
   }).format(date);
 };
 
+const LinkOrVenueValue = ({ value }: { value: string | null | undefined }) => {
+  const displayValue = value?.trim();
+
+  if (!displayValue) {
+    return <>-</>;
+  }
+
+  if (/^https?:\/\//i.test(displayValue)) {
+    return (
+      <a
+        href={displayValue}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="font-semibold text-blue-700 underline underline-offset-2"
+        aria-label="Open interview link in a new tab"
+      >
+        View more
+      </a>
+    );
+  }
+
+  return <span className="whitespace-pre-wrap break-words">{displayValue}</span>;
+};
+
 const formatPercent = (value: string | null | undefined) => (value ? `${value}%` : '-');
 
 const formatDays = (value: number | null | undefined) =>
@@ -440,7 +468,7 @@ const RequisitionInterviewTimeline = ({ link }: { link: CandidateLink }) => (
           </div>
           <dl className="mt-3 grid gap-2 text-xs md:grid-cols-2">
             <div><dt className="text-slate-500">Scheduled by</dt><dd className="font-semibold text-slate-900">{actorLabel(round.scheduledBy)}</dd></div>
-            <div><dt className="text-slate-500">Link or venue</dt><dd className="font-semibold text-slate-900">{round.modeLinkOrVenue ?? '-'}</dd></div>
+            <div><dt className="text-slate-500">Link or venue</dt><dd className="font-semibold text-slate-900"><LinkOrVenueValue value={round.modeLinkOrVenue} /></dd></div>
             <div><dt className="text-slate-500">Rating</dt><dd className="font-semibold text-slate-900">{round.rating ? `${round.rating}/5` : '-'}</dd></div>
             <div><dt className="text-slate-500">Reason</dt><dd className="font-semibold text-slate-900">{round.outcomeReason?.value ?? '-'}</dd></div>
           </dl>
@@ -595,6 +623,15 @@ const getRequisitionFormValidation = (form: typeof emptyForm) => {
       errors.conversionFeeValue = 'Conversion fee value is required.';
     }
   }
+  if (
+    rules.showOverhead &&
+    form.overheadPercent &&
+    (Number.isNaN(Number(form.overheadPercent)) ||
+      Number(form.overheadPercent) < 0 ||
+      Number(form.overheadPercent) > 100)
+  ) {
+    errors.overheadPercent = 'Overhead must be between 0% and 100%.';
+  }
 
   return errors;
 };
@@ -679,6 +716,7 @@ export function HireRequisitionsManager() {
     clients: [],
     skills: [],
     roleFamilies: [],
+    roles: [],
     roundTypes: [],
     internalDepartments: []
   });
@@ -869,6 +907,7 @@ export function HireRequisitionsManager() {
       clientId: requisition.client.id,
       positionTitle: requisition.positionTitle,
       roleFamilyId: requisition.roleFamily?.id ?? '',
+      roleId: requisition.role?.id ?? '',
       experienceMinYears: toFormValue(requisition.experienceMinYears),
       experienceMaxYears: toFormValue(requisition.experienceMaxYears),
       numberOfPositions: toFormValue(requisition.numberOfPositions),
@@ -973,6 +1012,7 @@ export function HireRequisitionsManager() {
               billingGstin: form.billingGstin || null,
               commercialNotes: form.commercialNotes || null,
               roleFamilyId: form.roleFamilyId || null,
+              roleId: form.roleId || null,
               clientLocationId: form.clientLocationId || null,
               contractTerm: form.contractTerm || null,
               accountOwnerMembershipId: form.accountOwnerMembershipId || null,
@@ -1033,6 +1073,7 @@ export function HireRequisitionsManager() {
       billingGstin: form.billingGstin || null,
       commercialNotes: form.commercialNotes || null,
       roleFamilyId: form.roleFamilyId || null,
+      roleId: form.roleId || null,
       clientLocationId: form.clientLocationId || null,
       departmentId: form.departmentId || null,
       contractTerm: form.contractTerm || null,
@@ -1825,7 +1866,7 @@ export function HireRequisitionsManager() {
                   value={form.roleFamilyId}
                   onChange={(event) => {
                     const roleFamilyId = event.target.value;
-                    setForm({ ...form, roleFamilyId });
+                    setForm({ ...form, roleFamilyId, roleId: '' });
                     setRoundRows(getClientDefaultRoundRows(form.clientId, roleFamilyId));
                   }}
                   className="control-input"
@@ -1836,14 +1877,28 @@ export function HireRequisitionsManager() {
                   ))}
                 </select>
               </label>
+              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                Role
+                <select
+                  value={form.roleId}
+                  onChange={(event) => { setForm({ ...form, roleId: event.target.value }); }}
+                  disabled={!form.roleFamilyId}
+                  className="control-input"
+                >
+                  <option value="">Not set</option>
+                  {referenceData.roles.filter((role) => role.roleFamilyId === form.roleFamilyId).map((role) => (
+                    <option key={role.id} value={role.id}>{role.name} ({role.code})</option>
+                  ))}
+                </select>
+              </label>
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Min experience years
-                  <input value={form.experienceMinYears} onChange={(event) => { setForm({ ...form, experienceMinYears: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Example: 2" />
+                  <input value={form.experienceMinYears} onChange={(event) => { setForm({ ...form, experienceMinYears: event.target.value }); }} className="control-input" type="number" min="0" step="0.1" placeholder="Example: 2" />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Max experience years
-                  <input value={form.experienceMaxYears} onChange={(event) => { setForm({ ...form, experienceMaxYears: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Example: 6" />
+                  <input value={form.experienceMaxYears} onChange={(event) => { setForm({ ...form, experienceMaxYears: event.target.value }); }} className="control-input" type="number" min="0" step="0.1" placeholder="Example: 6" />
                   {requisitionFormErrors.experienceMaxYears ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.experienceMaxYears}</span> : null}
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1858,7 +1913,7 @@ export function HireRequisitionsManager() {
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   {budgetLabel(form)}
-                  <input value={form.budgetOrRateMonthlyInr} onChange={(event) => { setForm({ ...form, budgetOrRateMonthlyInr: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Amount in INR" />
+                  <input value={form.budgetOrRateMonthlyInr} onChange={(event) => { setForm({ ...form, budgetOrRateMonthlyInr: event.target.value }); }} className="control-input" type="number" min="0" step="0.01" placeholder="Amount in INR" />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Work model
@@ -1943,7 +1998,7 @@ export function HireRequisitionsManager() {
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>{form.commercialModel === 'commission_placement' ? 'Placement fee value' : 'Rate / margin value'}</FormLabel>
-                      <input value={form.rateValue} onChange={(event) => { setForm({ ...form, rateValue: event.target.value }); }} className="control-input" type="number" min="0" placeholder={form.rateBasis === 'percent_annual_ctc' ? 'Example: 8' : 'Amount in INR'} />
+                      <input value={form.rateValue} onChange={(event) => { setForm({ ...form, rateValue: event.target.value }); }} className="control-input" type="number" min="0" step="0.01" placeholder={form.rateBasis === 'percent_annual_ctc' ? 'Example: 8' : 'Amount in INR'} />
                       {requisitionFormErrors.rateValue ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.rateValue}</span> : null}
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1969,7 +2024,8 @@ export function HireRequisitionsManager() {
                     {commercialRules.showOverhead ? (
                       <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                         Overhead %
-                        <input value={form.overheadPercent} onChange={(event) => { setForm({ ...form, overheadPercent: event.target.value }); }} className="control-input" type="number" min="0" max="100" placeholder="Example: 12" />
+                        <input value={form.overheadPercent} onChange={(event) => { setForm({ ...form, overheadPercent: event.target.value }); }} className="control-input" aria-invalid={Boolean(requisitionFormErrors.overheadPercent)} type="number" min="0" max="100" step="0.01" placeholder="Example: 12" />
+                        {requisitionFormErrors.overheadPercent ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.overheadPercent}</span> : null}
                       </label>
                     ) : null}
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
@@ -2014,7 +2070,7 @@ export function HireRequisitionsManager() {
                           </label>
                           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                             <FormLabel required>Conversion fee value</FormLabel>
-                            <input value={form.conversionFeeValue} onChange={(event) => { setForm({ ...form, conversionFeeValue: event.target.value }); }} className="control-input" type="number" min="0" placeholder="Fee value" />
+                            <input value={form.conversionFeeValue} onChange={(event) => { setForm({ ...form, conversionFeeValue: event.target.value }); }} className="control-input" type="number" min="0" step="0.01" placeholder="Fee value" />
                             {requisitionFormErrors.conversionFeeValue ? <span className="text-xs font-semibold text-red-600">{requisitionFormErrors.conversionFeeValue}</span> : null}
                           </label>
                         </div>

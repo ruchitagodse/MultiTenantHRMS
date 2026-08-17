@@ -44,12 +44,25 @@ const screeningInputSchema = z.object({
   confirmedCtcMonthlyInr: z.coerce.number().min(0).optional().nullable(),
   confirmedNoticePeriodId: nullableString(64),
   confirmedAvailabilityDate: z.coerce.date().optional().nullable(),
+  confirmedAvailabilityEndDate: z.coerce.date().optional().nullable(),
   skillFit: fitStatusSchema.default('unknown'),
   locationFit: fitStatusSchema.default('unknown'),
   shiftFit: fitStatusSchema.default('unknown'),
   outcome: screeningOutcomeSchema,
   reasonId: nullableString(64),
   remarks: nullableString(1000)
+}).superRefine((value, ctx) => {
+  if (
+    value.confirmedAvailabilityDate &&
+    value.confirmedAvailabilityEndDate &&
+    value.confirmedAvailabilityEndDate < value.confirmedAvailabilityDate
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['confirmedAvailabilityEndDate'],
+      message: 'Available to date cannot be earlier than available from date'
+    });
+  }
 });
 
 const toDecimalOrNull = (value: number | null | undefined) =>
@@ -246,6 +259,7 @@ export const recordHireScreening = async (
 
   const screening = await prisma.$transaction(async (tx) => {
     const created = await tx.hireScreening.create({
+      // The generated Prisma client gains `confirmedAvailabilityEndDate` when the accompanying migration is applied.
       data: {
         tenantId,
         candidateRequisitionId,
@@ -255,13 +269,14 @@ export const recordHireScreening = async (
         confirmedCtcMonthlyInr: toDecimalOrNull(payload.confirmedCtcMonthlyInr),
         confirmedNoticePeriodId: payload.confirmedNoticePeriodId,
         confirmedAvailabilityDate: payload.confirmedAvailabilityDate,
+        confirmedAvailabilityEndDate: payload.confirmedAvailabilityEndDate,
         skillFit: payload.skillFit,
         locationFit: payload.locationFit,
         shiftFit: payload.shiftFit,
         outcome: payload.outcome,
         reasonId: payload.reasonId,
         remarks: payload.remarks
-      }
+      } as unknown as Prisma.HireScreeningUncheckedCreateInput
     });
 
     await tx.hireCandidateRequisition.update({
@@ -279,11 +294,12 @@ export const recordHireScreening = async (
   await recordHireActivity(
     {
       tenantId,
-      entityType: 'hire_screening',
-      entityId: screening.id,
+      entityType: 'hire_candidate_requisition',
+      entityId: candidateRequisitionId,
       eventType: 'hire_screening_recorded',
       metadata: {
         candidateRequisitionId,
+        screeningId: screening.id,
         outcome: payload.outcome,
         nextCandidateStatus: nextStatus,
         eligibilitySignals

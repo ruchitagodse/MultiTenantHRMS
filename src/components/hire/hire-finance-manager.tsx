@@ -84,6 +84,9 @@ type Invoice = {
     id: string;
     description: string;
     amountInr: string;
+    workStartDate: string | null;
+    workEndDate: string | null;
+    workingDays: string | null;
     feeEvent?: {
       id: string;
       feeType: {
@@ -286,6 +289,9 @@ export function HireFinanceManager() {
       <tr style="border-bottom: 1px solid #e2e8f0;">
         <td style="padding: 12px; text-align: left; font-size: 14px; color: #475569;">${idx + 1}</td>
         <td style="padding: 12px; text-align: left; font-size: 14px; color: #1e293b; font-weight: 500;">${line.description}</td>
+        <td style="padding: 12px; text-align: left; font-size: 13px; color: #475569;">${line.feeEvent?.placement?.candidateRequisition.candidate.fullName ?? '-'}</td>
+        <td style="padding: 12px; text-align: left; font-size: 13px; color: #475569;">${formatShortDate(line.workStartDate)} - ${formatShortDate(line.workEndDate)}</td>
+        <td style="padding: 12px; text-align: center; font-size: 13px; color: #475569;">${line.workingDays ?? '-'}</td>
         <td style="padding: 12px; text-align: right; font-size: 14px; color: #1e293b; font-weight: 600;">${formatMoney(line.amountInr)}</td>
       </tr>
     `).join('');
@@ -559,6 +565,9 @@ export function HireFinanceManager() {
               <tr>
                 <th style="width: 50px;">#</th>
                 <th>Item Description</th>
+                <th>Employee</th>
+                <th>Work period</th>
+                <th style="text-align: center; width: 90px;">Working days</th>
                 <th style="text-align: right; width: 160px;">Amount</th>
               </tr>
             </thead>
@@ -654,9 +663,13 @@ export function HireFinanceManager() {
     invoiceId: string;
   } | null>(null);
   const [generatingInvoiceEventId, setGeneratingInvoiceEventId] = useState<string | null>(null);
+  const [editingInvoiceLineId, setEditingInvoiceLineId] = useState<string | null>(null);
+  const [invoiceLineActionId, setInvoiceLineActionId] = useState<string | null>(null);
+  const [invoiceLineDraft, setInvoiceLineDraft] = useState({ workStartDate: '', workEndDate: '', workingDays: '' });
   const [bypassSameActorRestriction, setBypassSameActorRestriction] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'events' | 'invoices' | 'credits' | 'jobs'>('events');
+  const [financeFilters, setFinanceFilters] = useState({ clientId: '', status: '', dateFrom: '', dateTo: '' });
 
   const loadFinance = async () => {
     setLoading(true);
@@ -803,6 +816,28 @@ export function HireFinanceManager() {
       setError(actionError instanceof Error ? actionError.message : 'Unable to generate invoice');
     } finally {
       setGeneratingInvoiceEventId(null);
+    }
+  };
+
+  const saveInvoiceLineWorkDetails = async (invoiceId: string, lineId: string) => {
+    setInvoiceLineActionId(lineId);
+    setError(null);
+    try {
+      await requestJson(`/api/v1/hire/invoices/${invoiceId}/lines/${lineId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          workStartDate: invoiceLineDraft.workStartDate || null,
+          workEndDate: invoiceLineDraft.workEndDate || null,
+          workingDays: invoiceLineDraft.workingDays === '' ? null : Number(invoiceLineDraft.workingDays)
+        })
+      });
+      setEditingInvoiceLineId(null);
+      await loadFinance();
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : 'Unable to update invoice work details');
+    } finally {
+      setInvoiceLineActionId(null);
     }
   };
 
@@ -987,6 +1022,16 @@ export function HireFinanceManager() {
       }))
     ).sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [invoices]);
+
+  const matchesFinanceFilters = (clientId: string, status: string, date: string) =>
+    (!financeFilters.clientId || clientId === financeFilters.clientId) &&
+    (!financeFilters.status || status === financeFilters.status) &&
+    (!financeFilters.dateFrom || date.slice(0, 10) >= financeFilters.dateFrom) &&
+    (!financeFilters.dateTo || date.slice(0, 10) <= financeFilters.dateTo);
+  const financeClients = [...new Map(invoices.map((invoice) => [invoice.client.id, invoice.client])).values()];
+  const filteredInvoices = invoices.filter((invoice) => matchesFinanceFilters(invoice.client.id, invoice.status, invoice.invoiceDate));
+  const filteredFeeEvents = feeEvents.filter((event) => matchesFinanceFilters(event.client.id, event.status, event.createdAt));
+  const filteredCreditNotes = creditNotes.filter((note) => matchesFinanceFilters(note.client.id, note.invoice.status, note.createdAt));
 
   const creditKPIs = useMemo(() => {
     let totalCredits = 0;
@@ -1184,6 +1229,15 @@ export function HireFinanceManager() {
         </div>
       ) : null}
 
+      {activeTab !== 'jobs' ? (
+        <div className="grid gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 md:grid-cols-4">
+          <select value={financeFilters.clientId} onChange={(event) => { setFinanceFilters({ ...financeFilters, clientId: event.target.value }); }} className="control-input"><option value="">All clients</option>{financeClients.map((client) => <option key={client.id} value={client.id}>{client.name}</option>)}</select>
+          <select value={financeFilters.status} onChange={(event) => { setFinanceFilters({ ...financeFilters, status: event.target.value }); }} className="control-input"><option value="">All statuses</option>{['pending','draft','approved','dispatched','partially_paid','paid','overdue','credit_note_issued'].map((status) => <option key={status} value={status}>{statusLabel(status)}</option>)}</select>
+          <input type="date" value={financeFilters.dateFrom} onChange={(event) => { setFinanceFilters({ ...financeFilters, dateFrom: event.target.value }); }} className="control-input" aria-label="From date" />
+          <div className="flex gap-2"><input type="date" value={financeFilters.dateTo} onChange={(event) => { setFinanceFilters({ ...financeFilters, dateTo: event.target.value }); }} className="control-input" aria-label="To date" /><button type="button" onClick={() => { setFinanceFilters({ clientId: '', status: '', dateFrom: '', dateTo: '' }); }} className="btn-secondary whitespace-nowrap">Clear</button></div>
+        </div>
+      ) : null}
+
       {activeTab === 'events' && (
         <div className="space-y-6">
           <div className="grid gap-4 md:grid-cols-2">
@@ -1210,7 +1264,7 @@ export function HireFinanceManager() {
               <span>Status</span>
               <span>Action</span>
             </div>
-            {feeEvents.map((event) => (
+            {filteredFeeEvents.map((event) => (
               <div key={event.id} className="table-grid-row gap-4 lg:grid-cols-[1.1fr_1fr_0.8fr_0.8fr_0.6fr_0.8fr]">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">
@@ -1286,7 +1340,14 @@ export function HireFinanceManager() {
             descriptionDisplay="popover"
           >
         {loading ? (
-          <div className="px-5 py-8 text-sm text-[color:var(--text-muted)]">Loading invoices...</div>
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex items-center justify-center gap-2 px-5 py-12 text-sm font-semibold text-[color:var(--text-muted)]"
+          >
+            <InlineSpinner />
+            <span>Loading invoices…</span>
+          </div>
         ) : invoices.length === 0 ? (
           <div className="px-5 py-8 text-sm text-[color:var(--text-muted)]">No hire invoices yet.</div>
         ) : (
@@ -1299,7 +1360,7 @@ export function HireFinanceManager() {
               <span>Status</span>
               <span>Action</span>
             </div>
-            {invoices.map((invoice) => (
+            {filteredInvoices.map((invoice) => (
               <div key={invoice.id} className="table-grid-row gap-4 lg:grid-cols-[0.9fr_1fr_0.7fr_0.7fr_0.7fr_1.1fr]">
                 <div>
                   <button
@@ -1540,7 +1601,7 @@ export function HireFinanceManager() {
             ) : (
               <div className="table-grid">
                 <div className="table-grid-header lg:grid-cols-[0.8fr_1fr_1.2fr_0.9fr_1.5fr_1.3fr_0.8fr]">
-                  <span>Date</span>
+                  <span>Credit note date</span>
                   <span>Original Invoice</span>
                   <span>Client</span>
                   <span>Amount</span>
@@ -1548,7 +1609,7 @@ export function HireFinanceManager() {
                   <span>Reason</span>
                   <span>Created By</span>
                 </div>
-                {creditNotes.map((note) => {
+                {filteredCreditNotes.map((note) => {
                   let displayReason = note.reason;
                   let settlementText = 'Store Credit';
                   let isRefund = false;
@@ -1913,16 +1974,39 @@ export function HireFinanceManager() {
                       <h4 className="text-sm font-bold text-slate-900 mb-3">Line Items ({drawerInvoice.lines.length})</h4>
                       <div className="divide-y divide-slate-100">
                         {drawerInvoice.lines.map((line) => (
-                          <div key={line.id} className="py-2.5 flex items-center justify-between text-sm">
-                            <div>
+                          <div key={line.id} className="py-3 text-sm">
+                            <div className="flex items-start justify-between gap-3">
+                              <div>
                               <p className="font-medium text-slate-800">{line.description}</p>
                               {line.feeEvent ? (
                                 <p className="text-xs text-[color:var(--text-muted)]">
-                                  Fee type: {line.feeEvent.feeType.type}
+                                  {line.feeEvent.placement?.candidateRequisition.candidate.fullName ?? 'Employee not set'} / {line.feeEvent.feeType.type}
                                 </p>
                               ) : null}
+                              </div>
+                              <span className="font-semibold text-slate-950">{formatMoney(line.amountInr)}</span>
                             </div>
-                            <span className="font-semibold text-slate-950">{formatMoney(line.amountInr)}</span>
+                            {editingInvoiceLineId === line.id ? (
+                              <div className="mt-3 grid gap-2 md:grid-cols-3">
+                                <input type="date" value={invoiceLineDraft.workStartDate} onChange={(event) => { setInvoiceLineDraft({ ...invoiceLineDraft, workStartDate: event.target.value }); }} className="control-input" aria-label="Work start date" />
+                                <input type="date" value={invoiceLineDraft.workEndDate} onChange={(event) => { setInvoiceLineDraft({ ...invoiceLineDraft, workEndDate: event.target.value }); }} className="control-input" aria-label="Work end date" />
+                                <input type="number" min="0" step="0.5" value={invoiceLineDraft.workingDays} onChange={(event) => { setInvoiceLineDraft({ ...invoiceLineDraft, workingDays: event.target.value }); }} className="control-input" placeholder="Working days" />
+                                <div className="md:col-span-3 flex gap-2">
+                                  <button type="button" onClick={() => { void saveInvoiceLineWorkDetails(drawerInvoice.id, line.id); }} disabled={invoiceLineActionId === line.id} className="btn-secondary !px-3 !py-2">
+                                    {invoiceLineActionId === line.id ? 'Saving…' : 'Save work details'}
+                                  </button>
+                                  <button type="button" onClick={() => { setEditingInvoiceLineId(null); }} className="btn-secondary !px-3 !py-2">Cancel</button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[color:var(--text-muted)]">
+                                <span>Work: {formatShortDate(line.workStartDate)} – {formatShortDate(line.workEndDate)}</span>
+                                <span>Working days: {line.workingDays ?? '-'}</span>
+                                {drawerInvoice.status === 'draft' ? (
+                                  <button type="button" onClick={() => { setEditingInvoiceLineId(line.id); setInvoiceLineDraft({ workStartDate: line.workStartDate?.slice(0, 10) ?? '', workEndDate: line.workEndDate?.slice(0, 10) ?? '', workingDays: line.workingDays ?? '' }); }} className="font-semibold text-blue-700 underline underline-offset-2">Edit work details</button>
+                                ) : null}
+                              </div>
+                            )}
                           </div>
                         ))}
                       </div>

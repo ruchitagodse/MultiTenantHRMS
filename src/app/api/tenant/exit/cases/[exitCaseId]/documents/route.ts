@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { assertTenantSession, getCurrentSessionFromRequest } from '@/modules/auth-session';
-import { getExitDocumentReadiness, issueExitDocument, linkExitDocument, generateExitDocument, archiveExitDocument, deleteExitDocument } from '@/modules/exit-documents';
+import { getExitDocumentReadiness, issueExitDocument, uploadExitDocument, generateExitDocument, archiveExitDocument, deleteExitDocument } from '@/modules/exit-documents';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
@@ -24,9 +24,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const { session, tenantId, exitCaseId } = await context(request, params);
-    const body = await request.json() as { action?: string; documentType?: string; documentId?: string };
+    if (request.headers.get('content-type')?.includes('multipart/form-data')) {
+      const formData = await request.formData();
+      const documentType = formData.get('documentType');
+      const file = formData.get('file');
+      if (typeof documentType !== 'string' || !(file instanceof File)) throw new ValidationError('Document type and file are required');
+      return NextResponse.json({ document: await uploadExitDocument(exitCaseId, tenantId, documentType, file, session) });
+    }
+    const body = await request.json() as { action?: string; documentType?: string };
     if (!body.documentType) throw new ValidationError('Document type is required');
-    if (body.action === 'link' && body.documentId) return NextResponse.json({ document: await linkExitDocument(exitCaseId, tenantId, body.documentType, body.documentId, session) });
     if (body.action === 'issue') return NextResponse.json({ document: await issueExitDocument(exitCaseId, tenantId, body.documentType, session) });
     if (body.action === 'generate') return NextResponse.json({ document: await generateExitDocument(exitCaseId, tenantId, body.documentType, session) });
     if (body.action === 'archive') return NextResponse.json({ document: await archiveExitDocument(exitCaseId, tenantId, body.documentType, session) });

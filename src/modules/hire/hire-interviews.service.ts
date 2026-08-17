@@ -216,6 +216,9 @@ export const scheduleInterviewRound = async (
 ) => {
   await ensureInterviewAccess(tenantId, ctx);
   const payload = scheduleInterviewRoundSchema.parse(input);
+  if (payload.scheduledAt && payload.scheduledAt <= new Date()) {
+    throw new ValidationError('Interview schedule must be in the future');
+  }
   const link = await findCandidateRequisitionOrThrow(tenantId, candidateRequisitionId);
 
   if (link.requisition.status === 'closed' || link.requisition.status === 'cancelled') {
@@ -379,6 +382,12 @@ export const rescheduleInterviewRound = async (
   await ensureInterviewAccess(tenantId, ctx);
   const round = await findInterviewRoundOrThrow(tenantId, roundId);
   const payload = rescheduleInterviewRoundSchema.parse(input);
+  if (payload.scheduledAt <= new Date()) {
+    throw new ValidationError('Rescheduled interview time must be in the future');
+  }
+  if (round.scheduledAt && payload.scheduledAt <= round.scheduledAt) {
+    throw new ValidationError('Rescheduled interview time must be after the current scheduled time');
+  }
   await assertModeBelongsToTenant(tenantId, payload.modeId);
 
   if (round.status === 'cleared' || round.status === 'rejected') {

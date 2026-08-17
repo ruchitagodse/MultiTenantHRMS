@@ -100,6 +100,7 @@ import {
   updateHireCandidateSubmission,
   updateHireClient,
   updateHireMasterValue,
+  updateHireInvoiceLine,
   updateHireOnboardingPrejoining,
   updateHireRequisition,
   upsertClientBillingConfig,
@@ -1017,6 +1018,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const { session, tenantId } = await getRequestContext(request);
     const { path = [] } = await params;
+
+    if (path[0] === 'invoices' && path[1] && path[2] === 'lines' && path[3] && path.length === 4) {
+      const body = await request.json().catch(() => ({}));
+      return NextResponse.json(await updateHireInvoiceLine(tenantId, path[1], path[3], body, session));
+    }
 
     if (path[0] === 'clients' && path[1] && path.length === 2) {
       const body = await request.json().catch(() => ({}));

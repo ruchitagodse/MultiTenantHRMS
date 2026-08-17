@@ -89,6 +89,8 @@ export function FormattedDateInput({
   className,
   placeholder,
   name,
+  min,
+  max,
   ...inputProps
 }: FormattedDateInputProps) {
   const { settings: tenantSettings } = useTenantDateTimeFormat();
@@ -150,6 +152,8 @@ export function FormattedDateInput({
         ref={nativeDateRef}
         type="date"
         value={isoValue}
+        min={min}
+        max={max}
         name={controlled ? undefined : name}
         tabIndex={-1}
         aria-hidden="true"

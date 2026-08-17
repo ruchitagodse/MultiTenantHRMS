@@ -35,6 +35,16 @@ const createInvoiceSchema = z.object({
   feeEventIds: z.array(z.string().trim().min(1)).min(1, 'At least one fee event is required')
 });
 
+const updateInvoiceLineSchema = z.object({
+  workStartDate: z.coerce.date().optional().nullable(),
+  workEndDate: z.coerce.date().optional().nullable(),
+  workingDays: z.coerce.number().min(0).max(366).optional().nullable()
+}).superRefine((value, context) => {
+  if (value.workStartDate && value.workEndDate && value.workEndDate < value.workStartDate) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['workEndDate'], message: 'Work end date cannot be earlier than work start date' });
+  }
+});
+
 const invoiceActionSchema = z.object({
   remarks: z
     .string()
@@ -2172,6 +2182,44 @@ export const getHireInvoice = async (
   const invoice = await findHireInvoiceOrThrow(tenantId, invoiceId);
 
   return { invoice };
+};
+
+export const updateHireInvoiceLine = async (
+  tenantId: string,
+  invoiceId: string,
+  lineId: string,
+  input: unknown,
+  ctx: HireContext
+) => {
+  await ensureFinanceAccess(tenantId, ctx);
+  const payload = updateInvoiceLineSchema.parse(input);
+  const invoice = await findHireInvoiceOrThrow(tenantId, invoiceId);
+
+  if (invoice.status !== 'draft') {
+    throw new ConflictError('Invoice work details can only be edited while the invoice is a draft');
+  }
+
+  const line = await prisma.hireInvoiceLine.findFirst({ where: { id: lineId, tenantId, invoiceId } });
+  if (!line) throw new NotFoundError('Hire invoice line', lineId);
+
+  await prisma.hireInvoiceLine.update({
+    where: { id: line.id },
+    data: {
+      workStartDate: payload.workStartDate ?? null,
+      workEndDate: payload.workEndDate ?? null,
+      workingDays: payload.workingDays === null || payload.workingDays === undefined ? null : new Prisma.Decimal(payload.workingDays)
+    } as never
+  });
+
+  await recordHireActivity({
+    tenantId,
+    entityType: 'hire_invoice',
+    entityId: invoiceId,
+    eventType: 'hire_invoice_line_work_details_updated',
+    metadata: { invoiceNumber: invoice.invoiceNumber, invoiceLineId: lineId, ...payload }
+  }, ctx);
+
+  return { invoice: await findHireInvoiceOrThrow(tenantId, invoiceId) };
 };
 
 export const createHireInvoiceFromFeeEvents = async (
