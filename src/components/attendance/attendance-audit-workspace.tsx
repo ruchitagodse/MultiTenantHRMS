@@ -296,9 +296,8 @@ export function AttendanceAuditWorkspace({
       </section>
 
       <SectionCard
-        label="Search and refine"
-        title="Audit filters"
-        description="Narrow the activity log by employee, actor, record type, action, or date range."
+        title="Filters"
+        description="Use these filters to narrow the audit list. The drawer will keep the full record hidden until you need it."
       >
         <form
           onSubmit={(event) => {
@@ -308,8 +307,8 @@ export function AttendanceAuditWorkspace({
           className="space-y-6"
         >
           <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2 md:grid-cols-3">
-            <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--brand-deep)]">
-            <span>Employee</span>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">Employee</span>
             <input
               name="employeeSearch"
               defaultValue={filters.employeeSearch ?? ''}
@@ -318,8 +317,8 @@ export function AttendanceAuditWorkspace({
               disabled={pending}
             />
             </label>
-            <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--brand-deep)]">
-            <span>Changed by</span>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">Changed by</span>
             <input
               name="actorSearch"
               defaultValue={filters.actorSearch ?? ''}
@@ -328,24 +327,24 @@ export function AttendanceAuditWorkspace({
               disabled={pending}
             />
             </label>
-            <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--brand-deep)]">
-            <span>Record type</span>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">Record type</span>
             <select name="entityType" defaultValue={activeEntity} className="control-input" disabled={pending}>
               {entityOptions.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
             </label>
-            <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--brand-deep)]">
-            <span>Action</span>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">Action</span>
             <select name="action" defaultValue={activeAction} className="control-input" disabled={pending}>
               {actionOptions.map((option) => (
                 <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
             </label>
-            <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--brand-deep)]">
-            <span>From date</span>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">From date</span>
             <FormattedDateInput
               name="fromDate"
               defaultValue={filters.fromDate ?? ''}
@@ -353,8 +352,8 @@ export function AttendanceAuditWorkspace({
               className="control-input normal-case tracking-normal"
             />
             </label>
-            <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-[color:var(--brand-deep)]">
-            <span>To date</span>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">To date</span>
             <FormattedDateInput
               name="toDate"
               defaultValue={filters.toDate ?? ''}
@@ -383,15 +382,7 @@ export function AttendanceAuditWorkspace({
           </div>
         </form>
         {filterError ? <p className="feedback-error mt-4" role="alert">{filterError}</p> : null}
-        <div className="mt-8 border-t border-[color:var(--border)] pt-8">
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="text-2xl font-semibold tracking-tight text-slate-900">Audit table</h2>
-              <p className="mt-2 text-sm leading-7 text-[color:var(--text-muted)]">
-                Showing the latest {String(events.length)} tenant activity event{events.length === 1 ? '' : 's'} recorded in {timezone}.
-              </p>
-            </div>
-          </div>
+        <div className="mt-2 border-t border-[color:var(--border)] pt-2">
         <div className={`relative overflow-hidden rounded-[1.25rem] border border-[color:var(--border)] bg-white transition-opacity ${pending ? 'opacity-50' : 'opacity-100'}`} aria-busy={pending}>
           <TableLoading pending={pending} />
           <div className="table-shell overflow-x-auto">

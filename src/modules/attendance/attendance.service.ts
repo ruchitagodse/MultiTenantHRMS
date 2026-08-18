@@ -6038,36 +6038,86 @@ export const listReviewableAttendanceCorrectionRequests = async (
   session: TenantScopedSession,
   filters?: {
     status?: 'pending' | 'approved' | 'rejected' | 'all';
+    search?: string;
+    fromDate?: string;
+    toDate?: string;
+    page?: number;
+    pageSize?: number;
   }
 ) => {
   const reviewableEmployeeIds = await getReviewableEmployeeIds(session);
 
+  const requestedPage = filters?.page ?? 1;
+  const page = Number.isFinite(requestedPage) ? Math.max(1, Math.floor(requestedPage)) : 1;
+  const pageSize = [10, 25, 50].includes(filters?.pageSize ?? 25) ? (filters?.pageSize ?? 25) : 25;
+  const search = filters?.search?.trim() ?? '';
+
+  if (filters?.fromDate) parseBusinessDateKey(filters.fromDate);
+  if (filters?.toDate) parseBusinessDateKey(filters.toDate);
+
   if (Array.isArray(reviewableEmployeeIds) && reviewableEmployeeIds.length === 0) {
-    return [];
+    return {
+      requests: [],
+      pagination: { page: 1, pageSize, total: 0, totalPages: 1 },
+      summary: { pending: 0, approved: 0, rejected: 0, all: 0 }
+    };
   }
 
+  const baseWhere: Prisma.AttendanceCorrectionRequestWhereInput = {
+    tenantId: session.tenantId,
+    employeeId: Array.isArray(reviewableEmployeeIds) ? { in: reviewableEmployeeIds } : undefined,
+    businessDateKey: {
+      gte: filters?.fromDate,
+      lte: filters?.toDate
+    },
+    ...(search
+      ? {
+          employee: {
+            OR: [
+              { displayName: { contains: search, mode: 'insensitive' } },
+              { employeeCode: { contains: search, mode: 'insensitive' } }
+            ]
+          }
+        }
+      : {})
+  };
+  const where: Prisma.AttendanceCorrectionRequestWhereInput = {
+    ...baseWhere,
+    status: filters?.status && filters.status !== 'all' ? filters.status : undefined
+  };
+
+  const [total, pendingCount, approvedCount, rejectedCount] = await Promise.all([
+    prisma.attendanceCorrectionRequest.count({ where }),
+    prisma.attendanceCorrectionRequest.count({ where: { ...baseWhere, status: 'pending' } }),
+    prisma.attendanceCorrectionRequest.count({ where: { ...baseWhere, status: 'approved' } }),
+    prisma.attendanceCorrectionRequest.count({ where: { ...baseWhere, status: 'rejected' } })
+  ]);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const normalizedPage = Math.min(page, totalPages);
   const requests = await prisma.attendanceCorrectionRequest.findMany({
     where: {
-      tenantId: session.tenantId,
-      employeeId: Array.isArray(reviewableEmployeeIds)
-        ? {
-            in: reviewableEmployeeIds
-          }
-        : undefined,
-      status:
-        filters?.status && filters.status !== 'all'
-          ? filters.status
-          : undefined
+      ...where
     },
     include: correctionRequestInclude,
     orderBy: {
       submittedAt: 'desc'
-    }
+      },
+      skip: (normalizedPage - 1) * pageSize,
+      take: pageSize
   });
 
-  return requests.map((request) =>
-    formatCorrectionRequestDetail(request as AttendanceCorrectionRequestRecord)
-  );
+  return {
+    requests: requests.map((request) =>
+      formatCorrectionRequestDetail(request as AttendanceCorrectionRequestRecord)
+    ),
+    pagination: { page: normalizedPage, pageSize, total, totalPages },
+    summary: {
+      pending: pendingCount,
+      approved: approvedCount,
+      rejected: rejectedCount,
+      all: pendingCount + approvedCount + rejectedCount
+    }
+  };
 };
 
 export const getAttendanceCorrectionRequestForReview = async (
