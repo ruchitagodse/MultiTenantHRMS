@@ -48,7 +48,7 @@ try {
     const first = group[0];
     const exitCase = exitCaseById.get(first.exitCaseId);
     if (!exitCase) {
-      for (const candidate of group) actions.push({ ...candidate, exitDocument: null, action: 'archive orphan' });
+      for (const candidate of group) actions.push({ ...candidate, exitDocument: null, action: 'delete orphan' });
       continue;
     }
     if (exitCase.tenantId !== first.legacyDocument.tenantId) fail(`Exit Case tenant mismatch for ${first.exitCaseId}.`);
@@ -59,14 +59,15 @@ try {
       if (matches.length === 0) fail(`Exit Document already has a different file for ${first.exitCaseId} (${first.documentType}).`);
       canonical = matches[0];
     }
-    actions.push({ ...canonical, exitDocument, action: !exitDocument ? 'create newest, then archive' : !exitDocument.fileUrl ? 'copy newest, then archive' : 'already copied; archive' });
-    for (const candidate of group) if (candidate.legacyDocument.id !== canonical.legacyDocument.id) actions.push({ ...candidate, exitDocument, action: 'archive older duplicate' });
+    actions.push({ ...canonical, exitDocument, action: !exitDocument ? 'create newest, then delete' : !exitDocument.fileUrl ? 'copy newest, then delete' : 'already copied; delete' });
+    for (const candidate of group) if (candidate.legacyDocument.id !== canonical.legacyDocument.id) actions.push({ ...candidate, exitDocument, action: 'delete older duplicate' });
   }
 
   console.table(actions.map(({ legacyDocument, exitCaseId, documentType, action }) => ({ tenantId: legacyDocument.tenantId, exitCaseId, title: legacyDocument.title, createdAt: legacyDocument.createdAt.toISOString(), exitDocumentType: documentType, action })));
   if (!APPLY) {
     console.log(`\nDry run complete: ${actions.length} legacy Exit Documents would be processed.`);
-    console.log('For duplicate files, the newest one is copied; older ones are archived only.');
+    console.log('For duplicate files, the newest one is copied; older ones are deleted.');
+    console.log('Warning: --apply permanently deletes the old tenant document records.');
     console.log('No data was changed.');
     console.log('To execute locally: node scripts/backfill-production-exit-documents.mjs --local --apply');
     console.log('To execute on Production: node scripts/backfill-production-exit-documents.mjs --production --apply');
@@ -81,12 +82,12 @@ try {
   }
   await prisma.$transaction(async (transaction) => {
     for (const { legacyDocument, exitCaseId, documentType, exitDocument, action } of actions) {
-      if (action === 'create newest, then archive') {
+      if (action === 'create newest, then delete') {
         await transaction.exitDocument.create({ data: { tenantId: legacyDocument.tenantId, exitCaseId, documentType, status: 'issued', isGenerated: false, fileName: legacyDocument.fileName, fileUrl: legacyDocument.fileUrl, storagePath: legacyDocument.storagePath, mimeType: legacyDocument.mimeType, fileSizeBytes: legacyDocument.fileSizeBytes } });
-      } else if (action === 'copy newest, then archive' && exitDocument) {
+      } else if (action === 'copy newest, then delete' && exitDocument) {
         await transaction.exitDocument.update({ where: { id: exitDocument.id }, data: { fileName: legacyDocument.fileName, fileUrl: legacyDocument.fileUrl, storagePath: legacyDocument.storagePath, mimeType: legacyDocument.mimeType, fileSizeBytes: legacyDocument.fileSizeBytes } });
       }
-      await transaction.tenantDocument.update({ where: { id: legacyDocument.id }, data: { archivedAt: new Date() } });
+      await transaction.tenantDocument.delete({ where: { id: legacyDocument.id } });
     }
   });
   console.log(`Success: processed ${actions.length} legacy Exit Documents.`);
