@@ -2923,16 +2923,23 @@ model ExitClearanceAccess {
 }
 
 model ExitClearanceEvidence {
-  id           String   @id @default(cuid())
-  tenantId     String   @map("tenant_id")
-  documentId   String   @map("document_id")
-  assetId      String?  @map("asset_id")
-  departmentId String?  @map("department_id")
-  accessId     String?  @map("access_id")
-  createdAt    DateTime @default(now()) @map("created_at")
+  id            String   @id @default(cuid())
+  tenantId      String   @map("tenant_id")
+  // Kept temporarily so existing linked files can be copied safely during the
+  // Exit-only evidence backfill. New uploads no longer populate this column.
+  documentId    String?  @map("document_id")
+  fileName      String?  @map("file_name")
+  fileUrl       String?  @map("file_url")
+  storagePath   String?  @map("storage_path")
+  mimeType      String?  @map("mime_type")
+  fileSizeBytes Int?     @map("file_size_bytes")
+  assetId       String?  @map("asset_id")
+  departmentId  String?  @map("department_id")
+  accessId      String?  @map("access_id")
+  createdAt     DateTime @default(now()) @map("created_at")
 
   tenant     Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  document   TenantDocument           @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document   TenantDocument?          @relation(fields: [documentId], references: [id], onDelete: SetNull)
   asset      ExitClearanceAsset?      @relation("ExitClearanceAssetEvidenceItems", fields: [assetId], references: [id], onDelete: Cascade)
   department ExitClearanceDepartment? @relation("ExitClearanceDepartmentEvidenceItems", fields: [departmentId], references: [id], onDelete: Cascade)
   access     ExitClearanceAccess?     @relation("ExitClearanceAccessEvidenceItems", fields: [accessId], references: [id], onDelete: Cascade)

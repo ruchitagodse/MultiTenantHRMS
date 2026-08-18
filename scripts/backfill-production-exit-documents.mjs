@@ -4,6 +4,7 @@ import { PrismaClient } from '@prisma/client';
 const prisma = new PrismaClient();
 const APPLY = process.argv.includes('--apply');
 const PRODUCTION_CONFIRMED = process.argv.includes('--production');
+const LOCAL_CONFIRMED = process.argv.includes('--local');
 const documentTypeByTitle = new Map([
   ['resignation letter', 'resignation_letter'], ['resignation acceptance letter', 'resignation_acceptance_letter'],
   ['relieving letter', 'relieving_letter'], ['experience letter', 'experience_letter'],
@@ -67,10 +68,17 @@ try {
     console.log(`\nDry run complete: ${actions.length} legacy Exit Documents would be processed.`);
     console.log('For duplicate files, the newest one is copied; older ones are archived only.');
     console.log('No data was changed.');
+    console.log('To execute locally: node scripts/backfill-production-exit-documents.mjs --local --apply');
     console.log('To execute on Production: node scripts/backfill-production-exit-documents.mjs --production --apply');
     process.exit(0);
   }
-  if (!PRODUCTION_CONFIRMED) fail('Refusing to write. Add --production to confirm this is the Production database.');
+  if (!PRODUCTION_CONFIRMED && !LOCAL_CONFIRMED) {
+    fail('Refusing to write. Add --local or --production to confirm the target database.');
+  }
+
+  if (LOCAL_CONFIRMED && !/^postgresql:\/\/[^@]+@(?:localhost|127\.0\.0\.1)(?::\d+)?\//i.test(process.env.DATABASE_URL ?? '')) {
+    fail('The --local flag was used, but DATABASE_URL is not a local PostgreSQL connection.');
+  }
   await prisma.$transaction(async (transaction) => {
     for (const { legacyDocument, exitCaseId, documentType, exitDocument, action } of actions) {
       if (action === 'create newest, then archive') {

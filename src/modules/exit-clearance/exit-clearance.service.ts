@@ -6,6 +6,7 @@ import { writeAuditEvent } from '@/shared/audit/audit-writer';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { disableMembership } from '@/modules/memberships-users';
 import { deallocateEmployeeAsset } from '@/modules/asset-management';
+import { uploadDocumentFile } from '@/modules/document-management';
 
 type ClearanceContext = TenantScopedSession;
 // No-dues must be completed in the operational handover order. Keep this
@@ -88,13 +89,27 @@ const findClearance = async (exitCaseId: string, tenantId: string) => {
   const exitCase = await findCase(exitCaseId, tenantId);
   const clearance = await prisma.exitClearance.findFirst({ where: { exitCaseId, tenantId }, include: includeClearance });
   if (!clearance) throw new NotFoundError('Exit clearance', exitCaseId);
+  const normalizeEvidence = <T extends { evidence: Array<{ id: string; fileName: string | null; fileUrl: string | null; document: { id: string; fileName: string; fileUrl: string } | null }> }>(items: T[]) =>
+    items.map((item) => ({
+      ...item,
+      // The UI keeps one stable shape while old TenantDocument-linked evidence
+      // is being backfilled. New files already live directly on this Exit row.
+      evidence: item.evidence.flatMap((entry) => {
+        const fileName = entry.fileName ?? entry.document?.fileName;
+        const fileUrl = entry.fileUrl ?? entry.document?.fileUrl;
+        return fileName && fileUrl ? [{ ...entry, document: { id: entry.id, fileName, fileUrl } }] : [];
+      })
+    }));
+
   return {
     ...clearance,
+    assets: normalizeEvidence(clearance.assets),
     departments: [...clearance.departments].sort(
       (left, right) =>
         departmentClearanceOrder.indexOf(left.departmentKey) -
         departmentClearanceOrder.indexOf(right.departmentKey)
-    ),
+    ).map((item) => normalizeEvidence([item])[0]),
+    accessItems: normalizeEvidence(clearance.accessItems),
     employeeId: exitCase.employeeId,
     exitReason: exitCase.exitReason
   };
@@ -339,6 +354,54 @@ export const addExitClearanceEvidence = async (exitCaseId: string, tenantId: str
   return prisma.$transaction(async (tx) => {
     const evidence = await tx.exitClearanceEvidence.create({ data: parsed.itemType === 'asset' ? { tenantId, documentId: parsed.documentId, assetId: parsed.itemId } : parsed.itemType === 'department' ? { tenantId, documentId: parsed.documentId, departmentId: parsed.itemId } : { tenantId, documentId: parsed.documentId, accessId: parsed.itemId } });
     await audit(tx, tenantId, `exit.clearance.${parsed.itemType}_evidence_attached`, exitCaseId, ctx, { itemId: parsed.itemId, documentId: parsed.documentId });
+    return evidence;
+  });
+};
+
+export const uploadExitClearanceEvidence = async (
+  exitCaseId: string,
+  tenantId: string,
+  input: { itemType: 'asset' | 'department' | 'access'; itemId: string; file: File },
+  ctx: ClearanceContext
+) => {
+  ensureAdmin(ctx);
+  const parsed = z.object({ itemType: z.enum(['asset', 'department', 'access']), itemId: z.string().min(1) }).parse(input);
+  const clearance = await findClearance(exitCaseId, tenantId);
+  const exists = parsed.itemType === 'asset'
+    ? clearance.assets.some((item) => item.id === parsed.itemId)
+    : parsed.itemType === 'department'
+      ? clearance.departments.some((item) => item.id === parsed.itemId)
+      : clearance.accessItems.some((item) => item.id === parsed.itemId);
+  if (!exists) throw new NotFoundError(`Exit clearance ${parsed.itemType}`, parsed.itemId);
+
+  const uploaded = await uploadDocumentFile({
+    tenantId,
+    scope: `exit-clearance/${exitCaseId}/${parsed.itemType}/${parsed.itemId}`,
+    file: input.file,
+    fallbackName: 'clearance-evidence'
+  });
+
+  return prisma.$transaction(async (tx) => {
+    const evidence = await tx.exitClearanceEvidence.create({
+      data: {
+        tenantId,
+        fileName: uploaded.fileName,
+        fileUrl: uploaded.fileUrl,
+        storagePath: uploaded.storagePath,
+        mimeType: uploaded.mimeType,
+        fileSizeBytes: uploaded.fileSizeBytes,
+        ...(parsed.itemType === 'asset'
+          ? { assetId: parsed.itemId }
+          : parsed.itemType === 'department'
+            ? { departmentId: parsed.itemId }
+            : { accessId: parsed.itemId })
+      }
+    });
+    await audit(tx, tenantId, `exit.clearance.${parsed.itemType}_evidence_uploaded`, exitCaseId, ctx, {
+      itemId: parsed.itemId,
+      evidenceId: evidence.id,
+      fileName: uploaded.fileName
+    });
     return evidence;
   });
 };
