@@ -351,7 +351,6 @@ export const listTenantDocuments = async (
       : []),
     ...(options.excludeExitDocuments
       ? [
-          { exitDocuments: { none: {} } },
           { clearanceAssets: { none: {} } },
           { clearanceDepartments: { none: {} } },
           { clearanceAccesses: { none: {} } },
