@@ -3,8 +3,11 @@
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
+import { TableLoading } from '@/components/ui/table-loading';
+import { AttendancePagination } from '@/components/attendance/attendance-pagination';
 import {
   tenantAttendanceAuditActionLabels,
   type TenantAttendanceAuditEvent
@@ -22,9 +25,18 @@ type AttendanceAuditWorkspaceProps = {
     fromDate?: string | null;
     toDate?: string | null;
     action?: string | null;
+    employeeSearch?: string | null;
+    actorSearch?: string | null;
+    entityType?: string | null;
   };
   dateDisplaySettings: DateDisplaySettings;
   timezone: string;
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalCount: number;
+    totalPages: number;
+  };
 };
 
 const actionOptions = [
@@ -35,7 +47,17 @@ const actionOptions = [
   }))
 ];
 
+const entityOptions = [
+  { value: 'all', label: 'All record types' },
+  { value: 'attendance_day', label: 'Attendance day' },
+  { value: 'attendance_session', label: 'Attendance session' },
+  { value: 'attendance_break', label: 'Attendance break' },
+  { value: 'attendance_correction_request', label: 'Correction request' },
+  { value: 'membership', label: 'Membership / device access' }
+];
+
 const isActionOption = (value: string) => actionOptions.some((option) => option.value === value);
+const isEntityOption = (value: string) => entityOptions.some((option) => option.value === value);
 
 const formatJson = (value: unknown) => {
   if (value === null || value === undefined) {
@@ -80,29 +102,17 @@ const formatBusinessContext = (event: TenantAttendanceAuditEvent, dateDisplaySet
 
 const CountPill = ({
   label,
-  value,
-  tone = 'neutral'
+  value
 }: {
   label: string;
   value: string | number;
-  tone?: 'neutral' | 'brand' | 'success' | 'warning';
 }) => {
-  const toneClass =
-    tone === 'success'
-      ? 'status-pill-success'
-      : tone === 'warning'
-        ? 'status-pill-warning'
-        : tone === 'brand'
-          ? 'status-pill-brand'
-          : 'status-pill-neutral';
-
   return (
     <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-white p-4">
       <div className="flex items-start justify-between gap-3">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
           {label}
         </p>
-        <span className={toneClass}>{tone}</span>
       </div>
       <p className="mt-4 text-3xl font-semibold tracking-tight text-slate-900">{value}</p>
     </div>
@@ -113,11 +123,19 @@ export function AttendanceAuditWorkspace({
   events,
   filters,
   dateDisplaySettings,
-  timezone
+  timezone,
+  pagination
 }: AttendanceAuditWorkspaceProps) {
+  const router = useRouter();
+  const [pending, startTransition] = useTransition();
   const [selectedEvent, setSelectedEvent] = useState<TenantAttendanceAuditEvent | null>(null);
+  const [filterError, setFilterError] = useState<string | null>(null);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const lastTriggerRef = useRef<HTMLButtonElement | null>(null);
   const trimmedAction = filters.action?.trim() || 'all';
   const activeAction = isActionOption(trimmedAction) ? trimmedAction : 'all';
+  const trimmedEntity = filters.entityType?.trim() || 'all';
+  const activeEntity = isEntityOption(trimmedEntity) ? trimmedEntity : 'all';
   const activeActionLabel =
     activeAction === 'all'
       ? 'All actions'
@@ -138,23 +156,106 @@ export function AttendanceAuditWorkspace({
       return;
     }
 
-    const handleEscape = (event: KeyboardEvent) => {
+    const handleDrawerKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setSelectedEvent(null);
+        return;
+      }
+      if (event.key !== 'Tab' || !drawerRef.current) {
+        return;
+      }
+      const focusable = Array.from(
+        drawerRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled])'
+        )
+      );
+      if (!focusable.length) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
 
     document.body.style.overflow = 'hidden';
-    document.addEventListener('keydown', handleEscape);
+    document.addEventListener('keydown', handleDrawerKeyDown);
+
+    const previousFocus = document.activeElement as HTMLElement | null;
+    drawerRef.current?.focus();
 
     return () => {
       document.body.style.overflow = '';
-      document.removeEventListener('keydown', handleEscape);
+      document.removeEventListener('keydown', handleDrawerKeyDown);
+      (lastTriggerRef.current ?? previousFocus)?.focus?.();
     };
   }, [selectedEvent]);
 
   const closeDrawer = () => {
     setSelectedEvent(null);
+  };
+
+  const navigateWithFilters = (nextPage: number, nextPageSize = pagination.pageSize) => {
+    const params = new URLSearchParams();
+    if (filters.fromDate) params.set('fromDate', filters.fromDate);
+    if (filters.toDate) params.set('toDate', filters.toDate);
+    if (activeAction !== 'all') params.set('action', activeAction);
+    if (filters.employeeSearch) params.set('employeeSearch', filters.employeeSearch);
+    if (filters.actorSearch) params.set('actorSearch', filters.actorSearch);
+    if (activeEntity !== 'all') params.set('entityType', activeEntity);
+    params.set('page', String(nextPage));
+    params.set('pageSize', String(nextPageSize));
+    startTransition(() => {
+      router.push(`/app/attendance/audit?${params.toString()}`);
+    });
+  };
+
+  const submitFilters = (form: HTMLFormElement) => {
+    const formData = new FormData(form);
+    const getFormValue = (name: string, fallback = '') => {
+      const value = formData.get(name);
+      return typeof value === 'string' ? value.trim() : fallback;
+    };
+    const fromDate = getFormValue('fromDate');
+    const toDate = getFormValue('toDate');
+    const action = getFormValue('action', 'all');
+    const employeeSearch = getFormValue('employeeSearch');
+    const actorSearch = getFormValue('actorSearch');
+    const entityType = getFormValue('entityType', 'all');
+
+    if (fromDate && !/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) {
+      setFilterError('From date must use YYYY-MM-DD format.');
+      return;
+    }
+    if (toDate && !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) {
+      setFilterError('To date must use YYYY-MM-DD format.');
+      return;
+    }
+    if (entityType !== 'all' && !isEntityOption(entityType)) {
+      setFilterError('Select a valid record type.');
+      return;
+    }
+    if (fromDate && toDate && fromDate > toDate) {
+      setFilterError('From date must be on or before the To date.');
+      return;
+    }
+
+    setFilterError(null);
+    const params = new URLSearchParams();
+    if (fromDate) params.set('fromDate', fromDate);
+    if (toDate) params.set('toDate', toDate);
+    if (action !== 'all') params.set('action', action);
+    if (employeeSearch) params.set('employeeSearch', employeeSearch);
+    if (actorSearch) params.set('actorSearch', actorSearch);
+    if (entityType !== 'all') params.set('entityType', entityType);
+    params.set('page', '1');
+    params.set('pageSize', String(pagination.pageSize));
+    startTransition(() => {
+      router.push(`/app/attendance/audit?${params.toString()}`);
+    });
   };
 
   const tableRows = useMemo(() => {
@@ -188,10 +289,10 @@ export function AttendanceAuditWorkspace({
       />
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-        <CountPill label="Visible events" value={events.length} tone="brand" />
-        <CountPill label="Employees touched" value={uniqueEmployeeCount} tone="success" />
-        <CountPill label="Current filter" value={activeActionLabel} tone="warning" />
-        <CountPill label="Timezone" value={timezone} tone="neutral" />
+        <CountPill label="Visible events" value={events.length} />
+        <CountPill label="Employees touched" value={uniqueEmployeeCount} />
+        <CountPill label="Current filter" value={activeActionLabel} />
+        <CountPill label="Timezone" value={timezone} />
       </section>
 
       <SectionCard
@@ -199,54 +300,96 @@ export function AttendanceAuditWorkspace({
         description="Use these filters to narrow the audit list. The drawer will keep the full record hidden until you need it."
       >
         <form
-          method="get"
-          action="/app/attendance/audit"
-          className="grid gap-4 lg:grid-cols-[1fr_1fr_1fr_auto_auto]"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submitFilters(event.currentTarget);
+          }}
+          className="space-y-6"
         >
-          <label className="space-y-2 text-sm">
-            <span className="font-medium text-slate-700">From date</span>
-            <FormattedDateInput
-                            name="fromDate"
-              defaultValue={filters.fromDate ?? ''}
-              className="control-input"
+          <div className="grid gap-x-5 gap-y-5 sm:grid-cols-2 md:grid-cols-3">
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">Employee</span>
+            <input
+              name="employeeSearch"
+              defaultValue={filters.employeeSearch ?? ''}
+              placeholder="Search by name, code, or ID"
+              className="control-input normal-case tracking-normal placeholder:normal-case"
+              disabled={pending}
             />
-          </label>
-          <label className="space-y-2 text-sm">
-            <span className="font-medium text-slate-700">To date</span>
-            <FormattedDateInput
-                            name="toDate"
-              defaultValue={filters.toDate ?? ''}
-              className="control-input"
+            </label>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">Changed by</span>
+            <input
+              name="actorSearch"
+              defaultValue={filters.actorSearch ?? ''}
+              placeholder="Search by name or email"
+              className="control-input normal-case tracking-normal placeholder:normal-case"
+              disabled={pending}
             />
-          </label>
-          <label className="space-y-2 text-sm">
-            <span className="font-medium text-slate-700">Action</span>
-            <select name="action" defaultValue={activeAction} className="control-input">
-              {actionOptions.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
+            </label>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">Record type</span>
+            <select name="entityType" defaultValue={activeEntity} className="control-input" disabled={pending}>
+              {entityOptions.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
               ))}
             </select>
-          </label>
-          <button type="submit" className="btn-primary self-end">
-            Apply filters
-          </button>
-          <Link href="/app/attendance/audit" className="btn-secondary self-end text-center">
-            Reset
-          </Link>
+            </label>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">Action</span>
+            <select name="action" defaultValue={activeAction} className="control-input" disabled={pending}>
+              {actionOptions.map((option) => (
+                <option key={option.value} value={option.value}>{option.label}</option>
+              ))}
+            </select>
+            </label>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">From date</span>
+            <FormattedDateInput
+              name="fromDate"
+              defaultValue={filters.fromDate ?? ''}
+              disabled={pending}
+              className="control-input normal-case tracking-normal"
+            />
+            </label>
+            <label className="grid grid-rows-[1rem_auto] items-start gap-2 text-xs font-semibold uppercase leading-4 tracking-[0.14em] text-[color:var(--text-muted)]">
+            <span className="h-4 leading-4">To date</span>
+            <FormattedDateInput
+              name="toDate"
+              defaultValue={filters.toDate ?? ''}
+              disabled={pending}
+              className="control-input normal-case tracking-normal"
+            />
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-[color:var(--border)] pt-6">
+            <button type="submit" className="btn-primary min-w-40 !rounded-2xl" disabled={pending}>
+              {pending ? 'Applying filters...' : 'Apply filters'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary min-w-28 !rounded-2xl"
+              disabled={pending}
+              onClick={() => {
+                setFilterError(null);
+                startTransition(() => {
+                  router.push(`/app/attendance/audit?page=1&pageSize=${pagination.pageSize}`);
+                });
+              }}
+            >
+              {pending ? 'Resetting...' : 'Reset'}
+            </button>
+          </div>
         </form>
-      </SectionCard>
-
-      <SectionCard
-        title="Audit table"
-        description={`Showing the latest ${String(events.length)} tenant activity event${events.length === 1 ? '' : 's'} recorded in ${timezone}.`}
-      >
-        <div className="overflow-hidden rounded-[1.25rem] border border-[color:var(--border)] bg-white">
-          <div className="overflow-x-auto">
+        {filterError ? <p className="feedback-error mt-4" role="alert">{filterError}</p> : null}
+        <div className="mt-2 border-t border-[color:var(--border)] pt-2">
+        <div className={`relative overflow-hidden rounded-[1.25rem] border border-[color:var(--border)] bg-white transition-opacity ${pending ? 'opacity-50' : 'opacity-100'}`} aria-busy={pending}>
+          <TableLoading pending={pending} />
+          <div className="table-shell overflow-x-auto">
             <table className="min-w-[1120px] w-full border-collapse">
               <thead className="bg-[color:var(--surface-muted)] text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
                 <tr>
+                  <th className="w-16 px-4 py-3">Sr.</th>
                   <th className="px-4 py-3">Time</th>
                   <th className="px-4 py-3">Action</th>
                   <th className="px-4 py-3">Employee</th>
@@ -257,8 +400,11 @@ export function AttendanceAuditWorkspace({
               </thead>
               <tbody>
                 {tableRows.length ? (
-                  tableRows.map(({ event, actor, employee }) => (
+                  tableRows.map(({ event, actor, employee }, index) => (
                     <tr key={event.id} className="border-t border-[color:var(--border)]">
+                      <td className="px-4 py-4 align-top text-sm text-[color:var(--text-muted)]">
+                        {(pagination.page - 1) * pagination.pageSize + index + 1}
+                      </td>
                       <td className="px-4 py-4 align-top text-sm text-slate-900">
                         <div className="font-semibold">
                           {formatTimeSummary(event, timezone, dateDisplaySettings)}
@@ -273,7 +419,11 @@ export function AttendanceAuditWorkspace({
                         </span>
                       </td>
                       <td className="px-4 py-4 align-top text-sm">
-                        <div className="font-semibold text-slate-900">{employee.label}</div>
+                        {event.employeeId ? (
+                          <Link href={`/app/employees/${event.employeeId}`} className="font-semibold text-slate-900 hover:underline">
+                            {employee.label}
+                          </Link>
+                        ) : <div className="font-semibold text-slate-900">{employee.label}</div>}
                         <div className="mt-1 text-xs text-[color:var(--text-muted)]">
                           {employee.meta ?? event.employeeId ?? 'Employee not recorded'}
                         </div>
@@ -294,6 +444,7 @@ export function AttendanceAuditWorkspace({
                         <button
                           type="button"
                           onClick={() => {
+                            lastTriggerRef.current = document.activeElement as HTMLButtonElement;
                             setSelectedEvent(event);
                           }}
                           className="rounded-full border border-[color:var(--border)] px-3 py-1 text-sm font-semibold text-[color:var(--brand-strong)] transition hover:bg-[color:var(--surface-muted)]"
@@ -305,7 +456,7 @@ export function AttendanceAuditWorkspace({
                   ))
                 ) : (
                   <tr>
-                    <td className="px-4 py-10 text-center text-sm text-[color:var(--text-muted)]" colSpan={6}>
+                    <td className="px-4 py-10 text-center text-sm text-[color:var(--text-muted)]" colSpan={7}>
                       No tenant activity audit events found.
                     </td>
                   </tr>
@@ -318,6 +469,18 @@ export function AttendanceAuditWorkspace({
         <p className="mt-4 text-xs leading-6 text-[color:var(--text-soft)]">
           This viewer includes attendance activity, device-restriction setting changes, and denied restricted-device attendance actions.
         </p>
+        <AttendancePagination
+          start={pagination.totalCount === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1}
+          end={Math.min(pagination.page * pagination.pageSize, pagination.totalCount)}
+          total={pagination.totalCount}
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          pageSize={pagination.pageSize}
+          pending={pending}
+          onPageChange={(nextPage) => { navigateWithFilters(nextPage); }}
+          onPageSizeChange={(nextPageSize) => { navigateWithFilters(1, nextPageSize); }}
+        />
+        </div>
       </SectionCard>
 
       {selectedEvent ? (
@@ -328,11 +491,18 @@ export function AttendanceAuditWorkspace({
             className="absolute inset-0 bg-slate-950/45"
             onClick={closeDrawer}
           />
-          <aside className="absolute right-0 top-0 flex h-full w-full max-w-3xl flex-col border-l border-[color:var(--border)] bg-white shadow-2xl">
+          <aside
+            ref={drawerRef}
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="attendance-audit-drawer-title"
+            className="absolute right-0 top-0 flex h-full w-full max-w-3xl flex-col border-l border-[color:var(--border)] bg-white shadow-2xl"
+          >
             <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] p-6">
               <div>
                 <p className="section-label">Audit details</p>
-                <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                <h2 id="attendance-audit-drawer-title" className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
                   {selectedActionLabel ?? 'Audit event'}
                 </h2>
                 <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">

@@ -41,12 +41,19 @@ export async function GET(request: NextRequest) {
     try {
       const { session } = await requireTenantAttendanceSession(request);
       const status = parseStatus(request.nextUrl.searchParams.get('status'));
-      const correctionRequests = await listReviewableAttendanceCorrectionRequests(session, {
-        status
+      const correctionData = await listReviewableAttendanceCorrectionRequests(session, {
+        status,
+        search: request.nextUrl.searchParams.get('search') ?? undefined,
+        fromDate: request.nextUrl.searchParams.get('fromDate') ?? undefined,
+        toDate: request.nextUrl.searchParams.get('toDate') ?? undefined,
+        page: Number(request.nextUrl.searchParams.get('page') ?? 1),
+        pageSize: Number(request.nextUrl.searchParams.get('pageSize') ?? 25)
       });
 
       return NextResponse.json({
-        correctionRequests
+        correctionRequests: correctionData.requests,
+        pagination: correctionData.pagination,
+        summary: correctionData.summary
       });
     } catch (error) {
       return toErrorResponse(error);
