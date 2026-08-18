@@ -8,6 +8,7 @@ import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-tim
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { TableLoading } from '@/components/ui/table-loading';
+import { StatCard } from '@/components/ui/workspace-primitives';
 import { AttendancePagination } from '@/components/attendance/attendance-pagination';
 import {
   formatDisplayDate,
@@ -342,6 +343,26 @@ export function AttendanceCorrectionReviewWorkspace({
 
   return (
     <>
+      <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-4" aria-label="Correction request status cards">
+        {([
+          ['Pending', summary.pending, 'pending', 'warning'],
+          ['Approved', summary.approved, 'approved', 'success'],
+          ['Rejected', summary.rejected, 'rejected', 'warning'],
+          ['All requests', summary.all, 'all', 'neutral']
+        ] as const).map(([label, value, cardStatus, tone]) => (
+          <StatCard
+            key={label}
+            label={label}
+            value={value}
+            hint={`Show ${label.toLowerCase()} attendance correction requests`}
+            tone={tone}
+            selected={status === cardStatus}
+            onClick={() => {
+              if (!pending) changeStatus(cardStatus);
+            }}
+          />
+        ))}
+      </div>
       <section className="surface-card p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -351,58 +372,28 @@ export function AttendanceCorrectionReviewWorkspace({
               {subtitle}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Correction request status">
-            {(['pending', 'approved', 'rejected', 'all'] as CorrectionStatus[]).map((item) => (
-              <button
-                key={item}
-                type="button"
-                role="tab"
-                aria-selected={status === item}
-                onClick={() => changeStatus(item)}
-                className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] transition ${
-                  status === item
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-[color:var(--border)] bg-white text-slate-700 hover:bg-[color:var(--surface-muted)]'
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
         </div>
 
         {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
         {error ? <p className="feedback-error mt-4">{error}</p> : null}
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Correction request summary">
-          {([
-            ['Pending', summary.pending, 'text-amber-700'],
-            ['Approved', summary.approved, 'text-emerald-700'],
-            ['Rejected', summary.rejected, 'text-rose-700'],
-            ['All requests', summary.all, 'text-slate-900']
-          ] as const).map(([label, value, color]) => (
-            <div key={label} className="rounded-[1.25rem] border border-[color:var(--border)] bg-white px-4 py-3">
-              <p className="section-label">{label}</p>
-              <p className={`mt-2 text-2xl font-semibold ${color}`}>{value}</p>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,1fr))_auto_auto]">
-          <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+        <div className="mt-5 grid items-start gap-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,1fr))]">
+          <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
             Search
             <input value={search} disabled={pending} onChange={(event) => setSearch(event.target.value)} placeholder="Employee name or ID" className="control-input" />
           </label>
-          <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+          <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
             From date
             <FormattedDateInput value={fromDate} disabled={pending} onChange={(event) => setFromDate(event.target.value)} className="control-input" aria-label="From date" settings={dateDisplaySettings} />
           </label>
-          <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+          <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
             To date
             <FormattedDateInput value={toDate} disabled={pending} onChange={(event) => setToDate(event.target.value)} className="control-input" aria-label="To date" settings={dateDisplaySettings} />
           </label>
-          <button type="button" onClick={applyFilters} disabled={pending} className="btn-primary self-end disabled:cursor-not-allowed disabled:opacity-60">Apply</button>
-          <button type="button" onClick={resetFilters} disabled={pending} className="btn-secondary self-end disabled:cursor-not-allowed disabled:opacity-60">Reset</button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-start gap-2">
+          <button type="button" onClick={applyFilters} disabled={pending} className="btn-primary whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60">Apply</button>
+          <button type="button" onClick={resetFilters} disabled={pending} className="btn-secondary whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60">Reset</button>
         </div>
 
         <div className="table-shell relative mt-6 overflow-x-auto" aria-busy={pending}>
