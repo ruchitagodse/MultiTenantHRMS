@@ -1801,6 +1801,117 @@ const normalizeAuditLimit = (value?: string | number | null) => {
   return Math.min(Math.floor(parsed), 250);
 };
 
+const normalizeAuditOffset = (value?: string | number | null) => {
+  if (value === null || value === undefined || value === '') {
+    return 0;
+  }
+
+  const parsed = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 0;
+};
+
+type TenantAttendanceAuditFilters = {
+  fromDate?: string | null;
+  toDate?: string | null;
+  action?: string | null;
+  limit?: string | number | null;
+  offset?: string | number | null;
+  employeeSearch?: string | null;
+  actorSearch?: string | null;
+  entityType?: string | null;
+};
+
+const buildTenantAttendanceAuditWhere = async (
+  session: TenantScopedSession,
+  filters?: TenantAttendanceAuditFilters
+) => {
+  const requestedAction = filters?.action?.trim();
+  const action =
+    requestedAction && requestedAction !== 'all' && isTenantAttendanceAuditAction(requestedAction)
+      ? requestedAction
+      : null;
+  const fromDate = parseAuditDateFilter(filters?.fromDate, 'start');
+  const toDate = parseAuditDateFilter(filters?.toDate, 'end');
+  const employeeSearch = filters?.employeeSearch?.trim();
+  const actorSearch = filters?.actorSearch?.trim();
+  const entityType = filters?.entityType?.trim();
+
+  const [matchingEmployees, matchingActors] = await Promise.all([
+    employeeSearch
+      ? prisma.employee.findMany({
+          where: {
+            tenantId: session.tenantId,
+            OR: [
+              { id: { contains: employeeSearch, mode: 'insensitive' } },
+              { displayName: { contains: employeeSearch, mode: 'insensitive' } },
+              { employeeCode: { contains: employeeSearch, mode: 'insensitive' } }
+            ]
+          },
+          select: { id: true }
+        })
+      : [],
+    actorSearch
+      ? prisma.user.findMany({
+          where: {
+            OR: [
+              { id: { contains: actorSearch, mode: 'insensitive' } },
+              { displayName: { contains: actorSearch, mode: 'insensitive' } },
+              { email: { contains: actorSearch, mode: 'insensitive' } }
+            ]
+          },
+          select: { id: true }
+        })
+      : []
+  ]);
+
+  const employeeIds = matchingEmployees.map((employee) => employee.id);
+  const actorUserIds = matchingActors.map((actor) => actor.id);
+
+  return {
+    tenantId: session.tenantId,
+    OR: [
+      {
+        module: 'attendance',
+        action: {
+          in: TENANT_ATTENDANCE_AUDIT_ACTIONS.filter(
+            (candidate) => !DEVICE_ACCESS_AUDIT_ACTIONS.includes(
+              candidate as (typeof DEVICE_ACCESS_AUDIT_ACTIONS)[number]
+            )
+          )
+        }
+      },
+      {
+        module: 'memberships-users',
+        action: {
+          in: [...DEVICE_ACCESS_AUDIT_ACTIONS]
+        }
+      }
+    ],
+    ...(action ? { action } : {}),
+    ...(entityType ? { entityType } : {}),
+    ...(actorSearch
+      ? { actorUserId: { in: actorUserIds.length ? actorUserIds : ['__no_actor_match__'] } }
+      : {}),
+    ...(employeeSearch
+      ? {
+          AND: employeeIds.length
+            ? employeeIds.map((employeeId) => ({
+                metadata: { path: ['employeeId'], equals: employeeId }
+              }))
+            : [{ id: '__no_employee_match__' }]
+        }
+      : {}),
+    ...(fromDate || toDate
+      ? {
+          createdAt: {
+            ...(fromDate ? { gte: fromDate } : {}),
+            ...(toDate ? { lte: toDate } : {})
+          }
+        }
+      : {})
+  };
+};
+
 const recordAttendanceAuditEvent = async (
   client: AuditWriterClient,
   session: TenantScopedSession,
@@ -1845,72 +1956,22 @@ const recordAttendanceAuditEvent = async (
 
 export const listTenantAttendanceAuditEvents = async (
   session: TenantScopedSession,
-  filters?: {
-    fromDate?: string | null;
-    toDate?: string | null;
-    action?: string | null;
-    limit?: string | number | null;
-  }
+  filters?: TenantAttendanceAuditFilters
 ): Promise<TenantAttendanceAuditEvent[]> => {
   if (session.role !== 'tenant_admin') {
     throw new ForbiddenError('Tenant admin session required for attendance audit logs');
   }
 
-  const requestedAction = filters?.action?.trim();
-  const action =
-    requestedAction && requestedAction !== 'all' && isTenantAttendanceAuditAction(requestedAction)
-      ? (requestedAction)
-      : null;
-  const fromDate = parseAuditDateFilter(filters?.fromDate, 'start');
-  const toDate = parseAuditDateFilter(filters?.toDate, 'end');
   const limit = normalizeAuditLimit(filters?.limit);
+  const offset = normalizeAuditOffset(filters?.offset);
+  const where = await buildTenantAttendanceAuditWhere(session, filters);
 
   const auditEvents = await prisma.auditEvent.findMany({
-    where: {
-      tenantId: session.tenantId,
-      OR: [
-        {
-          module: 'attendance',
-          action: {
-            in: TENANT_ATTENDANCE_AUDIT_ACTIONS.filter(
-              (candidate) => !DEVICE_ACCESS_AUDIT_ACTIONS.includes(
-                candidate as (typeof DEVICE_ACCESS_AUDIT_ACTIONS)[number]
-              )
-            )
-          }
-        },
-        {
-          module: 'memberships-users',
-          action: {
-            in: [...DEVICE_ACCESS_AUDIT_ACTIONS]
-          }
-        }
-      ],
-      ...(action
-        ? {
-            action
-          }
-        : {}),
-      ...(fromDate || toDate
-        ? {
-            createdAt: {
-              ...(fromDate
-                ? {
-                    gte: fromDate
-                  }
-                : {}),
-              ...(toDate
-                ? {
-                    lte: toDate
-                  }
-                : {})
-            }
-          }
-        : {})
-    },
+    where,
     orderBy: {
       createdAt: 'desc'
     },
+    ...(offset ? { skip: offset } : {}),
     take: limit
   });
 
@@ -2031,6 +2092,21 @@ export const listTenantAttendanceAuditEvents = async (
       sessionId: readJsonString(auditEvent.metadata, 'sessionId'),
       breakId: readJsonString(auditEvent.metadata, 'breakId')
     };
+  });
+};
+
+export const countTenantAttendanceAuditEvents = async (
+  session: TenantScopedSession,
+  filters?: TenantAttendanceAuditFilters
+) => {
+  if (session.role !== 'tenant_admin') {
+    throw new ForbiddenError('Tenant admin session required for attendance audit logs');
+  }
+
+  const where = await buildTenantAttendanceAuditWhere(session, filters);
+
+  return prisma.auditEvent.count({
+    where
   });
 };
 
@@ -5962,36 +6038,86 @@ export const listReviewableAttendanceCorrectionRequests = async (
   session: TenantScopedSession,
   filters?: {
     status?: 'pending' | 'approved' | 'rejected' | 'all';
+    search?: string;
+    fromDate?: string;
+    toDate?: string;
+    page?: number;
+    pageSize?: number;
   }
 ) => {
   const reviewableEmployeeIds = await getReviewableEmployeeIds(session);
 
+  const requestedPage = filters?.page ?? 1;
+  const page = Number.isFinite(requestedPage) ? Math.max(1, Math.floor(requestedPage)) : 1;
+  const pageSize = [10, 25, 50].includes(filters?.pageSize ?? 25) ? (filters?.pageSize ?? 25) : 25;
+  const search = filters?.search?.trim() ?? '';
+
+  if (filters?.fromDate) parseBusinessDateKey(filters.fromDate);
+  if (filters?.toDate) parseBusinessDateKey(filters.toDate);
+
   if (Array.isArray(reviewableEmployeeIds) && reviewableEmployeeIds.length === 0) {
-    return [];
+    return {
+      requests: [],
+      pagination: { page: 1, pageSize, total: 0, totalPages: 1 },
+      summary: { pending: 0, approved: 0, rejected: 0, all: 0 }
+    };
   }
 
+  const baseWhere: Prisma.AttendanceCorrectionRequestWhereInput = {
+    tenantId: session.tenantId,
+    employeeId: Array.isArray(reviewableEmployeeIds) ? { in: reviewableEmployeeIds } : undefined,
+    businessDateKey: {
+      gte: filters?.fromDate,
+      lte: filters?.toDate
+    },
+    ...(search
+      ? {
+          employee: {
+            OR: [
+              { displayName: { contains: search, mode: 'insensitive' } },
+              { employeeCode: { contains: search, mode: 'insensitive' } }
+            ]
+          }
+        }
+      : {})
+  };
+  const where: Prisma.AttendanceCorrectionRequestWhereInput = {
+    ...baseWhere,
+    status: filters?.status && filters.status !== 'all' ? filters.status : undefined
+  };
+
+  const [total, pendingCount, approvedCount, rejectedCount] = await Promise.all([
+    prisma.attendanceCorrectionRequest.count({ where }),
+    prisma.attendanceCorrectionRequest.count({ where: { ...baseWhere, status: 'pending' } }),
+    prisma.attendanceCorrectionRequest.count({ where: { ...baseWhere, status: 'approved' } }),
+    prisma.attendanceCorrectionRequest.count({ where: { ...baseWhere, status: 'rejected' } })
+  ]);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const normalizedPage = Math.min(page, totalPages);
   const requests = await prisma.attendanceCorrectionRequest.findMany({
     where: {
-      tenantId: session.tenantId,
-      employeeId: Array.isArray(reviewableEmployeeIds)
-        ? {
-            in: reviewableEmployeeIds
-          }
-        : undefined,
-      status:
-        filters?.status && filters.status !== 'all'
-          ? filters.status
-          : undefined
+      ...where
     },
     include: correctionRequestInclude,
     orderBy: {
       submittedAt: 'desc'
-    }
+      },
+      skip: (normalizedPage - 1) * pageSize,
+      take: pageSize
   });
 
-  return requests.map((request) =>
-    formatCorrectionRequestDetail(request as AttendanceCorrectionRequestRecord)
-  );
+  return {
+    requests: requests.map((request) =>
+      formatCorrectionRequestDetail(request as AttendanceCorrectionRequestRecord)
+    ),
+    pagination: { page: normalizedPage, pageSize, total, totalPages },
+    summary: {
+      pending: pendingCount,
+      approved: approvedCount,
+      rejected: rejectedCount,
+      all: pendingCount + approvedCount + rejectedCount
+    }
+  };
 };
 
 export const getAttendanceCorrectionRequestForReview = async (

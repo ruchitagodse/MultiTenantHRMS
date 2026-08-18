@@ -1,20 +1,27 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import type { listReviewableAttendanceCorrectionRequests } from '@/modules/attendance';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { TableLoading } from '@/components/ui/table-loading';
+import { AttendancePagination } from '@/components/attendance/attendance-pagination';
 import {
   formatDisplayDate,
   formatDisplayDateTimeInTimeZone,
   type DateDisplaySettings
 } from '@/shared/config/date-display';
 
-type CorrectionRequest = Awaited<ReturnType<typeof listReviewableAttendanceCorrectionRequests>>[number];
+type CorrectionRequestList = Awaited<ReturnType<typeof listReviewableAttendanceCorrectionRequests>>;
+type CorrectionRequest = CorrectionRequestList['requests'][number];
 type CorrectionStatus = CorrectionRequest['status'] | 'all';
 type CorrectionSnapshot = NonNullable<CorrectionRequest['requestedSnapshot']>;
 
 type AttendanceCorrectionReviewWorkspaceProps = {
-  initialRequests: CorrectionRequest[];
+  initialData: CorrectionRequestList;
   title: string;
   subtitle: string;
 };
@@ -99,21 +106,139 @@ function SnapshotPanel({
 }
 
 export function AttendanceCorrectionReviewWorkspace({
-  initialRequests,
+  initialData,
   title,
   subtitle
 }: AttendanceCorrectionReviewWorkspaceProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [isTransitionPending, startTransition] = useTransition();
   const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
   const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
   const formatDateTime = (value: string | null | undefined) =>
     value ? formatDisplayDateTimeInTimeZone(value, 'Asia/Calcutta', '--', dateDisplaySettings) : '--';
-  const [requests, setRequests] = useState(initialRequests);
-  const [status, setStatus] = useState<CorrectionStatus>('pending');
+  const [requests, setRequests] = useState(initialData.requests);
+  const [pagination, setPagination] = useState(initialData.pagination);
+  const [summary, setSummary] = useState(initialData.summary);
+  const [search, setSearch] = useState(searchParams.get('search') ?? '');
+  const [fromDate, setFromDate] = useState(searchParams.get('fromDate') ?? '');
+  const [toDate, setToDate] = useState(searchParams.get('toDate') ?? '');
+  const [status, setStatus] = useState<CorrectionStatus>(() => {
+    const value = searchParams.get('status');
+    return value === 'approved' || value === 'rejected' || value === 'all' ? value : 'pending';
+  });
   const [selectedRequest, setSelectedRequest] = useState<CorrectionRequest | null>(null);
+  const [modalMode, setModalMode] = useState<'view' | 'edit'>('view');
   const [rejectRemarks, setRejectRemarks] = useState('');
   const [actionPending, setActionPending] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [confirmationAction, setConfirmationAction] = useState<'approve' | 'reject' | null>(null);
+  const [discardEditConfirmationOpen, setDiscardEditConfirmationOpen] = useState(false);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const viewTriggerRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    const value = searchParams.get('status');
+    const nextStatus: CorrectionStatus = value === 'approved' || value === 'rejected' || value === 'all' ? value : 'pending';
+    setStatus((current) => (current === nextStatus ? current : nextStatus));
+  }, [searchParams]);
+
+  useEffect(() => {
+    setRequests(initialData.requests);
+    setPagination(initialData.pagination);
+    setSummary(initialData.summary);
+  }, [initialData]);
+
+  useEffect(() => {
+    setSearch(searchParams.get('search') ?? '');
+    setFromDate(searchParams.get('fromDate') ?? '');
+    setToDate(searchParams.get('toDate') ?? '');
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (!selectedRequest) return;
+    dialogRef.current?.focus();
+  }, [selectedRequest]);
+
+  useEffect(() => {
+    if (!selectedRequest || actionPending) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        if (modalMode === 'edit') {
+          setDiscardEditConfirmationOpen(true);
+        } else {
+          closeReviewDialog();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [actionPending, modalMode, selectedRequest]);
+
+  const closeReviewDialog = () => {
+    if (actionPending) return;
+    setSelectedRequest(null);
+    window.requestAnimationFrame(() => viewTriggerRef.current?.focus());
+  };
+
+  const requestEditClose = () => {
+    if (actionPending) return;
+    setDiscardEditConfirmationOpen(true);
+  };
+
+  const openRequestModal = (request: CorrectionRequest, mode: 'view' | 'edit', trigger?: HTMLButtonElement) => {
+    if (trigger) viewTriggerRef.current = trigger;
+    setSelectedRequest(request);
+    setModalMode(mode);
+    setRejectRemarks('');
+    setError(null);
+    setStatusMessage(null);
+  };
+
+  const changeStatus = (nextStatus: CorrectionStatus) => {
+    setStatus(nextStatus);
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextStatus === 'pending') params.delete('status');
+    else params.set('status', nextStatus);
+    params.delete('page');
+    startTransition(() => {
+      router.replace(`${pathname}${params.toString() ? `?${params.toString()}` : ''}`, { scroll: false });
+    });
+  };
+
+  const navigateWithQuery = (updates: Record<string, string | null>) => {
+    const params = new URLSearchParams(searchParams.toString());
+    Object.entries(updates).forEach(([key, value]) => {
+      if (value) params.set(key, value);
+      else params.delete(key);
+    });
+    startTransition(() => {
+      router.replace(`${pathname}${params.toString() ? `?${params.toString()}` : ''}`, { scroll: false });
+    });
+  };
+
+  const applyFilters = () => {
+    navigateWithQuery({
+      search: search.trim() || null,
+      fromDate: fromDate || null,
+      toDate: toDate || null,
+      page: null
+    });
+  };
+
+  const resetFilters = () => {
+    setSearch('');
+    setFromDate('');
+    setToDate('');
+    navigateWithQuery({ search: null, fromDate: null, toDate: null, page: null });
+  };
+
+  const changePage = (page: number) => navigateWithQuery({ page: String(page) });
+  const changePageSize = (pageSize: number) => navigateWithQuery({ page: '1', pageSize: String(pageSize) });
+
+  const pending = actionPending || isTransitionPending;
 
   const filteredRequests = useMemo(
     () =>
@@ -177,6 +302,7 @@ export function AttendanceCorrectionReviewWorkspace({
     }
 
     setActionPending(true);
+    setConfirmationAction(null);
     setError(null);
     setStatusMessage(null);
 
@@ -195,6 +321,7 @@ export function AttendanceCorrectionReviewWorkspace({
       );
 
       updateRequest(response.correctionRequest);
+      setModalMode('view');
       setRejectRemarks('');
       setStatusMessage(action === 'approve' ? 'Correction approved.' : 'Correction declined.');
     } catch (reviewError) {
@@ -203,6 +330,15 @@ export function AttendanceCorrectionReviewWorkspace({
       setActionPending(false);
     }
   };
+
+  const requestReviewAction = useCallback((action: 'approve' | 'reject') => {
+    if (!selectedRequest || actionPending) return;
+    if (action === 'reject' && !rejectRemarks.trim()) {
+      setError('Decline reason is required.');
+      return;
+    }
+    setConfirmationAction(action);
+  }, [actionPending, rejectRemarks, selectedRequest]);
 
   return (
     <>
@@ -215,14 +351,14 @@ export function AttendanceCorrectionReviewWorkspace({
               {subtitle}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Correction request status">
             {(['pending', 'approved', 'rejected', 'all'] as CorrectionStatus[]).map((item) => (
               <button
                 key={item}
                 type="button"
-                onClick={() => {
-                  setStatus(item);
-                }}
+                role="tab"
+                aria-selected={status === item}
+                onClick={() => changeStatus(item)}
                 className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] transition ${
                   status === item
                     ? 'border-slate-900 bg-slate-900 text-white'
@@ -238,69 +374,97 @@ export function AttendanceCorrectionReviewWorkspace({
         {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
         {error ? <p className="feedback-error mt-4">{error}</p> : null}
 
-        <div className="mt-6 overflow-hidden rounded-[1.25rem] border border-[color:var(--border)] bg-white">
-          <div className="grid grid-cols-[1fr_1fr_1fr_0.7fr_1fr_auto] gap-3 border-b border-[color:var(--border)] bg-[color:var(--surface-muted)] px-4 py-3 text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-            <span>Employee ID</span>
-            <span>Name</span>
-            <span>Date</span>
-            <span>Request</span>
-            <span>Status</span>
-            <span>Action</span>
-          </div>
-          {filteredRequests.length ? (
-            filteredRequests.map((request) => (
-              <div
-                key={request.id}
-                className="grid grid-cols-[1fr_1fr_1fr_0.7fr_1fr_auto] items-center gap-3 border-b border-[color:var(--border)] px-4 py-3 text-sm last:border-b-0"
-              >
-                <span className="font-semibold text-slate-900">
-                  {request.employee.employeeCode ?? request.employee.id}
-                </span>
-                <span className="text-[color:var(--text-muted)]">{request.employee.displayName}</span>
-                <span className="text-[color:var(--text-muted)]">
-                  {formatDisplayDate(request.businessDateKey, '--', dateDisplaySettings)}
-                </span>
-                <span className="font-semibold text-slate-900">
-                  #{requestNumberById.get(request.id) ?? 1}
-                </span>
-                <span>
-                  <i
-                    className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.12em] not-italic ${statusClassName(
-                      request.status
-                    )}`}
-                  >
-                    {request.status}
-                  </i>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedRequest(request);
-                    setRejectRemarks('');
-                    setError(null);
-                    setStatusMessage(null);
-                  }}
-                  className="rounded-full border border-[color:var(--border)] px-3 py-1 text-sm font-semibold text-[color:var(--brand-strong)] transition hover:bg-[color:var(--surface-muted)]"
-                >
-                  View
-                </button>
-              </div>
-            ))
-          ) : (
-            <div className="px-4 py-8 text-center text-sm text-[color:var(--text-muted)]">
-              No correction requests found.
+        <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Correction request summary">
+          {([
+            ['Pending', summary.pending, 'text-amber-700'],
+            ['Approved', summary.approved, 'text-emerald-700'],
+            ['Rejected', summary.rejected, 'text-rose-700'],
+            ['All requests', summary.all, 'text-slate-900']
+          ] as const).map(([label, value, color]) => (
+            <div key={label} className="rounded-[1.25rem] border border-[color:var(--border)] bg-white px-4 py-3">
+              <p className="section-label">{label}</p>
+              <p className={`mt-2 text-2xl font-semibold ${color}`}>{value}</p>
             </div>
-          )}
+          ))}
         </div>
+
+        <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,1fr))_auto_auto]">
+          <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+            Search
+            <input value={search} disabled={pending} onChange={(event) => setSearch(event.target.value)} placeholder="Employee name or ID" className="control-input" />
+          </label>
+          <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+            From date
+            <FormattedDateInput value={fromDate} disabled={pending} onChange={(event) => setFromDate(event.target.value)} className="control-input" aria-label="From date" settings={dateDisplaySettings} />
+          </label>
+          <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+            To date
+            <FormattedDateInput value={toDate} disabled={pending} onChange={(event) => setToDate(event.target.value)} className="control-input" aria-label="To date" settings={dateDisplaySettings} />
+          </label>
+          <button type="button" onClick={applyFilters} disabled={pending} className="btn-primary self-end disabled:cursor-not-allowed disabled:opacity-60">Apply</button>
+          <button type="button" onClick={resetFilters} disabled={pending} className="btn-secondary self-end disabled:cursor-not-allowed disabled:opacity-60">Reset</button>
+        </div>
+
+        <div className="table-shell relative mt-6 overflow-x-auto" aria-busy={pending}>
+          <table className="w-full min-w-[760px] text-left text-sm">
+            <thead className="bg-[color:var(--surface-muted)] text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+              <tr>
+                <th scope="col" className="w-16 px-4 py-3">Sr.</th>
+                <th scope="col" className="px-4 py-3">Employee ID</th>
+                <th scope="col" className="px-4 py-3">Name</th>
+                <th scope="col" className="px-4 py-3">Date</th>
+                <th scope="col" className="px-4 py-3">Request</th>
+                <th scope="col" className="px-4 py-3">Status</th>
+                <th scope="col" className="px-4 py-3">Action</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filteredRequests.length ? filteredRequests.map((request, index) => (
+                <tr key={request.id} className="border-t border-[color:var(--border)] align-middle">
+                  <td className="px-4 py-3 text-[color:var(--text-muted)]">{(pagination.page - 1) * pagination.pageSize + index + 1}</td>
+                  <td className="px-4 py-3 font-semibold text-slate-900"><Link href={`/app/attendance?employeeId=${encodeURIComponent(request.employee.id)}`} className="hover:underline">{request.employee.employeeCode ?? request.employee.id}</Link></td>
+                  <td className="px-4 py-3 text-[color:var(--text-muted)]"><Link href={`/app/attendance?employeeId=${encodeURIComponent(request.employee.id)}`} className="hover:underline">{request.employee.displayName}</Link></td>
+                  <td className="px-4 py-3 text-[color:var(--text-muted)]">{formatDisplayDate(request.businessDateKey, '--', dateDisplaySettings)}</td>
+                  <td className="px-4 py-3 font-semibold text-slate-900">#{requestNumberById.get(request.id) ?? 1}</td>
+                  <td className="px-4 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${statusClassName(request.status)}`}>{request.status}</span></td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-2">
+                      <button ref={viewTriggerRef} type="button" onClick={(event) => openRequestModal(request, 'view', event.currentTarget)} className="rounded-full border border-[color:var(--border)] px-3 py-1 text-sm font-semibold text-[color:var(--brand-strong)] transition hover:bg-[color:var(--surface-muted)]">View</button>
+                      {request.status === 'pending' ? (
+                        <button type="button" onClick={(event) => openRequestModal(request, 'edit', event.currentTarget)} className="btn-secondary !rounded-full !px-3 !py-1 text-sm">Edit</button>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              )) : (
+                <tr><td colSpan={7} className="px-4 py-8 text-center text-sm text-[color:var(--text-muted)]">No correction requests found for this status.</td></tr>
+              )}
+            </tbody>
+          </table>
+          <TableLoading pending={pending} />
+        </div>
+        <AttendancePagination
+          start={pagination.total === 0 ? 0 : (pagination.page - 1) * pagination.pageSize + 1}
+          end={Math.min(pagination.page * pagination.pageSize, pagination.total)}
+          total={pagination.total}
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          pageSize={pagination.pageSize}
+          pending={pending}
+          onPageChange={changePage}
+          onPageSizeChange={changePageSize}
+        />
       </section>
 
       {selectedRequest ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4">
-          <div className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-[1.5rem] bg-white p-6 shadow-2xl">
+        <>
+        <button type="button" aria-label={modalMode === 'edit' ? 'Close correction editor' : 'Close correction viewer'} className="app-drawer-backdrop !z-[90]" onClick={modalMode === 'edit' ? requestEditClose : closeReviewDialog} />
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" role="dialog" aria-modal="true" aria-labelledby="correction-review-title">
+          <div ref={dialogRef} tabIndex={-1} className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-[1.5rem] bg-white p-6 shadow-2xl">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
-                <p className="section-label">Correction audit</p>
-                <h2 className="mt-2 text-xl font-semibold text-slate-900">
+                <p className="section-label">{modalMode === 'edit' ? 'Edit correction' : 'Correction audit'}</p>
+                <h2 id="correction-review-title" className="mt-2 text-xl font-semibold text-slate-900">
                   {formatDisplayDate(selectedRequest.businessDateKey, '--', dateDisplaySettings)}
                 </h2>
                 <p className="mt-2 text-sm text-[color:var(--text-muted)]">
@@ -310,17 +474,17 @@ export function AttendanceCorrectionReviewWorkspace({
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedRequest(null);
-                }}
+                onClick={closeReviewDialog}
+                disabled={actionPending}
+                aria-label={modalMode === 'edit' ? 'Cancel correction edit' : 'Close correction review'}
                 className="rounded-full border border-[color:var(--border)] px-3 py-1 text-sm font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
               >
-                Close
+                {modalMode === 'edit' ? 'Cancel' : 'Close'}
               </button>
             </div>
 
             <div className="mt-5 grid gap-5 lg:grid-cols-[21rem_minmax(0,1fr)]">
-              <div className="space-y-3">
+              <div className={modalMode === 'edit' ? 'hidden' : 'space-y-3'}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="section-label">History for this date only</p>
                   <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
@@ -401,7 +565,7 @@ export function AttendanceCorrectionReviewWorkspace({
                   </div>
                 ) : null}
 
-                {selectedRequest.status === 'pending' ? (
+                {modalMode === 'edit' && selectedRequest.status === 'pending' ? (
                   <div className="mt-5">
                     <label className="block text-sm font-semibold text-slate-800">
                       Decline reason
@@ -416,9 +580,7 @@ export function AttendanceCorrectionReviewWorkspace({
                     <div className="mt-4 flex flex-wrap justify-end gap-3">
                       <button
                         type="button"
-                        onClick={() => {
-                          void runReviewAction('reject');
-                        }}
+                        onClick={() => requestReviewAction('reject')}
                         disabled={actionPending}
                         className="rounded-2xl border border-rose-200 px-5 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
                       >
@@ -426,9 +588,7 @@ export function AttendanceCorrectionReviewWorkspace({
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          void runReviewAction('approve');
-                        }}
+                        onClick={() => requestReviewAction('approve')}
                         disabled={actionPending}
                         className="btn-accent disabled:cursor-not-allowed disabled:opacity-60"
                       >
@@ -441,7 +601,33 @@ export function AttendanceCorrectionReviewWorkspace({
             </div>
           </div>
         </div>
+        </>
       ) : null}
+      <ConfirmModal
+        open={Boolean(confirmationAction)}
+        title={confirmationAction === 'approve' ? 'Approve correction request?' : 'Decline correction request?'}
+        message={<p>{confirmationAction === 'approve' ? 'The requested attendance will be applied and recorded in the audit trail.' : 'This request will be declined and the employee will be notified.'}</p>}
+        confirmLabel={confirmationAction === 'approve' ? 'Approve' : 'Decline'}
+        confirmButtonClassName={confirmationAction === 'approve' ? 'btn-primary' : 'btn-secondary !border-rose-200 !text-rose-700'}
+        pending={actionPending}
+        onConfirm={() => { if (confirmationAction) void runReviewAction(confirmationAction); }}
+        onCancel={() => { if (!actionPending) setConfirmationAction(null); }}
+      />
+      <ConfirmModal
+        open={discardEditConfirmationOpen}
+        title="Discard correction changes?"
+        message={<p>Your edit will be closed and any decline-reason changes will be lost.</p>}
+        confirmLabel="Discard changes"
+        confirmButtonClassName="btn-secondary !border-rose-200 !text-rose-700"
+        pending={actionPending}
+        onConfirm={() => {
+          setDiscardEditConfirmationOpen(false);
+          closeReviewDialog();
+        }}
+        onCancel={() => {
+          if (!actionPending) setDiscardEditConfirmationOpen(false);
+        }}
+      />
     </>
   );
 }
