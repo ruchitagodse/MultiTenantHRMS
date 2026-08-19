@@ -1,2 +1,5 @@
-import { CreateClientForm } from '@/components/workspaces/workspace-create-forms';
-export default function NewWorkspaceClientPage() { return <CreateClientForm/>; }
+import { redirect } from 'next/navigation';
+
+export default function NewWorkspaceClientPage() {
+  redirect('/app/workspaces/clients?drawer=add');
+}

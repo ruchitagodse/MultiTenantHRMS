@@ -171,6 +171,10 @@ textarea {
     box-shadow: 0 0 0 4px var(--brand-ring);
   }
 
+  .control-input[aria-invalid='true'] {
+    @apply border-red-500;
+  }
+
   .employee-filter-grid .control-input {
     @apply rounded-xl px-3 py-2 text-xs;
   }

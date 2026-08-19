@@ -301,6 +301,11 @@ export const recordHireScreening = async (
         candidateRequisitionId,
         screeningId: screening.id,
         outcome: payload.outcome,
+        score: payload.score,
+        skillFit: payload.skillFit,
+        locationFit: payload.locationFit,
+        shiftFit: payload.shiftFit,
+        remarks: payload.remarks,
         nextCandidateStatus: nextStatus,
         eligibilitySignals
       }

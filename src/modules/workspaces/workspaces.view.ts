@@ -4,8 +4,10 @@ import { prisma } from '@/shared/db/prisma';
 import type {
   WorkspaceActivityEvent,
   WorkspaceClientDetailResponse,
+  WorkspaceClientListOptions,
   WorkspaceClientSummary,
   WorkspaceDashboardResponse,
+  WorkspaceProjectListOptions,
   WorkspaceProjectCategory,
   WorkspaceProjectDetailResponse,
   WorkspaceProjectMember,
@@ -22,7 +24,9 @@ import {
   getWorkspaceClient,
   getWorkspaceProject,
   getWorkspaceProjectBase,
+  listWorkspaceClientPage,
   listWorkspaceClients,
+  listWorkspaceProjectPage,
   listWorkspaceProjects
 } from './workspaces.service';
 import { NotFoundError } from '@/shared/errors';
@@ -484,9 +488,9 @@ const summarizeMemberTaskDetail = (
   };
 };
 
-export const getWorkspaceProjectsView = async (ctx: TenantScopedSession) => {
-  const rows = await listWorkspaceProjects(ctx);
-  return { data: rows.map(projectListSummary), meta: { total: rows.length } };
+export const getWorkspaceProjectsView = async (ctx: TenantScopedSession, options: WorkspaceProjectListOptions = {}) => {
+  const response = await listWorkspaceProjectPage(ctx, options);
+  return { data: response.data.map(projectListSummary), meta: response.meta };
 };
 
 export const getWorkspaceClientsView = async (ctx: TenantScopedSession) => {
@@ -494,23 +498,71 @@ export const getWorkspaceClientsView = async (ctx: TenantScopedSession) => {
   return { data: rows.map(clientSummary), meta: { total: rows.length } };
 };
 
+export const getWorkspaceClientPageView = async (
+  ctx: TenantScopedSession,
+  options: WorkspaceClientListOptions = {}
+) => {
+  const response = await listWorkspaceClientPage(ctx, options);
+
+  return {
+    data: response.data.map((client) => ({
+      id: client.id,
+      clientCode: client.clientCode,
+      displayName: client.displayName,
+      legalName: client.legalName,
+      industry: client.industry,
+      website: client.website,
+      primaryContact: client.contacts[0] ?? null,
+      status: client.status,
+      projectCount: client.projectCount,
+      activeProjectCount: client.activeProjectCount,
+      createdAt: client.createdAt.toISOString(),
+      updatedAt: client.updatedAt.toISOString()
+    })),
+    meta: response.meta
+  };
+};
+
 export const getWorkspaceDashboardView = async (
-  ctx: TenantScopedSession
+  ctx: TenantScopedSession,
+  options: { activityPage?: number; activityAction?: string } = {}
 ): Promise<WorkspaceDashboardResponse> => {
-  const projects = await listWorkspaceProjects(ctx);
-  const clients = await listWorkspaceClients(ctx);
+  const activityPage = Math.max(1, Math.floor(options.activityPage ?? 1));
+  const activityPageSize = 8;
+  const activityWhere = { tenantId: ctx.tenantId, module: 'workspaces', entityType: { in: ['workspace_client', 'workspace_project'] }, ...(options.activityAction ? { action: { contains: options.activityAction, mode: 'insensitive' as const } } : {}) };
+  const [projects, activeClientCount, projectStatusCounts, memberRows, activityRows] = await Promise.all([
+    listWorkspaceProjects(ctx),
+    prisma.workspaceClient.count({ where: { tenantId: ctx.tenantId, status: 'active' } }),
+    prisma.workspaceProject.groupBy({ by: ['status'], where: { tenantId: ctx.tenantId }, _count: { _all: true } }),
+    prisma.workspaceProjectMember.findMany({ where: { tenantId: ctx.tenantId, removedAt: null }, distinct: ['employeeId'], select: { employeeId: true } })
+    ,prisma.auditEvent.findMany({ where: activityWhere, orderBy: { createdAt: 'desc' }, skip: (activityPage - 1) * activityPageSize, take: activityPageSize })
+  ]);
+  const activityTotal = await prisma.auditEvent.count({ where: activityWhere });
   const summaries = projects.map(projectSummary);
+  const countForStatus = (status: string) => projectStatusCounts.find((row) => row.status === status)?._count._all ?? 0;
 
   return {
     data: {
       summary: {
-        activeClients: clients.filter((client) => client.status === 'active').length,
-        activeProjects: projects.filter((project) => project.status === 'active').length,
-        plannedProjects: projects.filter((project) => project.status === 'planned').length,
-        teamMembers: new Set(projects.flatMap((project) => project.members.map((entry) => entry.employeeId))).size
+        activeClients: activeClientCount,
+        activeProjects: countForStatus('active'),
+        plannedProjects: countForStatus('planned'),
+        teamMembers: memberRows.length
       },
       projects: summaries,
-      recentActivity: []
+      recentActivity: activityRows.map((row) => ({
+        id: row.id,
+        eventType: row.action,
+        entityType: row.entityType === 'workspace_client' ? 'client' as const : 'project' as const,
+        entityId: row.entityId,
+        summary: row.summary,
+        metadata: row.metadata as Record<string, unknown>,
+        client: null,
+        project: null,
+        actor: { membershipId: row.actorMembershipId ?? '', employeeId: null, displayName: row.actorRole ?? 'User', email: '' },
+        occurredAt: row.createdAt.toISOString()
+      })),
+      activityMeta: { page: activityPage, pageSize: activityPageSize, total: activityTotal, totalPages: Math.max(1, Math.ceil(activityTotal / activityPageSize)) }
     }
   };
 };

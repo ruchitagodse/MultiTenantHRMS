@@ -4,10 +4,15 @@ import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, NotFoundError } from '@/shared/errors';
 import { writeAuditEvent } from '@/shared/audit/audit-writer';
+import { exitSettlementAdjustmentTypes } from './exit-settlement-adjustments';
 
 type Context = TenantScopedSession;
 const ensureAdmin = (ctx: Context) => { if (ctx.role !== 'tenant_admin') throw new ForbiddenError('Tenant admin session required for exit settlement management'); };
-const inputSchema = z.object({ adjustmentType: z.string().trim().min(2).max(80), amount: z.number().finite().min(-1_000_000_000).max(1_000_000_000), note: z.string().trim().min(2).max(2_000) });
+const inputSchema = z.object({ adjustmentType: z.enum(exitSettlementAdjustmentTypes), amount: z.number().finite().min(-1_000_000_000).max(1_000_000_000), note: z.string().trim().min(2).max(2_000) }).superRefine((value, context) => {
+  if (value.adjustmentType.trim().toLowerCase() === 'asset recovery' && value.amount >= 0) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['amount'], message: 'Approved asset recovery must be entered as a negative deduction amount' });
+  }
+});
 const policySchema = z.object({ noticeLeaveAdjustmentDays: z.number().int().min(0).max(5), leaveEncashmentDays: z.number().int().min(0).max(7) });
 
 const findCase = async (exitCaseId: string, tenantId: string) => {
@@ -25,11 +30,12 @@ export const prepareExitFinalSettlement = async (exitCaseId: string, tenantId: s
   const clearance = await prisma.exitClearance.findFirst({ where: { exitCaseId, tenantId }, select: { status: true } });
   if (!clearance || clearance.status !== ExitClearanceStatus.completed) throw new ConflictError('Complete clearance before preparing settlement');
   const payroll = await prisma.payrollRunEmployee.findFirst({ where: { employeeId: exitCase.employeeId, payrollRun: { tenantId } }, orderBy: { updatedAt: 'desc' }, select: { earningsTotal: true, deductionsTotal: true, netPay: true } });
-  const earnings = payroll?.earningsTotal ?? new Prisma.Decimal(0); const recoveries = payroll?.deductionsTotal ?? new Prisma.Decimal(0); const net = earnings.minus(recoveries);
-  return prisma.$transaction(async (tx) => { const settlement = await tx.exitSettlement.upsert({ where: { exitCaseId }, create: { tenantId, exitCaseId, confirmedLastWorkingDay: exitCase.confirmedLastWorkingDay!, grossEarningsAmount: earnings, grossRecoveryAmount: recoveries, netSettlementAmount: net, status: ExitSettlementStatus.draft }, update: { confirmedLastWorkingDay: exitCase.confirmedLastWorkingDay!, grossEarningsAmount: earnings, grossRecoveryAmount: recoveries, netSettlementAmount: net, status: ExitSettlementStatus.draft }, include: { adjustments: true } }); await audit(tx, tenantId, 'exit.settlement.prepared', exitCaseId, ctx, { payrollSourceFound: Boolean(payroll) }); return settlement; });
+  if (!payroll) throw new ConflictError('Payroll data is required before preparing final settlement. Run or finalize payroll for this employee first.');
+  const earnings = payroll.earningsTotal; const recoveries = payroll.deductionsTotal; const net = earnings.minus(recoveries);
+  return prisma.$transaction(async (tx) => { const settlement = await tx.exitSettlement.upsert({ where: { exitCaseId }, create: { tenantId, exitCaseId, confirmedLastWorkingDay: exitCase.confirmedLastWorkingDay!, grossEarningsAmount: earnings, grossRecoveryAmount: recoveries, netSettlementAmount: net, status: ExitSettlementStatus.draft }, update: { confirmedLastWorkingDay: exitCase.confirmedLastWorkingDay!, grossEarningsAmount: earnings, grossRecoveryAmount: recoveries, netSettlementAmount: net, status: ExitSettlementStatus.draft }, include: { adjustments: true } }); await audit(tx, tenantId, 'exit.settlement.prepared', exitCaseId, ctx, { payrollSourceFound: true }); return settlement; });
 };
 
-export const recordExitSettlementAdjustment = async (exitCaseId: string, tenantId: string, input: z.input<typeof inputSchema>, ctx: Context) => { ensureAdmin(ctx); const parsed = inputSchema.parse(input); const settlement = await getExitSettlement(exitCaseId, tenantId, ctx); if (settlement.status === ExitSettlementStatus.approved || settlement.status === ExitSettlementStatus.paid) throw new ConflictError('Approved settlement requires a controlled reopen before edits'); return prisma.$transaction(async (tx) => { const adjustment = await tx.exitSettlementAdjustment.create({ data: { tenantId, exitSettlementId: settlement.id, adjustmentType: parsed.adjustmentType, amount: new Prisma.Decimal(parsed.amount), note: parsed.note, createdByMembershipId: ctx.membershipId } }); const sum = await tx.exitSettlementAdjustment.aggregate({ where: { exitSettlementId: settlement.id }, _sum: { amount: true } }); const net = settlement.grossEarningsAmount.minus(settlement.grossRecoveryAmount).plus(sum._sum.amount ?? 0); const updated = await tx.exitSettlement.update({ where: { id: settlement.id }, data: { netSettlementAmount: net, status: ExitSettlementStatus.under_review }, include: { adjustments: { orderBy: { createdAt: 'desc' } } } }); await audit(tx, tenantId, 'exit.settlement.adjustment_recorded', exitCaseId, ctx, { adjustmentId: adjustment.id, adjustmentType: parsed.adjustmentType, amount: parsed.amount }); return updated; }); };
+export const recordExitSettlementAdjustment = async (exitCaseId: string, tenantId: string, input: z.input<typeof inputSchema>, ctx: Context) => { ensureAdmin(ctx); const parsed = inputSchema.parse(input); const settlement = await getExitSettlement(exitCaseId, tenantId, ctx); if (settlement.status === ExitSettlementStatus.approved || settlement.status === ExitSettlementStatus.paid) throw new ConflictError('Approved settlement requires a controlled reopen before edits'); return prisma.$transaction(async (tx) => { const adjustment = await tx.exitSettlementAdjustment.create({ data: { tenantId, exitSettlementId: settlement.id, adjustmentType: parsed.adjustmentType, amount: new Prisma.Decimal(parsed.amount), note: parsed.note, createdByMembershipId: ctx.membershipId } }); const sum = await tx.exitSettlementAdjustment.aggregate({ where: { exitSettlementId: settlement.id }, _sum: { amount: true } }); const net = settlement.grossEarningsAmount.minus(settlement.grossRecoveryAmount).plus(sum._sum.amount ?? 0); const updated = await tx.exitSettlement.update({ where: { id: settlement.id }, data: { netSettlementAmount: net, status: ExitSettlementStatus.under_review }, include: { adjustments: { orderBy: { createdAt: 'desc' } } } }); await audit(tx, tenantId, parsed.adjustmentType.trim().toLowerCase() === 'asset recovery' ? 'exit.settlement.asset_recovery_approved' : 'exit.settlement.adjustment_recorded', exitCaseId, ctx, { adjustmentId: adjustment.id, adjustmentType: parsed.adjustmentType, amount: parsed.amount, note: parsed.note }); return updated; }); };
 
 export const updateExitSettlementPolicy = async (exitCaseId: string, tenantId: string, input: z.input<typeof policySchema>, ctx: Context) => { ensureAdmin(ctx); const parsed = policySchema.parse(input); const settlement = await getExitSettlement(exitCaseId, tenantId, ctx); if (settlement.status === ExitSettlementStatus.approved || settlement.status === ExitSettlementStatus.paid) throw new ConflictError('Approved settlement requires a controlled reopen before edits'); return prisma.$transaction(async (tx) => { const updated = await tx.exitSettlement.update({ where: { id: settlement.id }, data: { noticeLeaveAdjustmentDays: parsed.noticeLeaveAdjustmentDays, leaveEncashmentDays: parsed.leaveEncashmentDays, status: ExitSettlementStatus.under_review }, include: { adjustments: { orderBy: { createdAt: 'desc' } } } }); await audit(tx, tenantId, 'exit.settlement.leave_policy_recorded', exitCaseId, ctx, parsed); return updated; }); };
 
@@ -54,9 +60,9 @@ export const syncExitPayrollStatus = async (exitCaseId: string, tenantId: string
     orderBy: { updatedAt: 'desc' },
     select: { earningsTotal: true, deductionsTotal: true }
   });
-
-  const earnings = payroll?.earningsTotal ?? new Prisma.Decimal(0);
-  const recoveries = payroll?.deductionsTotal ?? new Prisma.Decimal(0);
+  if (!payroll) throw new ConflictError('Payroll data is required before syncing final settlement. Run or finalize payroll for this employee first.');
+  const earnings = payroll.earningsTotal;
+  const recoveries = payroll.deductionsTotal;
 
   const adjustmentSum = settlement.adjustments.reduce((acc, adj) => acc.plus(adj.amount), new Prisma.Decimal(0));
   const net = earnings.minus(recoveries).plus(adjustmentSum);
@@ -71,7 +77,7 @@ export const syncExitPayrollStatus = async (exitCaseId: string, tenantId: string
       },
       include: { adjustments: { orderBy: { createdAt: 'desc' } } }
     });
-    await audit(tx, tenantId, 'exit.settlement.synced_payroll', exitCaseId, ctx, { payrollSourceFound: Boolean(payroll) });
+    await audit(tx, tenantId, 'exit.settlement.synced_payroll', exitCaseId, ctx, { payrollSourceFound: true });
     return updated;
   });
 };

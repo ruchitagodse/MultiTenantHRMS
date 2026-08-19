@@ -6,6 +6,7 @@ import { PageHeader, SectionCard } from "@/components/ui/workspace-primitives";
 import { formatDisplayDate, formatDisplayDateTime } from "@/shared/config/date-display";
 import { ExitDocumentsWorkspace } from "@/components/tenant/exit-documents-workspace";
 import { ExitSettlementWorkspace } from "@/components/tenant/exit-settlement-workspace";
+import { exitReasonOptions, normalizeExitReason } from "@/modules/exit-cases/exit-reasons";
 
 type ExitCase = {
   id: string;
@@ -19,6 +20,7 @@ type ExitCase = {
   caseOwner: { id: string; displayName: string | null } | null;
   remarks: string | null;
   retentionOutcome: "pending" | "retained" | "declined" | "not_applicable" | null;
+  retentionCancellation?: { canCancel: boolean; blockers: string[] };
   retentionNotes: string | null;
   retentionAcknowledgedAt: string | null;
   resignationAcceptanceSentAt: string | null;
@@ -88,6 +90,7 @@ export function ExitCaseDetailWorkspace({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState("");
+  const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [activeTab, setActiveTab] = useState<'details' | 'notes' | 'sop' | 'clearance' | 'settlement' | 'documents' | 'audit'>(initialTab);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -110,7 +113,7 @@ export function ExitCaseDetailWorkspace({
       .finally(() => setAuditLoading(false));
   }, [activeTab, exitCase.id]);
   const [form, setForm] = useState({
-    exitReason: exitCase.exitReason,
+    exitReason: normalizeExitReason(exitCase.exitReason) ?? exitCase.exitReason,
     resignationDate: date(exitCase.resignationDate),
     noticePeriodDays: exitCase.noticePeriodDays?.toString() ?? "",
     proposedLastWorkingDay: date(exitCase.proposedLastWorkingDay),
@@ -133,10 +136,14 @@ export function ExitCaseDetailWorkspace({
   const effectiveRetentionOutcome = retentionAvailable ? form.retentionOutcome : "not_applicable";
   const retentionIsPending = effectiveRetentionOutcome === "pending";
   const retentionIsComplete = effectiveRetentionOutcome === "retained";
+  const retentionCancellationBlocked = exitCase.retentionCancellation?.canCancel === false;
   const exitIsProceeding = effectiveRetentionOutcome === "declined" || effectiveRetentionOutcome === "not_applicable";
   const exitInterviewRequired = form.exitReason.trim().toLowerCase() === "resignation";
+  const workflowSteps = ['Exit details', 'Clearance', 'Settlement', 'Documents', 'Complete'];
+  const workflowStepIndex = exitCase.status === 'completed' ? 4 : exitCase.status === 'pending_documents' ? 3 : exitCase.status === 'pending_settlement' ? 2 : exitCase.status === 'pending_clearance' ? 1 : 0;
   const update = () =>
     startTransition(async () => {
+      setPendingAction('save_case');
       try {
         const result = await request<{ exitCase: ExitCase }>(
           `/api/tenant/exit/cases/${exitCase.id}`,
@@ -173,6 +180,8 @@ export function ExitCaseDetailWorkspace({
         onSaved?.();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Unable to save case.");
+      } finally {
+        setPendingAction(null);
       }
     });
   const confirmLwd = () => {
@@ -182,6 +191,7 @@ export function ExitCaseDetailWorkspace({
       return;
     }
     startTransition(async () => {
+      setPendingAction('confirm_lwd');
       try {
         const result = await request<{ exitCase: ExitCase }>(
           `/api/tenant/exit/cases/${exitCase.id}/lwd`,
@@ -195,11 +205,14 @@ export function ExitCaseDetailWorkspace({
         setError(null);
       } catch (e) {
         setError(e instanceof Error ? e.message : "Unable to confirm LWD.");
+      } finally {
+        setPendingAction(null);
       }
     });
   };
   const assignOwner = (ownerMembershipId: string) =>
     startTransition(async () => {
+      setPendingAction('assign_owner');
       try {
         const result = await request<{ exitCase: ExitCase }>(
           `/api/tenant/exit/cases/${exitCase.id}/owner`,
@@ -209,11 +222,14 @@ export function ExitCaseDetailWorkspace({
         setNotice("Case owner updated.");
       } catch (e) {
         setError(e instanceof Error ? e.message : "Unable to assign owner.");
+      } finally {
+        setPendingAction(null);
       }
     });
   const addNote = () => {
     if (!note.trim()) return;
     startTransition(async () => {
+      setPendingAction('add_note');
       try {
         await request(`/api/tenant/exit/cases/${exitCase.id}/notes`, {
           method: "POST",
@@ -227,10 +243,13 @@ export function ExitCaseDetailWorkspace({
         setNotice("Internal note added.");
       } catch (e) {
         setError(e instanceof Error ? e.message : "Unable to add note.");
+      } finally {
+        setPendingAction(null);
       }
     });
   };
   const sendResignationAcceptance = () => startTransition(async () => {
+    setPendingAction('send_acceptance');
     try {
       const result = await request<{ delivery: { status: string; errorMessage?: string } }>(`/api/tenant/exit/cases/${exitCase.id}/communications`, { method: 'POST', body: JSON.stringify({ action: 'send_resignation_acceptance' }) });
       if (result.delivery.status !== 'sent') throw new Error(result.delivery.errorMessage ?? 'Email delivery failed.');
@@ -238,10 +257,12 @@ export function ExitCaseDetailWorkspace({
       setExitCase(refreshed.exitCase);
       setNotice('Resignation acceptance email sent to the employee.');
       setError(null);
-    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to send resignation acceptance.'); }
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to send resignation acceptance.'); } finally { setPendingAction(null); }
   });
   const sendClientNotification = () => startTransition(async () => {
+    setPendingAction('send_client_notification');
     try { const result = await request<{ delivery: { status: string; errorMessage?: string } }>(`/api/tenant/exit/cases/${exitCase.id}/communications`, { method: 'POST', body: JSON.stringify({ action: 'send_client_lwd_notification' }) }); if (result.delivery.status !== 'sent') throw new Error(result.delivery.errorMessage ?? 'Email delivery failed.'); const refreshed = await request<{ exitCase: ExitCase }>(`/api/tenant/exit/cases/${exitCase.id}`); setExitCase(refreshed.exitCase); setNotice('Client LWD notification sent.'); setError(null); } catch (e) { setError(e instanceof Error ? e.message : 'Unable to send client notification.'); }
+    finally { setPendingAction(null); }
   });
   return (
     <div className="space-y-6">
@@ -263,6 +284,8 @@ export function ExitCaseDetailWorkspace({
       />
       {notice ? <p className="feedback-success">{notice}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
+
+      {exitCase.status === 'cancelled' ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span className="font-semibold">Exit case cancelled.</span> The employee was retained and no further exit steps are required.</div> : <div className="rounded-xl border border-[color:var(--border)] bg-white p-4"><p className="text-sm font-semibold text-slate-900">Exit workflow</p><ol className="mt-3 grid gap-2 md:grid-cols-5">{workflowSteps.map((step, index) => <li key={step} className={`rounded-lg px-3 py-2 text-sm ${index < workflowStepIndex ? 'bg-emerald-50 font-medium text-emerald-800' : index === workflowStepIndex ? 'bg-blue-50 font-semibold text-blue-800 ring-1 ring-blue-200' : 'bg-slate-50 text-slate-500'}`}><span className="mr-1">{index < workflowStepIndex ? '✓' : `${index + 1}.`}</span>{step}</li>)}</ol></div>}
 
       <div className="surface-card p-2 rounded-xl flex flex-wrap gap-2 border border-[color:var(--border)]">
         {tabs.map((tab) => (
@@ -287,13 +310,15 @@ export function ExitCaseDetailWorkspace({
           <div className="grid gap-4 max-w-2xl">
             <label className="grid gap-2 text-sm">
               Exit reason
-              <input
+              <select
                 className="control-input"
                 value={form.exitReason}
                 onChange={(e) =>
                   setForm({ ...form, exitReason: e.target.value })
                 }
-              />
+              >
+                {exitReasonOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
             </label>
             <label className="grid gap-2 text-sm">
               Resignation date
@@ -323,6 +348,7 @@ export function ExitCaseDetailWorkspace({
               <input
                 type="date"
                 className="control-input"
+                min={form.resignationDate || undefined}
                 value={form.proposedLastWorkingDay}
                 onChange={(e) =>
                   setForm({ ...form, proposedLastWorkingDay: e.target.value })
@@ -344,7 +370,7 @@ export function ExitCaseDetailWorkspace({
                 disabled={pending}
                 onClick={update}
               >
-                Save case
+                {pendingAction === 'save_case' ? 'Saving...' : 'Save case'}
               </button>
               <button
                 type="button"
@@ -354,7 +380,7 @@ export function ExitCaseDetailWorkspace({
               >
                 {exitCase.confirmedLastWorkingDay
                   ? "LWD confirmed"
-                  : "Confirm LWD"}
+                  : pendingAction === 'confirm_lwd' ? 'Confirming...' : "Confirm LWD"}
               </button>
             </div>
           </div>
@@ -404,7 +430,7 @@ export function ExitCaseDetailWorkspace({
                 disabled={pending}
                 onClick={addNote}
               >
-                Add note
+                {pendingAction === 'add_note' ? 'Adding...' : 'Add note'}
               </button>
             </div>
             <div className="mt-4 space-y-3">
@@ -436,19 +462,20 @@ export function ExitCaseDetailWorkspace({
                 <option value="pending">Retention discussion pending</option><option value="retained">Employee retained</option><option value="declined">Employee declined retention</option><option value="not_applicable">Not applicable</option>
               </select>
             </label> : <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 md:col-span-2"><p className="font-semibold">Retention is not applicable</p><p className="mt-1">This is a {form.exitReason === "termination" ? "termination" : "absconding"} exit. Continue with communication, asset handover, access deprovision, settlement, and documents.</p></div>}
-            {retentionIsComplete ? <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 md:col-span-2"><p className="font-semibold">Employee retained</p><p className="mt-1">Saving this decision cancels the exit case. No exit communication, handover, clearance, or interview is required.</p></div> : null}
+            {retentionIsComplete && retentionCancellationBlocked ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 md:col-span-2"><p className="font-semibold">This completed exit cannot be cancelled</p><p className="mt-1">{exitCase.retentionCancellation?.blockers.map((blocker) => ({ clearance_completed: 'clearance is completed', hrms_access_disabled: 'HRMS access is disabled', settlement_approved_or_paid: 'settlement is approved or paid', documents_issued: 'exit documents are issued' }[blocker] ?? blocker.replaceAll('_', ' '))).join(', ') ?? 'Final exit actions have already occurred'}.</p></div> : null}
+            {retentionIsComplete && !retentionCancellationBlocked ? <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 md:col-span-2"><p className="font-semibold">Employee retained</p><p className="mt-1">Saving this decision cancels the exit case. No exit communication, handover, clearance, or interview is required.</p></div> : null}
             {retentionIsPending ? <><label className="grid gap-2 text-sm">Retention acknowledgement received<input type="datetime-local" className="control-input" value={form.retentionAcknowledgedAt} onChange={(e) => setForm({ ...form, retentionAcknowledgedAt: e.target.value })} /></label><label className="grid gap-2 text-sm md:col-span-2">Retention notes<textarea className="control-input min-h-24" value={form.retentionNotes} onChange={(e) => setForm({ ...form, retentionNotes: e.target.value })} placeholder="Discussion summary, employee response, and next steps" /></label></> : null}
             {exitIsProceeding ? <>
               <label className="grid gap-2 text-sm">Resignation acceptance sent<input type="datetime-local" className="control-input" value={form.resignationAcceptanceSentAt} onChange={(e) => setForm({ ...form, resignationAcceptanceSentAt: e.target.value })} /></label>
               <label className="flex items-center gap-2 text-sm md:col-span-2"><input type="checkbox" checked={form.clientInvolved} onChange={(e) => setForm({ ...form, clientInvolved: e.target.checked, clientContactName: e.target.checked ? form.clientContactName : "", clientContactEmail: e.target.checked ? form.clientContactEmail : "", clientNotifiedAt: e.target.checked ? form.clientNotifiedAt : "" })} /> This employee has a client relationship that needs exit communication/access removal.</label>
               {form.clientInvolved ? <><label className="grid gap-2 text-sm">Client contact name<input className="control-input" value={form.clientContactName} onChange={(e) => setForm({ ...form, clientContactName: e.target.value })} /></label><label className="grid gap-2 text-sm">Client contact email<input className="control-input" type="email" value={form.clientContactEmail} onChange={(e) => setForm({ ...form, clientContactEmail: e.target.value })} /></label><label className="grid gap-2 text-sm">Client notified<input type="datetime-local" className="control-input" value={form.clientNotifiedAt} onChange={(e) => setForm({ ...form, clientNotifiedAt: e.target.value })} /></label></> : null}
               <label className="grid gap-2 text-sm">Asset handover appointment<input type="datetime-local" className="control-input" value={form.assetHandoverAt} onChange={(e) => setForm({ ...form, assetHandoverAt: e.target.value })} /></label>
-              {exitInterviewRequired ? <><label className="grid gap-2 text-sm">Exit interview appointment<input type="datetime-local" className="control-input" value={form.exitInterviewAt} onChange={(e) => setForm({ ...form, exitInterviewAt: e.target.value })} /></label><label className="grid gap-2 text-sm">Exit interview completed<input type="datetime-local" className="control-input" value={form.exitInterviewCompletedAt} onChange={(e) => setForm({ ...form, exitInterviewCompletedAt: e.target.value })} /></label><label className="grid gap-2 text-sm md:col-span-2">Exit interview summary<textarea className="control-input min-h-24" value={form.exitInterviewNotes} onChange={(e) => setForm({ ...form, exitInterviewNotes: e.target.value })} placeholder="Key feedback, management discussion, and follow-up actions" /></label></> : null}
+              {exitInterviewRequired ? <><label className="grid gap-2 text-sm">Exit interview appointment<input type="datetime-local" className="control-input" value={form.exitInterviewAt} onChange={(e) => setForm({ ...form, exitInterviewAt: e.target.value })} /></label><label className="grid gap-2 text-sm">Exit interview completed<input type="datetime-local" className="control-input" min={form.exitInterviewAt || undefined} value={form.exitInterviewCompletedAt} onChange={(e) => setForm({ ...form, exitInterviewCompletedAt: e.target.value })} /></label><label className="grid gap-2 text-sm md:col-span-2">Exit interview summary<textarea className="control-input min-h-24" value={form.exitInterviewNotes} onChange={(e) => setForm({ ...form, exitInterviewNotes: e.target.value })} placeholder="Key feedback, management discussion, and follow-up actions" /></label></> : null}
               <label className="grid gap-2 text-sm">Exit process location<input className="control-input" placeholder="UJustBe office or agreed location" value={form.exitProcessLocation} onChange={(e) => setForm({ ...form, exitProcessLocation: e.target.value })} /></label>
               <label className="grid gap-2 text-sm md:col-span-2">Exit communication notes<textarea className="control-input min-h-24" value={form.retentionNotes} onChange={(e) => setForm({ ...form, retentionNotes: e.target.value })} placeholder="Communication context and follow-up actions" /></label>
             </> : null}
           </div>
-          <div className="mt-5 flex flex-wrap gap-3"><button type="button" className="btn-primary" disabled={pending} onClick={update}>{retentionIsComplete ? "Save and cancel exit" : "Save SOP planning"}</button>{exitIsProceeding && retentionAvailable ? <button type="button" className="btn-secondary" disabled={pending} onClick={sendResignationAcceptance}>Send resignation acceptance</button> : null}{exitIsProceeding && form.clientInvolved ? <button type="button" className="btn-secondary" disabled={pending || !form.clientContactEmail} onClick={sendClientNotification}>Send client LWD notification</button> : null}</div>
+          <div className="mt-5 flex flex-wrap gap-3"><button type="button" className="btn-primary" disabled={pending || (retentionIsComplete && retentionCancellationBlocked)} onClick={update}>{pendingAction === 'save_case' ? 'Saving...' : retentionIsComplete ? (retentionCancellationBlocked ? "Exit cannot be cancelled" : "Save and cancel exit") : "Save SOP planning"}</button>{exitIsProceeding && retentionAvailable ? <button type="button" className="btn-secondary" disabled={pending} onClick={sendResignationAcceptance}>{pendingAction === 'send_acceptance' ? 'Sending...' : 'Send resignation acceptance'}</button> : null}{exitIsProceeding && form.clientInvolved ? <button type="button" className="btn-secondary" disabled={pending || !form.clientContactEmail} onClick={sendClientNotification}>{pendingAction === 'send_client_notification' ? 'Sending...' : 'Send client LWD notification'}</button> : null}</div>
         </SectionCard>
       )}
 

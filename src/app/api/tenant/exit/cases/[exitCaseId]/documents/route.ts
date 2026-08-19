@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { assertTenantSession, getCurrentSessionFromRequest } from '@/modules/auth-session';
-import { getExitDocumentReadiness, issueExitDocument, uploadExitDocument, generateExitDocument, archiveExitDocument, deleteExitDocument } from '@/modules/exit-documents';
+import { getExitDocumentReadiness, issueExitDocument, uploadExitDocument, generateExitDocument, archiveExitDocument } from '@/modules/exit-documents';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
@@ -36,7 +36,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (body.action === 'issue') return NextResponse.json({ document: await issueExitDocument(exitCaseId, tenantId, body.documentType, session) });
     if (body.action === 'generate') return NextResponse.json({ document: await generateExitDocument(exitCaseId, tenantId, body.documentType, session) });
     if (body.action === 'archive') return NextResponse.json({ document: await archiveExitDocument(exitCaseId, tenantId, body.documentType, session) });
-    if (body.action === 'delete') return NextResponse.json({ document: await deleteExitDocument(exitCaseId, tenantId, body.documentType, session) });
     throw new ValidationError('Unknown document action');
   } catch (error) { return toErrorResponse(error); }
 }

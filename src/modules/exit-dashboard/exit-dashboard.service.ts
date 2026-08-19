@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError } from '@/shared/errors';
+import { isOpenExitCaseStatus } from '@/modules/exit-dashboard/exit-dashboard-rules';
 
 export const exitDashboardFiltersSchema = z.object({
   search: z.string().trim().max(160).optional(),
@@ -64,7 +65,7 @@ export const getExitDashboardSummary = async (
   });
 
   const today = new Date(); today.setHours(0, 0, 0, 0);
-  const active = cases.filter((item) => item.status !== ExitCaseStatus.completed);
+  const active = cases.filter((item) => isOpenExitCaseStatus(item.status));
   const lwd = (item: typeof cases[number]) => item.confirmedLastWorkingDay ? new Date(item.confirmedLastWorkingDay.getFullYear(), item.confirmedLastWorkingDay.getMonth(), item.confirmedLastWorkingDay.getDate()) : null;
   
   const overdue = active.filter((item) => { const value = lwd(item); return value && value < today; });
@@ -80,7 +81,7 @@ export const getExitDashboardSummary = async (
 
   return {
     activeCount: active.length,
-    completedCount: cases.length - active.length,
+    completedCount: cases.filter((item) => item.status === ExitCaseStatus.completed).length,
     pendingClearance: active.filter((item) => item.status === 'pending_clearance').length,
     pendingSettlement: active.filter((item) => item.status === 'pending_settlement').length,
     pendingDocuments: active.filter((item) => item.status === 'pending_documents').length,
@@ -118,7 +119,7 @@ export const listUpcomingExitDates = async (
   const cases = await prisma.exitCase.findMany({
     where: {
       tenantId,
-      status: { not: ExitCaseStatus.completed },
+      status: { notIn: [ExitCaseStatus.completed, ExitCaseStatus.cancelled] },
       confirmedLastWorkingDay: { gte: today },
       employee: {
         departmentId: filters.departmentId,
@@ -141,7 +142,7 @@ export const listOverdueExitActions = async (
   const cases = await prisma.exitCase.findMany({
     where: {
       tenantId,
-      status: { not: ExitCaseStatus.completed },
+      status: { notIn: [ExitCaseStatus.completed, ExitCaseStatus.cancelled] },
       confirmedLastWorkingDay: { lt: today },
       employee: {
         departmentId: filters.departmentId,
@@ -163,7 +164,7 @@ export const listEscalatedExitCases = async (
   const cases = await prisma.exitCase.findMany({
     where: {
       tenantId,
-      status: { not: ExitCaseStatus.completed },
+      status: { notIn: [ExitCaseStatus.completed, ExitCaseStatus.cancelled] },
       employee: {
         departmentId: filters.departmentId,
         officeId: filters.officeId

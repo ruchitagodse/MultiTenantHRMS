@@ -30,6 +30,21 @@ export type WorkspaceClientSummary = {
   updatedAt: string;
 };
 
+export type WorkspaceClientListOptions = {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  status?: WorkspaceClientStatus | 'all';
+  sort?: 'name_asc' | 'name_desc' | 'updated_desc' | 'updated_asc';
+};
+
+export type WorkspacePaginationMeta = {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+};
+
 export type WorkspaceProjectSummary = {
   id: string;
   projectCode: string;
@@ -62,6 +77,13 @@ export type WorkspaceProjectListSummary = WorkspaceProjectSummary & {
   }>;
 };
 
+export type WorkspaceProjectListOptions = {
+  page?: number;
+  pageSize?: number;
+  search?: string;
+  memberIds?: string[];
+};
+
 export type WorkspaceProjectMember = {
   id: string;
   employee: { id: string; displayName: string; email: string; jobTitle: string | null };
@@ -91,11 +113,12 @@ export type WorkspaceDashboardResponse = {
     summary: { activeClients: number; activeProjects: number; plannedProjects: number; teamMembers: number };
     projects: WorkspaceProjectSummary[];
     recentActivity: WorkspaceActivityEvent[];
+    activityMeta: { page: number; pageSize: number; total: number; totalPages: number };
   };
 };
 
-export type WorkspaceClientsResponse = { data: WorkspaceClientSummary[]; meta: { total: number } };
-export type WorkspaceProjectsResponse = { data: WorkspaceProjectListSummary[]; meta: { total: number } };
+export type WorkspaceClientsResponse = { data: WorkspaceClientSummary[]; meta: WorkspacePaginationMeta };
+export type WorkspaceProjectsResponse = { data: WorkspaceProjectListSummary[]; meta: WorkspacePaginationMeta };
 export type WorkspaceActivityResponse = { data: WorkspaceActivityEvent[]; meta: { total: number } };
 
 export type WorkspaceClientDetailResponse = {

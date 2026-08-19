@@ -1,10 +1,40 @@
 import { WorkspaceClients } from '@/components/workspaces/workspace-client-list';
-import { getWorkspaceClientsView } from '@/modules/workspaces';
+import { getWorkspaceClientPageView } from '@/modules/workspaces';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
+import type { WorkspaceClientListOptions } from '@/modules/workspaces';
 
-export default async function WorkspaceClientsPage() {
+const parsePositiveInteger = (value: string | undefined, fallback: number) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+};
+
+const parseStatus = (value: string | undefined): NonNullable<WorkspaceClientListOptions['status']> =>
+  value === 'prospect' || value === 'active' || value === 'inactive' || value === 'archived'
+    ? value
+    : 'all';
+
+const parseSort = (value: string | undefined): NonNullable<WorkspaceClientListOptions['sort']> =>
+  value === 'name_desc' || value === 'updated_desc' || value === 'updated_asc' ? value : 'name_asc';
+
+export default async function WorkspaceClientsPage({
+  searchParams
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = assertTenantSession(await getCurrentServerSession());
-  const response = await getWorkspaceClientsView(session);
-  return <WorkspaceClients clients={response.data} />;
+  const query = await searchParams;
+  const value = (key: string) => typeof query[key] === 'string' ? query[key] : undefined;
+  const filters = {
+    search: value('search')?.trim() ?? '',
+    status: parseStatus(value('status')),
+    sort: parseSort(value('sort')),
+    pageSize: parsePositiveInteger(value('pageSize'), 25)
+  };
+  const response = await getWorkspaceClientPageView(session, {
+    ...filters,
+    page: parsePositiveInteger(value('page'), 1)
+  });
+
+  return <WorkspaceClients response={response} filters={filters} initialAddOpen={value('drawer') === 'add'} canEdit={session.role === 'tenant_admin'} />;
 }

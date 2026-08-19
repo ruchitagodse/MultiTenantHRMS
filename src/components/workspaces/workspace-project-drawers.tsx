@@ -33,12 +33,16 @@ async function send(url: string, method: 'POST' | 'PATCH' | 'DELETE', payload?: 
 export function Drawer({
   title,
   description,
+  eyebrow = 'Project workspace',
+  headerAction,
   pending,
   onClose,
   children
 }: {
   title: string;
   description: string;
+  eyebrow?: string;
+  headerAction?: ReactNode;
   pending: boolean;
   onClose: () => void;
   children: ReactNode;
@@ -67,13 +71,14 @@ export function Drawer({
       <aside className="app-drawer-panel text-left" role="dialog" aria-modal="true" aria-label={title}>
         <div className="flex items-start justify-between gap-4">
           <div>
-            <p className="section-label">Project workspace</p>
+            <p className="section-label">{eyebrow}</p>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{title}</h2>
             <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">{description}</p>
           </div>
-          <button type="button" onClick={onClose} className={secondaryButton} disabled={pending}>
-            Close
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {headerAction}
+            <button type="button" onClick={onClose} className={secondaryButton} disabled={pending}>Close</button>
+          </div>
         </div>
         <div className="mt-8">{children}</div>
       </aside>
@@ -111,12 +116,12 @@ export function EditProjectDrawerButton({ project, apiBase, employees }: {
   const drawer = useDrawerState();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [archiveConfirmOpen, setArchiveConfirmOpen] = useState(false);
+  const [pendingForm, setPendingForm] = useState<FormData | null>(null);
 
-  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const persist = async (form: FormData) => {
     setPending(true);
     setError(null);
-    const form = new FormData(event.currentTarget);
     try {
       await send(`${apiBase}/projects/${project.id}`, 'PATCH', {
         projectCode: form.get('projectCode'),
@@ -137,6 +142,17 @@ export function EditProjectDrawerButton({ project, apiBase, employees }: {
     } finally {
       setPending(false);
     }
+  };
+
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    if (form.get('status') === 'archived' && project.status !== 'archived') {
+      setPendingForm(form);
+      setArchiveConfirmOpen(true);
+      return;
+    }
+    await persist(form);
   };
 
   return (
@@ -203,6 +219,7 @@ export function EditProjectDrawerButton({ project, apiBase, employees }: {
           </form>
         </Drawer>
       ) : null}
+      <ConfirmModal open={archiveConfirmOpen} title="Archive this project?" message="Archived projects are hidden from the active project list. You can restore the project later." confirmLabel="Archive project" confirmButtonClassName="btn-secondary text-rose-700" pending={pending} onCancel={() => { setArchiveConfirmOpen(false); setPendingForm(null); }} onConfirm={() => { setArchiveConfirmOpen(false); if (pendingForm) { void persist(pendingForm); setPendingForm(null); } }} />
     </>
   );
 }

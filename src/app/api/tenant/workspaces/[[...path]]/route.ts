@@ -11,11 +11,11 @@ import {
   getWorkspaceClient,
   getWorkspaceProject,
   getWorkspaceProjectPageView,
+  getWorkspaceProjectsView,
   getWorkspaceProjectMemberTaskView,
   getWorkspaceProjectMemberView,
+  getWorkspaceClientPageView,
   listWorkspaceAssignableEmployees,
-  listWorkspaceClients,
-  listWorkspaceProjects,
   removeWorkspaceProjectMember,
   updateWorkspaceClient,
   updateWorkspaceClientContact,
@@ -44,13 +44,27 @@ const parsePageNumber = (value: string | null, fallback: number) => {
 const parseTaskView = (value: string | null) =>
   value === 'completed' || value === 'all' ? value : 'assigned';
 
+const parseClientStatus = (value: string | null) =>
+  value === 'prospect' || value === 'active' || value === 'inactive' || value === 'archived'
+    ? value
+    : 'all';
+
+const parseClientSort = (value: string | null) =>
+  value === 'name_desc' || value === 'updated_desc' || value === 'updated_asc' ? value : 'name_asc';
+
 export async function GET(request: NextRequest, { params }: Params) {
   try {
     const ctx = await getContext(request);
     const { path = [] } = await params;
 
     if (path[0] === 'clients' && path.length === 1) {
-      return NextResponse.json({ data: await listWorkspaceClients(ctx) });
+      return NextResponse.json(await getWorkspaceClientPageView(ctx, {
+        page: parsePageNumber(request.nextUrl.searchParams.get('page'), 1),
+        pageSize: parsePageNumber(request.nextUrl.searchParams.get('pageSize'), 25),
+        search: request.nextUrl.searchParams.get('search') || undefined,
+        status: parseClientStatus(request.nextUrl.searchParams.get('status')),
+        sort: parseClientSort(request.nextUrl.searchParams.get('sort'))
+      }));
     }
 
     if (path[0] === 'clients' && path.length === 2) {
@@ -62,7 +76,12 @@ export async function GET(request: NextRequest, { params }: Params) {
     }
 
     if (path[0] === 'projects' && path.length === 1) {
-      return NextResponse.json({ data: await listWorkspaceProjects(ctx) });
+      return NextResponse.json(await getWorkspaceProjectsView(ctx, {
+        page: parsePageNumber(request.nextUrl.searchParams.get('page'), 1),
+        pageSize: parsePageNumber(request.nextUrl.searchParams.get('pageSize'), 25),
+        search: request.nextUrl.searchParams.get('search') || undefined,
+        memberIds: (request.nextUrl.searchParams.get('members') || '').split(',').filter(Boolean)
+      }));
     }
 
     if (path[0] === 'projects' && path.length === 2) {

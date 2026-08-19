@@ -290,7 +290,8 @@ export function HireFinanceManager() {
         <td style="padding: 12px; text-align: left; font-size: 14px; color: #475569;">${idx + 1}</td>
         <td style="padding: 12px; text-align: left; font-size: 14px; color: #1e293b; font-weight: 500;">${line.description}</td>
         <td style="padding: 12px; text-align: left; font-size: 13px; color: #475569;">${line.feeEvent?.placement?.candidateRequisition.candidate.fullName ?? '-'}</td>
-        <td style="padding: 12px; text-align: left; font-size: 13px; color: #475569;">${formatShortDate(line.workStartDate)} - ${formatShortDate(line.workEndDate)}</td>
+        <td style="padding: 12px; text-align: left; font-size: 13px; color: #475569;">${formatShortDate(line.workStartDate)}</td>
+        <td style="padding: 12px; text-align: left; font-size: 13px; color: #475569;">${formatShortDate(line.workEndDate)}</td>
         <td style="padding: 12px; text-align: center; font-size: 13px; color: #475569;">${line.workingDays ?? '-'}</td>
         <td style="padding: 12px; text-align: right; font-size: 14px; color: #1e293b; font-weight: 600;">${formatMoney(line.amountInr)}</td>
       </tr>
@@ -566,7 +567,8 @@ export function HireFinanceManager() {
                 <th style="width: 50px;">#</th>
                 <th>Item Description</th>
                 <th>Employee</th>
-                <th>Work period</th>
+                <th>Work start date</th>
+                <th>Work end date</th>
                 <th style="text-align: center; width: 90px;">Working days</th>
                 <th style="text-align: right; width: 160px;">Amount</th>
               </tr>
@@ -613,11 +615,6 @@ export function HireFinanceManager() {
             Thank you for partnering with us. This is a system-generated invoice document and does not require a physical signature.
           </div>
         </div>
-        <script>
-          window.onload = function() {
-            window.print();
-          }
-        </script>
       </body>
       </html>
     `;

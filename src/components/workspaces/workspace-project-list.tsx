@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, type SyntheticEvent, useTransition } from 'react';
 import Link from 'next/link';
-import type { WorkspaceProjectListSummary } from '@/modules/workspaces';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import type { WorkspaceProjectListSummary, WorkspaceProjectsResponse } from '@/modules/workspaces';
 import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
+import { TableLoading } from '@/components/ui/table-loading';
 
 const formatDate = (value: string | null) => value
   ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value))
@@ -16,9 +18,18 @@ const label = (value: string) => value.replaceAll('_', ' ').replace(/^./, (lette
 const visibleMemberCount = 3;
 
 
-export function WorkspaceProjects({ projects }: { projects: WorkspaceProjectListSummary[] }) {
-  const [searchQuery, setSearchQuery] = useState('');
+export function WorkspaceProjects({ response, memberOptions: availableMembers }: { response: WorkspaceProjectsResponse; memberOptions: Array<{ id: string; displayName: string }> }) {
+  const { data: projects, meta } = response;
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
+  const initialSearch = searchParams.get('search') ?? '';
+  const initialMemberIds = (searchParams.get('members') ?? '').split(',').filter(Boolean);
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
+  const [searchInput, setSearchInput] = useState(initialSearch);
   const [memberFilter, setMemberFilter] = useState<string[]>([]);
+  const [memberInput, setMemberInput] = useState<string[]>([]);
   const [initializedMembers, setInitializedMembers] = useState(false);
   const [memberListProject, setMemberListProject] = useState<WorkspaceProjectListSummary | null>(null);
 
@@ -30,18 +41,7 @@ export function WorkspaceProjects({ projects }: { projects: WorkspaceProjectList
     return { total, active, completed, onHold };
   }, [projects]);
 
-  const uniqueMembers = useMemo(() => {
-    const membersMap = new Map<string, { id: string; displayName: string }>();
-    for (const project of projects) {
-      for (const m of project.members) {
-        membersMap.set(m.employee.id, {
-          id: m.employee.id,
-          displayName: m.employee.displayName
-        });
-      }
-    }
-    return Array.from(membersMap.values()).sort((a, b) => a.displayName.localeCompare(b.displayName));
-  }, [projects]);
+  const uniqueMembers = availableMembers;
 
   const memberOptions = useMemo(() => {
     return uniqueMembers.map((m) => ({
@@ -52,10 +52,14 @@ export function WorkspaceProjects({ projects }: { projects: WorkspaceProjectList
 
   useEffect(() => {
     if (uniqueMembers.length > 0 && !initializedMembers) {
-      setMemberFilter(uniqueMembers.map((m) => m.id));
+      const selectedMembers = initialMemberIds.length ? uniqueMembers.map((member) => member.id).filter((id) => initialMemberIds.includes(id)) : uniqueMembers.map((m) => m.id);
+      // The member options arrive from the server-provided project list; initialize the draft and applied filters once they exist.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setMemberFilter(selectedMembers);
+      setMemberInput(selectedMembers);
       setInitializedMembers(true);
     }
-  }, [uniqueMembers, initializedMembers]);
+  }, [uniqueMembers, initializedMembers, initialMemberIds.join(',')]);
 
   const filteredProjects = useMemo(() => {
     return projects.filter((project) => {
@@ -73,12 +77,51 @@ export function WorkspaceProjects({ projects }: { projects: WorkspaceProjectList
     });
   }, [projects, searchQuery, memberFilter, uniqueMembers.length]);
 
+  const applyFilters = (event: SyntheticEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const nextSearch = searchInput.trim();
+    setSearchQuery(nextSearch);
+    setMemberFilter(memberInput);
+    const params = new URLSearchParams(searchParams.toString());
+    if (nextSearch) params.set('search', nextSearch);
+    else params.delete('search');
+    if (memberInput.length && memberInput.length < uniqueMembers.length) params.set('members', memberInput.join(','));
+    else params.delete('members');
+    const pageSize = Number(new FormData(event.currentTarget).get('pageSize') ?? meta.pageSize);
+    if (pageSize !== 25) params.set('pageSize', String(pageSize));
+    else params.delete('pageSize');
+    params.delete('page');
+    const query = params.toString();
+    startTransition(() => { router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false }); });
+  };
+
+  const resetFilters = () => {
+    const allMembers = uniqueMembers.map((member) => member.id);
+    setSearchInput('');
+    setSearchQuery('');
+    setMemberInput(allMembers);
+    setMemberFilter(allMembers);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('search');
+    params.delete('members');
+    const query = params.toString();
+    startTransition(() => { router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false }); });
+  };
+
+  const pageHref = (page: number) => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (page > 1) params.set('page', String(page));
+    else params.delete('page');
+    const query = params.toString();
+    return query ? `${pathname}?${query}` : pathname;
+  };
+
   return (
     <div className="space-y-6">
-      <nav className="flex gap-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5">
-        <Link href="/app/workspaces" className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Overview</Link>
-        <Link href="/app/workspaces/clients" className="rounded-xl px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">Clients</Link>
-        <Link href="/app/workspaces/projects" className="rounded-xl bg-slate-900 px-4 py-2 text-sm font-semibold text-white">Projects</Link>
+      <nav aria-label="Workspace navigation" className="flex overflow-x-auto border-b border-slate-200 bg-[color:var(--surface-muted)] px-3">
+        <Link href="/app/workspaces" className="border-b-2 border-transparent px-4 py-5 text-sm font-semibold text-slate-500 transition hover:border-slate-300 hover:text-slate-900">Overview</Link>
+        <Link href="/app/workspaces/clients" className="border-b-2 border-transparent px-4 py-5 text-sm font-semibold text-slate-500 transition hover:border-slate-300 hover:text-slate-900">Clients</Link>
+        <Link href="/app/workspaces/projects" aria-current="page" className="border-b-2 border-slate-900 px-4 py-5 text-sm font-semibold text-slate-950">Projects</Link>
       </nav>
 
       <PageHeader
@@ -120,44 +163,17 @@ export function WorkspaceProjects({ projects }: { projects: WorkspaceProjectList
       <SectionCard title="All projects" description="Each project opens into its own dedicated workspace.">
         <div className="space-y-4">
           {/* Search & Filters Controls */}
-          <div className="flex flex-col sm:flex-row gap-4 items-center justify-between bg-slate-50 border border-slate-200/60 p-4 rounded-2xl">
-            <div className="relative w-full sm:max-w-xs">
-              <input
-                type="text"
-                placeholder="Search projects..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-10 pr-4 py-2 text-sm rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-slate-800 transition"
-              />
-              <svg
-                className="absolute left-3.5 top-2.5 h-5 w-5 text-slate-400"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto shrink-0">
-
-              <div className="w-full sm:w-64 text-left">
-                <CheckboxDropdown
-                  label="Members"
-                  placeholder="Select members"
-                  selectedValues={memberFilter}
-                  onChange={setMemberFilter}
-                  options={memberOptions}
-                  clearable
-                />
-              </div>
-            </div>
-          </div>
+          <form onSubmit={applyFilters} className="grid gap-4 lg:grid-cols-3">
+            <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Search projects<input type="text" placeholder="Name or project code" value={searchInput} onChange={(event) => { setSearchInput(event.target.value); }} disabled={isPending} className="control-input normal-case tracking-normal font-medium" /></label>
+            <div className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500"><span>Members</span><div className="normal-case tracking-normal font-medium"><CheckboxDropdown label="" placeholder="Select members" selectedValues={memberInput} onChange={setMemberInput} options={memberOptions} clearable disabled={isPending} /></div></div>
+            <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Rows per page<select name="pageSize" defaultValue={String(meta.pageSize)} disabled={isPending} className="control-input normal-case tracking-normal font-medium"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+            <div className="flex items-end justify-end gap-3 lg:col-span-3"><button type="submit" disabled={isPending} className="btn-primary">{isPending ? 'Applying…' : 'Apply filters'}</button><button type="button" onClick={resetFilters} disabled={isPending} className="btn-secondary">Reset</button></div>
+          </form>
 
           {filteredProjects.length ? (
-            <div className="table-shell">
-              <table className="w-full min-w-[860px] text-left text-sm">
+            <div className="table-shell relative" aria-busy={isPending}>
+              <TableLoading pending={isPending} />
+              <table className={isPending ? 'w-full min-w-[860px] text-left text-sm opacity-50' : 'w-full min-w-[860px] text-left text-sm'}>
                 <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                   <tr>
                     <th className="px-5 py-3 font-semibold">Project</th>
@@ -210,7 +226,7 @@ export function WorkspaceProjects({ projects }: { projects: WorkspaceProjectList
                         {project.members.length ? (
                           <button
                             type="button"
-                            onClick={() => setMemberListProject(project)}
+                            onClick={() => { setMemberListProject(project); }}
                             className="flex items-center gap-2 hover:opacity-80 transition text-left"
                             title="Click to view all project members"
                           >
@@ -261,6 +277,14 @@ export function WorkspaceProjects({ projects }: { projects: WorkspaceProjectList
               </p>
             </div>
           )}
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-4 text-sm text-slate-600">
+            <p>{meta.total === 0 ? 'No projects to show' : `Showing ${(meta.page - 1) * meta.pageSize + 1}–${Math.min(meta.page * meta.pageSize, meta.total)} of ${meta.total}`}</p>
+            <div className="flex items-center gap-3">
+              <Link href={meta.page > 1 ? pageHref(meta.page - 1) : '#'} aria-disabled={isPending || meta.page <= 1} onClick={(event) => { if (isPending || meta.page <= 1) { event.preventDefault(); return; } event.preventDefault(); startTransition(() => { router.push(pageHref(meta.page - 1)); }); }} className="btn-secondary aria-disabled:pointer-events-none aria-disabled:opacity-50">Previous</Link>
+              <span>Page {meta.page} of {meta.totalPages}</span>
+              <Link href={meta.page < meta.totalPages ? pageHref(meta.page + 1) : '#'} aria-disabled={isPending || meta.page >= meta.totalPages} onClick={(event) => { if (isPending || meta.page >= meta.totalPages) { event.preventDefault(); return; } event.preventDefault(); startTransition(() => { router.push(pageHref(meta.page + 1)); }); }} className="btn-secondary aria-disabled:pointer-events-none aria-disabled:opacity-50">Next</Link>
+            </div>
+          </div>
         </div>
       </SectionCard>
 
@@ -268,7 +292,7 @@ export function WorkspaceProjects({ projects }: { projects: WorkspaceProjectList
         <Modal
           title={`${memberListProject.name} Members`}
           description="List of all employees added to this workspace project."
-          onClose={() => setMemberListProject(null)}
+          onClose={() => { setMemberListProject(null); }}
           variant="popup"
         >
           <div className="space-y-4 max-h-[400px] overflow-y-auto pr-1">
@@ -359,7 +383,7 @@ function Modal({
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => { e.stopPropagation(); }}
           >
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4 mb-4">
               <div className="space-y-1">

@@ -4,16 +4,22 @@ import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import { writeAuditEvent } from '@/shared/audit/audit-writer';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
-import { canCompleteExitCase, getExitCompletionBlockers } from '@/modules/exit-cases/exit-case-rules';
+import { canCompleteExitCase, getExitCompletionBlockers, getExitDateOrderErrors, getExitRetentionCancellationBlockers } from '@/modules/exit-cases/exit-case-rules';
 import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
 import { getExitDocumentPolicy } from '@/modules/exit-documents/exit-document-policy.service';
 import { getExitDocumentTypes } from '@/modules/exit-documents/exit-documents.service';
+import { normalizeExitReason } from '@/modules/exit-cases/exit-reasons';
 
 type ExitCaseContext = TenantScopedSession;
 
 const dateInput = z.string().date().or(z.string().datetime());
 const nullableDateInput = dateInput.nullable().optional();
-const reasonInput = z.string().trim().min(2).max(160);
+const reasonInput = z.string().trim().min(2).max(160).transform((value, context) => {
+  const normalized = normalizeExitReason(value);
+  if (normalized) return normalized;
+  context.addIssue({ code: z.ZodIssueCode.custom, message: 'Exit reason must be resignation, termination, or absconding' });
+  return z.NEVER;
+});
 const remarksInput = z.string().trim().max(2_000).nullable().optional();
 const retentionOutcomeInput = z.enum(['pending', 'retained', 'declined', 'not_applicable']).nullable().optional();
 const shortTextInput = z.string().trim().max(2_000).nullable().optional();
@@ -62,13 +68,22 @@ export const exitCaseFiltersSchema = z.object({
   departmentId: z.string().min(1).optional(),
   officeId: z.string().min(1).optional(),
   caseOwnerMembershipId: z.string().min(1).optional(),
-  exitReason: z.string().trim().min(1).max(160).optional(),
+  exitReason: reasonInput.optional(),
   status: z.nativeEnum(ExitCaseStatus).optional(),
   lwdFrom: dateInput.optional(),
   lwdTo: dateInput.optional()
 });
 
 const toDate = (value: string | null | undefined) => (value ? new Date(value) : null);
+const assertExitDateOrder = (input: Parameters<typeof getExitDateOrderErrors>[0]) => {
+  const errors = getExitDateOrderErrors(input);
+  const messages: Record<string, string> = {
+    proposed_lwd_before_resignation: 'Proposed last working day cannot be earlier than the resignation date',
+    confirmed_lwd_before_resignation: 'Confirmed last working day cannot be earlier than the resignation date',
+    interview_completed_before_appointment: 'Exit interview completion cannot be earlier than its appointment'
+  };
+  if (errors.length) throw new ValidationError(errors.map((error) => messages[error]).join('. '));
+};
 const employeeStatusForExitReason = (reason: string): EmploymentStatus => {
   const normalized = reason.trim().toLowerCase();
   if (
@@ -185,6 +200,22 @@ const findExitCaseOrThrow = async (exitCaseId: string, tenantId: string) => {
   return record;
 };
 
+export const getExitRetentionCancellationState = async (exitCaseId: string, tenantId: string, employeeId: string) => {
+  const [clearance, settlement, issuedDocumentCount, employee] = await Promise.all([
+    prisma.exitClearance.findFirst({ where: { exitCaseId, tenantId }, select: { status: true } }),
+    prisma.exitSettlement.findFirst({ where: { exitCaseId, tenantId }, select: { status: true } }),
+    prisma.exitDocument.count({ where: { exitCaseId, tenantId, status: 'issued' } }),
+    prisma.employee.findFirst({ where: { id: employeeId, tenantId }, select: { membership: { select: { status: true } } } })
+  ]);
+  const blockers = getExitRetentionCancellationBlockers({
+    clearanceComplete: clearance?.status === 'completed',
+    settlementApprovedOrPaid: settlement?.status === 'approved' || settlement?.status === 'paid',
+    issuedDocumentCount,
+    hrmsAccessDisabled: employee?.membership?.status === MembershipStatus.disabled
+  });
+  return { canCancel: blockers.length === 0, blockers };
+};
+
 const assertEligibleOwner = async (membershipId: string, tenantId: string) => {
   const owner = await prisma.membership.findFirst({
     where: { id: membershipId, tenantId, role: MembershipRole.tenant_admin, status: MembershipStatus.active, archivedAt: null },
@@ -236,10 +267,14 @@ export const listExitCases = async (tenantId: string, filters: z.input<typeof ex
 export const getExitCaseById = async (exitCaseId: string, tenantId: string, ctx: ExitCaseContext) => {
   ensureAdmin(ctx);
   ensureTenantScope(tenantId, ctx);
-  return formatExitCase(await findExitCaseOrThrow(exitCaseId, tenantId));
+  const record = await findExitCaseOrThrow(exitCaseId, tenantId);
+  return {
+    ...formatExitCase(record),
+    retentionCancellation: await getExitRetentionCancellationState(exitCaseId, tenantId, record.employeeId)
+  };
 };
 
-const supportsRetention = (exitReason: string) => exitReason.trim().toLowerCase() === 'resignation';
+const supportsRetention = (exitReason: string) => normalizeExitReason(exitReason) === 'resignation';
 
 export const listExitCaseAuditEvents = async (exitCaseId: string, tenantId: string, ctx: ExitCaseContext) => {
   ensureAdmin(ctx);
@@ -273,11 +308,12 @@ export const initiateExitCase = async (input: z.input<typeof createExitCaseSchem
   await assertEligibleOwner(initialOwnerMembershipId, parsed.tenantId);
   const existing = await prisma.exitCase.findFirst({ where: { tenantId: parsed.tenantId, employeeId: parsed.employeeId, status: { notIn: [ExitCaseStatus.completed, ExitCaseStatus.cancelled] } }, select: { id: true } });
   if (existing) throw new ConflictError('An open exit case already exists for this employee');
+  assertExitDateOrder({ resignationDate: toDate(parsed.resignationDate), proposedLastWorkingDay: toDate(parsed.proposedLastWorkingDay), confirmedLastWorkingDay: null, exitInterviewAt: null, exitInterviewCompletedAt: null });
 
   const record = await prisma.$transaction(async (tx) => {
     const created = await tx.exitCase.create({
       data: {
-        tenantId: parsed.tenantId, employeeId: parsed.employeeId, exitReason: parsed.exitReason.trim(),
+        tenantId: parsed.tenantId, employeeId: parsed.employeeId, exitReason: parsed.exitReason,
         resignationDate: toDate(parsed.resignationDate), noticePeriodDays: parsed.noticePeriodDays ?? null,
         proposedLastWorkingDay: toDate(parsed.proposedLastWorkingDay), noticeTreatment: parsed.noticeTreatment ?? 'normal', earlyReleaseReason: parsed.earlyReleaseReason?.trim() || null, retentionOutcome: supportsRetention(parsed.exitReason) ? 'pending' : 'not_applicable', remarks: parsed.remarks?.trim() || null,
         caseOwnerMembershipId: initialOwnerMembershipId
@@ -299,15 +335,26 @@ export const updateExitCase = async (exitCaseId: string, input: z.input<typeof u
   const parsed = updateExitCaseSchema.parse(input);
   const existing = await findExitCaseOrThrow(exitCaseId, parsed.tenantId);
   if (existing.status === ExitCaseStatus.completed || existing.status === ExitCaseStatus.cancelled) throw new ConflictError('Closed exit cases cannot be changed');
-  const nextExitReason = parsed.exitReason?.trim() ?? existing.exitReason;
+  const nextExitReason = parsed.exitReason ?? normalizeExitReason(existing.exitReason) ?? existing.exitReason;
+  const nextResignationDate = parsed.resignationDate === undefined ? existing.resignationDate : toDate(parsed.resignationDate);
+  const nextProposedLastWorkingDay = parsed.proposedLastWorkingDay === undefined ? existing.proposedLastWorkingDay : toDate(parsed.proposedLastWorkingDay);
+  const nextExitInterviewAt = parsed.exitInterviewAt === undefined ? existing.exitInterviewAt : toDate(parsed.exitInterviewAt);
+  const nextExitInterviewCompletedAt = parsed.exitInterviewCompletedAt === undefined ? existing.exitInterviewCompletedAt : toDate(parsed.exitInterviewCompletedAt);
+  assertExitDateOrder({ resignationDate: nextResignationDate, proposedLastWorkingDay: nextProposedLastWorkingDay, confirmedLastWorkingDay: existing.confirmedLastWorkingDay, exitInterviewAt: nextExitInterviewAt, exitInterviewCompletedAt: nextExitInterviewCompletedAt });
   const retentionAllowed = supportsRetention(nextExitReason);
   const nextRetentionOutcome = retentionAllowed ? parsed.retentionOutcome : 'not_applicable';
   const nextStatus = nextRetentionOutcome === 'retained' ? ExitCaseStatus.cancelled : parsed.status;
+  if (nextRetentionOutcome === 'retained') {
+    const cancellationState = await getExitRetentionCancellationState(existing.id, parsed.tenantId, existing.employeeId);
+    if (!cancellationState.canCancel) {
+      throw new ConflictError('This exit cannot be cancelled because final exit actions have already occurred. Use the approved retention-reversal process to restore access and reconcile clearance, settlement, and documents.');
+    }
+  }
   const updated = await prisma.$transaction(async (tx) => {
     const record = await tx.exitCase.update({
       where: { id: existing.id },
       data: {
-        exitReason: parsed.exitReason?.trim(), resignationDate: parsed.resignationDate === undefined ? undefined : toDate(parsed.resignationDate),
+        exitReason: parsed.exitReason, resignationDate: parsed.resignationDate === undefined ? undefined : toDate(parsed.resignationDate),
         noticePeriodDays: parsed.noticePeriodDays, noticeTreatment: parsed.noticeTreatment, earlyReleaseReason: parsed.earlyReleaseReason === undefined ? undefined : parsed.earlyReleaseReason?.trim() || null, proposedLastWorkingDay: parsed.proposedLastWorkingDay === undefined ? undefined : toDate(parsed.proposedLastWorkingDay),
         remarks: parsed.remarks === undefined ? undefined : parsed.remarks?.trim() || null, status: nextStatus,
         retentionOutcome: nextRetentionOutcome,
@@ -361,6 +408,7 @@ export const confirmExitCaseLwd = async (exitCaseId: string, tenantId: string, c
   const existing = await findExitCaseOrThrow(exitCaseId, tenantId);
   if (existing.status === ExitCaseStatus.completed || existing.status === ExitCaseStatus.cancelled) throw new ConflictError('Closed exit cases cannot be changed');
   const nextLwd = toDate(date)!;
+  assertExitDateOrder({ resignationDate: existing.resignationDate, proposedLastWorkingDay: existing.proposedLastWorkingDay, confirmedLastWorkingDay: nextLwd, exitInterviewAt: existing.exitInterviewAt, exitInterviewCompletedAt: existing.exitInterviewCompletedAt });
   const updated = await prisma.$transaction(async (tx) => {
     const record = await tx.exitCase.update({ where: { id: existing.id }, data: { confirmedLastWorkingDay: nextLwd, status: ExitCaseStatus.in_progress }, include: exitCaseInclude });
     await tx.employeeExitDetails.upsert({
@@ -430,7 +478,7 @@ export const completeExitCase = async (exitCaseId: string, tenantId: string, ctx
   const documentMap = new Map(documents.map((item) => [item.documentType, item.status]));
   const blockers = [
     !existing.confirmedLastWorkingDay ? 'confirmed_last_working_day' : null,
-    existing.exitReason === 'resignation' && !existing.exitInterviewCompletedAt ? 'exit_interview' : null,
+    normalizeExitReason(existing.exitReason) === 'resignation' && !existing.exitInterviewCompletedAt ? 'exit_interview' : null,
     clearance?.status !== 'completed' ? 'clearance' : null,
     employeeAccess?.membership?.status === MembershipStatus.active ? 'hrms_access' : null,
     !settlement || !['approved', 'paid'].includes(settlement.status) ? 'settlement_approval' : null,
@@ -473,5 +521,6 @@ export const completeExitCase = async (exitCaseId: string, tenantId: string, ctx
 
 export const exitCaseUtils = {
   canCompleteExitCase,
-  getExitCompletionBlockers
+  getExitCompletionBlockers,
+  getExitRetentionCancellationBlockers
 };
