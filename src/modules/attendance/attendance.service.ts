@@ -815,6 +815,30 @@ const formatCorrectionRequestDetail = (request: AttendanceCorrectionRequestRecor
   rejectedBy: formatCorrectionActor(request.rejectedBy)
 });
 
+const formatReviewableCorrectionRequestListItem = (request: {
+  id: string;
+  employee: {
+    id: string;
+    employeeCode: string | null;
+    displayName: string;
+  };
+  businessDateKey: string;
+  status: 'pending' | 'approved' | 'rejected';
+  submittedAt: Date;
+  employeeReason: string;
+  hrRemarks: string | null;
+  requestNumber: number;
+}) => ({
+  id: request.id,
+  employee: request.employee,
+  businessDateKey: request.businessDateKey,
+  status: request.status,
+  submittedAt: request.submittedAt.toISOString(),
+  employeeReason: request.employeeReason,
+  hrRemarks: request.hrRemarks,
+  requestNumber: request.requestNumber
+});
+
 const emptyCorrectionRequests: ReturnType<typeof formatCorrectionRequestSummary>[] = [];
 
 const attachCorrectionRequestsToAttendanceDay = <T extends ReturnType<typeof formatAttendanceDay>>(
@@ -6023,7 +6047,21 @@ export const listEmployeeAttendanceCorrectionRequests = async (
       employeeId: employee.id,
       businessDateKey: filters?.businessDateKey
     },
-    include: correctionRequestInclude,
+    select: {
+      id: true,
+      businessDateKey: true,
+      status: true,
+      submittedAt: true,
+      employeeReason: true,
+      hrRemarks: true,
+      employee: {
+        select: {
+          id: true,
+          employeeCode: true,
+          displayName: true
+        }
+      }
+    },
     orderBy: {
       submittedAt: 'desc'
     }
@@ -6098,7 +6136,21 @@ export const listReviewableAttendanceCorrectionRequests = async (
     where: {
       ...where
     },
-    include: correctionRequestInclude,
+    select: {
+      id: true,
+      businessDateKey: true,
+      status: true,
+      submittedAt: true,
+      employeeReason: true,
+      hrRemarks: true,
+      employee: {
+        select: {
+          id: true,
+          employeeCode: true,
+          displayName: true
+        }
+      }
+    },
     orderBy: {
       submittedAt: 'desc'
       },
@@ -6106,9 +6158,48 @@ export const listReviewableAttendanceCorrectionRequests = async (
       take: pageSize
   });
 
+  const requestGroups = Array.from(
+    new Map(
+      requests.map((request) => [
+        `${request.employee.id}:${request.businessDateKey}`,
+        { employeeId: request.employee.id, businessDateKey: request.businessDateKey }
+      ])
+    ).values()
+  );
+  const historyRequests = requestGroups.length
+    ? await prisma.attendanceCorrectionRequest.findMany({
+        where: {
+          tenantId: session.tenantId,
+          OR: requestGroups.map((group) => ({
+            employeeId: group.employeeId,
+            businessDateKey: group.businessDateKey
+          }))
+        },
+        select: {
+          id: true,
+          employeeId: true,
+          businessDateKey: true,
+          submittedAt: true
+        },
+        orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }]
+      })
+    : [];
+  const requestNumberById = new Map<string, number>();
+  const requestNumberByGroup = new Map<string, number>();
+
+  for (const historyRequest of historyRequests) {
+    const groupKey = `${historyRequest.employeeId}:${historyRequest.businessDateKey}`;
+    const nextNumber = (requestNumberByGroup.get(groupKey) ?? 0) + 1;
+    requestNumberByGroup.set(groupKey, nextNumber);
+    requestNumberById.set(historyRequest.id, nextNumber);
+  }
+
   return {
     requests: requests.map((request) =>
-      formatCorrectionRequestDetail(request as AttendanceCorrectionRequestRecord)
+      formatReviewableCorrectionRequestListItem({
+        ...request,
+        requestNumber: requestNumberById.get(request.id) ?? 1
+      })
     ),
     pagination: { page: normalizedPage, pageSize, total, totalPages },
     summary: {
@@ -6138,7 +6229,40 @@ export const getAttendanceCorrectionRequestForReview = async (
 
   await ensureAttendanceCorrectionReviewAuthority(session, request.employeeId);
 
-  return formatCorrectionRequestDetail(request as AttendanceCorrectionRequestRecord);
+  const historyRequests = await prisma.attendanceCorrectionRequest.findMany({
+    where: {
+      tenantId: session.tenantId,
+      employeeId: request.employeeId,
+      businessDateKey: request.businessDateKey
+    },
+    select: {
+      id: true,
+      businessDateKey: true,
+      status: true,
+      submittedAt: true,
+      employeeReason: true,
+      hrRemarks: true,
+      employee: {
+        select: {
+          id: true,
+          employeeCode: true,
+          displayName: true
+        }
+      }
+    },
+    orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }]
+  });
+  const history = historyRequests.map((historyRequest, index) => ({
+    ...formatReviewableCorrectionRequestListItem({
+      ...historyRequest,
+      requestNumber: index + 1
+    })
+  }));
+
+  return {
+    ...formatCorrectionRequestDetail(request as AttendanceCorrectionRequestRecord),
+    history
+  };
 };
 
 export const approveAttendanceCorrectionRequest = async (

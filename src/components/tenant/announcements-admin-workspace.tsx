@@ -1,11 +1,13 @@
 'use client';
 
 import { AnnouncementStatus, AnnouncementType } from '@prisma/client';
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AnnouncementRichTextEditor } from '@/components/tenant/announcement-rich-text-editor';
 import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { SectionCard } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { TableLoading } from '@/components/ui/table-loading';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { formatDisplayDateTime } from '@/shared/config/date-display';
 
@@ -89,6 +91,29 @@ type AdminWorkspaceProps = {
   initialData: ListResponse;
 };
 
+type AnnouncementListFilters = {
+  search: string;
+  status: string;
+  announcementType: string;
+};
+
+const parseAnnouncementListState = (
+  searchParams: { get: (name: string) => string | null },
+  fallbackPage: number,
+  fallbackPageSize: number
+) => ({
+  filters: {
+    search: searchParams.get('search') ?? '',
+    status: searchParams.get('status') ?? '',
+    announcementType: searchParams.get('announcementType') ?? ''
+  },
+  page: Math.max(1, Number(searchParams.get('page') ?? fallbackPage) || fallbackPage),
+  pageSize: Math.min(
+    50,
+    Math.max(1, Number(searchParams.get('pageSize') ?? fallbackPageSize) || fallbackPageSize)
+  )
+});
+
 type DepartmentOption = {
   id: string;
   name: string;
@@ -134,6 +159,9 @@ type DrawerConfirmAction =
     }
   | {
       kind: 'close';
+    }
+  | {
+      kind: 'reset';
     };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -342,6 +370,14 @@ const getFocusedEditAction = (
 };
 
 export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps) {
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const initialListState = parseAnnouncementListState(
+    searchParams,
+    initialData.pagination.page,
+    initialData.pagination.pageSize
+  );
   const { settings: dateDisplaySettings, dateTimeHint } = useTenantDateTimeFormat();
   const formatDateTime = (value: string | null) =>
     formatDisplayDateTime(value, '--', dateDisplaySettings);
@@ -351,16 +387,16 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
       <p className="mt-1 text-xs text-[color:var(--text-muted)]">Format: {dateTimeHint}</p>
     </div>
   );
-  const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
-  const [filters, setFilters] = useState({
-    search: '',
-    status: '',
-    announcementType: ''
-  });
-  const [page, setPage] = useState(initialData.pagination.page);
-  const [pageSize, setPageSize] = useState(initialData.pagination.pageSize);
-  const [pageSizeMode, setPageSizeMode] = useState<'preset' | 'custom'>('preset');
-  const [customPageSize, setCustomPageSize] = useState(String(initialData.pagination.pageSize));
+  const PAGE_SIZE_OPTIONS = [10, 25, 30, 50] as const;
+  const [filters, setFilters] = useState<AnnouncementListFilters>(initialListState.filters);
+  const [page, setPage] = useState(initialListState.page);
+  const [pageSize, setPageSize] = useState(initialListState.pageSize);
+  const [pageSizeMode, setPageSizeMode] = useState<'preset' | 'custom'>(
+    PAGE_SIZE_OPTIONS.includes(initialListState.pageSize as (typeof PAGE_SIZE_OPTIONS)[number])
+      ? 'preset'
+      : 'custom'
+  );
+  const [customPageSize, setCustomPageSize] = useState(String(initialListState.pageSize));
   const [data, setData] = useState<ListResponse>(initialData);
   const [selectedId, setSelectedId] = useState<string | null>(
     initialData.announcements[0]?.id ?? null
@@ -389,11 +425,20 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
   const [recipientListExpanded, setRecipientListExpanded] = useState(false);
   const [excludedEmployeeIds, setExcludedEmployeeIds] = useState<string[]>([]);
   const [drawerConfirmAction, setDrawerConfirmAction] = useState<DrawerConfirmAction | null>(null);
+  const [actionConfirm, setActionConfirm] = useState<EditAction | null>(null);
   const [formErrors, setFormErrors] = useState<FormValidationErrors>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [listLoading, setListLoading] = useState(false);
+  const [operationLoading, setOperationLoading] = useState(false);
   const [pending, startTransition] = useTransition();
+  const lastAppliedUrlQuery = useRef<string | null>(null);
+  const listRequestId = useRef(0);
+  const detailRequestId = useRef(0);
+  const detailCloseButtonRef = useRef<HTMLButtonElement | null>(null);
+  const detailReturnFocusRef = useRef<HTMLElement | null>(null);
+  const formCloseButtonRef = useRef<HTMLButtonElement | null>(null);
+  const formReturnFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     startTransition(async () => {
@@ -431,10 +476,11 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
 
   const reloadList = (
     targetId?: string | null,
-    filterOverrides?: { search: string; status: string; announcementType: string },
+    filterOverrides?: AnnouncementListFilters,
     pageOverride?: number,
     pageSizeOverride?: number
   ) => {
+    const requestId = ++listRequestId.current;
     setListLoading(true);
     startTransition(async () => {
       try {
@@ -456,6 +502,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         const response = await requestJson<ListResponse>(
           `/api/tenant/announcements?${query.toString()}`
         );
+        if (requestId !== listRequestId.current) return;
         setData(response);
         const nextId = targetId ?? selectedId;
         if (!nextId) {
@@ -467,27 +514,76 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
       } catch (loadError) {
         setError(loadError instanceof Error ? loadError.message : 'Unable to load announcements');
       } finally {
-        setListLoading(false);
+        if (requestId === listRequestId.current) setListLoading(false);
       }
     });
   };
 
+  const updateListUrl = (
+    nextFilters: AnnouncementListFilters,
+    nextPage: number,
+    nextPageSize: number
+  ) => {
+    const nextParams = new URLSearchParams();
+    if (nextFilters.search.trim()) nextParams.set('search', nextFilters.search.trim());
+    if (nextFilters.status) nextParams.set('status', nextFilters.status);
+    if (nextFilters.announcementType) {
+      nextParams.set('announcementType', nextFilters.announcementType);
+    }
+    nextParams.set('page', String(nextPage));
+    nextParams.set('pageSize', String(nextPageSize));
+
+    const nextQuery = nextParams.toString();
+    lastAppliedUrlQuery.current = nextQuery;
+    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
+  };
+
+  const navigateList = (
+    nextFilters: AnnouncementListFilters,
+    nextPage: number,
+    nextPageSize: number
+  ) => {
+    setFilters(nextFilters);
+    setPage(nextPage);
+    setPageSize(nextPageSize);
+    setCustomPageSize(String(nextPageSize));
+    updateListUrl(nextFilters, nextPage, nextPageSize);
+    reloadList(undefined, nextFilters, nextPage, nextPageSize);
+  };
+
   useEffect(() => {
-    if (page === initialData.pagination.page && pageSize === initialData.pagination.pageSize) {
+    const queryString = searchParams.toString();
+    if (lastAppliedUrlQuery.current === queryString) {
       return;
     }
-    reloadList(undefined, undefined, page, pageSize);
+    lastAppliedUrlQuery.current = queryString;
+    const nextState = parseAnnouncementListState(
+      searchParams,
+      initialData.pagination.page,
+      initialData.pagination.pageSize
+    );
+    setFilters(nextState.filters);
+    setPage(nextState.page);
+    setPageSize(nextState.pageSize);
+    setCustomPageSize(String(nextState.pageSize));
+    setPageSizeMode(
+      PAGE_SIZE_OPTIONS.includes(nextState.pageSize as (typeof PAGE_SIZE_OPTIONS)[number])
+        ? 'preset'
+        : 'custom'
+    );
+    if (queryString) {
+      reloadList(undefined, nextState.filters, nextState.page, nextState.pageSize);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize]);
+  }, [searchParams.toString()]);
 
   const applyPageSize = (nextSize: number) => {
-    const sanitized = Math.min(1000, Math.max(1, Number.isFinite(nextSize) ? nextSize : 10));
-    setPageSize(sanitized);
-    setCustomPageSize(String(sanitized));
-    setPage(1);
+    const sanitized = Math.min(50, Math.max(1, Number.isFinite(nextSize) ? nextSize : 10));
+    navigateList(filters, 1, sanitized);
   };
 
   const loadDetail = (announcementId: string) => {
+    const requestId = ++detailRequestId.current;
     setDetailPending(true);
     startTransition(async () => {
       try {
@@ -495,21 +591,29 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         const response = await requestJson<DetailResponse>(
           `/api/tenant/announcements/${announcementId}`
         );
+        if (requestId !== detailRequestId.current) return;
         setDetail(response);
       } catch (detailError) {
+        if (requestId !== detailRequestId.current) return;
         setDetail(null);
         setError(
           detailError instanceof Error ? detailError.message : 'Unable to load announcement detail'
         );
       } finally {
-        setDetailPending(false);
-        setViewPendingAnnouncementId(null);
+        if (requestId === detailRequestId.current) {
+          setDetailPending(false);
+          setViewPendingAnnouncementId(null);
+        }
       }
     });
   };
 
   const openDetail = (announcementId: string) => {
+    detailReturnFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
     setSelectedId(announcementId);
+    setDetail(null);
     setFormDrawerOpen(false);
     setDetailOpen(true);
     setViewPendingAnnouncementId(announcementId);
@@ -518,17 +622,65 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
 
   const closeDetail = () => {
     setDetailOpen(false);
+    detailReturnFocusRef.current?.focus();
+    detailReturnFocusRef.current = null;
   };
+
+  useEffect(() => {
+    if (!detailOpen) {
+      return;
+    }
+
+    detailCloseButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' || event.key === 'Esc' || event.code === 'Escape') {
+        closeDetail();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+    // closeDetail intentionally uses refs only and does not need to trigger this effect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailOpen]);
 
   const closeFormDrawer = () => {
     setFormDrawerOpen(false);
     setError(null);
     setDrawerConfirmAction(null);
+    formReturnFocusRef.current?.focus();
+    formReturnFocusRef.current = null;
   };
 
   const requestCloseFormDrawer = () => {
     setDrawerConfirmAction({ kind: 'close' });
   };
+
+  const requestResetForm = () => {
+    setDrawerConfirmAction({ kind: 'reset' });
+  };
+
+  useEffect(() => {
+    if (!formDrawerOpen) {
+      return;
+    }
+
+    formCloseButtonRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' || event.key === 'Esc' || event.code === 'Escape') {
+        requestCloseFormDrawer();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+    // requestCloseFormDrawer only updates local state and is intentionally excluded.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [formDrawerOpen]);
 
   const requestSubmitForm = (mode: 'create' | 'update') => {
     setDrawerConfirmAction({ kind: 'submit', mode });
@@ -547,10 +699,18 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
       return;
     }
 
+    if (action.kind === 'reset') {
+      resetForm();
+      return;
+    }
+
     createOrUpdate(action.mode);
   };
 
   const openCreateDrawer = () => {
+    formReturnFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
     resetForm();
     setFormMode('create');
     setFormDrawerOpen(true);
@@ -577,6 +737,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
   };
 
   const createOrUpdate = (mode: 'create' | 'update') => {
+    setOperationLoading(true);
     startTransition(async () => {
       setError(null);
       setStatusMessage(null);
@@ -657,6 +818,8 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         reloadList(response.announcement.id);
       } catch (submitError) {
         setError(submitError instanceof Error ? submitError.message : 'Unable to save announcement');
+      } finally {
+        setOperationLoading(false);
       }
     });
   };
@@ -668,6 +831,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
       setError('Select an announcement first.');
       return;
     }
+    setOperationLoading(true);
     startTransition(async () => {
       setError(null);
       setStatusMessage(null);
@@ -737,8 +901,27 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         reloadList(null);
       } catch (actionError) {
         setError(actionError instanceof Error ? actionError.message : 'Unable to apply action');
+      } finally {
+        setOperationLoading(false);
       }
     });
+  };
+
+  const requestActionConfirmation = (action: EditAction) => {
+    if (!selectedId) {
+      setError('Select an announcement first.');
+      return;
+    }
+    setActionConfirm(action);
+  };
+
+  const confirmAction = () => {
+    if (!actionConfirm) {
+      return;
+    }
+    const action = actionConfirm;
+    setActionConfirm(null);
+    runAction(action);
   };
 
   const loadIntoForm = () => {
@@ -746,6 +929,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
       return;
     }
     const item = detail.announcement;
+    formReturnFocusRef.current = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
     const audienceByType = {
       department: [] as string[],
       designation: [] as string[],
@@ -1041,14 +1227,18 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               onClick={() => {
                 openCreateDrawer();
               }}
-              disabled={pending}
+              disabled={pending || listLoading || operationLoading}
             >
             Add Announcement
           </button>
         }
       >
         <div className="grid gap-3 md:grid-cols-3">
+          <label htmlFor="announcement-search" className="sr-only">
+            Search announcements
+          </label>
           <input
+            id="announcement-search"
             value={filters.search}
             onChange={(event) => {
               setFilters((current) => ({ ...current, search: event.target.value }));
@@ -1056,7 +1246,11 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             placeholder="Search title, subject, content"
             className="control-input"
           />
+          <label htmlFor="announcement-status-filter" className="sr-only">
+            Filter by status
+          </label>
           <select
+            id="announcement-status-filter"
             value={filters.status}
             onChange={(event) => {
               setFilters((current) => ({ ...current, status: event.target.value }));
@@ -1070,7 +1264,11 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               </option>
             ))}
           </select>
+          <label htmlFor="announcement-type-filter" className="sr-only">
+            Filter by announcement type
+          </label>
           <select
+            id="announcement-type-filter"
             value={filters.announcementType}
             onChange={(event) => {
               setFilters((current) => ({ ...current, announcementType: event.target.value }));
@@ -1084,7 +1282,11 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               </option>
             ))}
           </select>
+          <label htmlFor="announcement-page-size" className="sr-only">
+            Rows per page
+          </label>
           <select
+            id="announcement-page-size"
             value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}
             onChange={(event) => {
               const value = event.target.value;
@@ -1097,6 +1299,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             }}
             className="control-input"
             title="Rows per page"
+            disabled={listLoading}
           >
             {PAGE_SIZE_OPTIONS.map((option) => (
               <option key={option} value={option}>
@@ -1107,9 +1310,10 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
           </select>
           {pageSizeMode === 'custom' ? (
             <input
+              id="announcement-custom-page-size"
               type="number"
               min={1}
-              max={1000}
+              max={50}
               value={customPageSize}
               onChange={(event) => {
                 setCustomPageSize(event.target.value);
@@ -1124,8 +1328,10 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 }
               }}
               className="control-input"
-              placeholder="1-1000"
+              placeholder="1-50"
               title="Custom rows per page"
+              aria-label="Custom rows per page"
+              disabled={listLoading}
             />
           ) : null}
         </div>
@@ -1134,11 +1340,10 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
           <button
             type="button"
             onClick={() => {
-              setPage(1);
-              reloadList(undefined, undefined, 1, pageSize);
+              navigateList(filters, 1, pageSize);
             }}
             className={`btn-secondary ${pressableButtonClass}`}
-            disabled={pending}
+            disabled={listLoading}
           >
             Search
           </button>
@@ -1150,19 +1355,18 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 status: '',
                 announcementType: ''
               };
-              setFilters(clearedFilters);
-              setPage(1);
-              reloadList(undefined, clearedFilters, 1, pageSize);
+              navigateList(clearedFilters, 1, pageSize);
             }}
             className={`btn-secondary ${pressableButtonClass}`}
-            disabled={pending}
+            disabled={listLoading}
           >
             Reset Filters
           </button>
         </div>
 
         <div className="table-shell mt-6">
-          <div className="table-grid-header sticky top-0 z-20 bg-white lg:grid-cols-[1.4fr_0.8fr_0.7fr_0.9fr_0.9fr_0.7fr_0.55fr]">
+          <div className="table-grid-header sticky top-0 z-20 bg-white lg:grid-cols-[0.35fr_1.4fr_0.8fr_0.7fr_0.9fr_0.9fr_0.7fr_0.55fr]">
+            <span>#</span>
             <span>Announcement</span>
             <span>Type</span>
             <span>Status</span>
@@ -1171,38 +1375,23 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             <span>Active</span>
             <span>View</span>
           </div>
-          <div className="max-h-[68vh] overflow-y-auto">
-            {listLoading ? (
-              Array.from({ length: 6 }).map((_, rowIndex) => (
-                <div
-                  key={`announcement-skeleton-${String(rowIndex)}`}
-                  className="table-grid-row items-start lg:grid-cols-[1.4fr_0.8fr_0.7fr_0.9fr_0.9fr_0.7fr_0.55fr]"
-                >
-                  <div className="space-y-2">
-                    <div className="h-4 w-3/4 animate-pulse rounded bg-slate-200" />
-                    <div className="h-3 w-2/3 animate-pulse rounded bg-slate-100" />
-                  </div>
-                  <div className="h-6 w-20 animate-pulse rounded-full bg-slate-100" />
-                  <div className="h-6 w-16 animate-pulse rounded-full bg-slate-100" />
-                  <div className="h-4 w-24 animate-pulse rounded bg-slate-100" />
-                  <div className="h-4 w-24 animate-pulse rounded bg-slate-100" />
-                  <div className="h-6 w-10 animate-pulse rounded-full bg-slate-100" />
-                  <div className="h-9 w-9 animate-pulse rounded-full bg-slate-100" />
-                </div>
-              ))
-            ) : data.announcements.length === 0 ? (
+          <div className="relative max-h-[68vh] overflow-y-auto" aria-busy={listLoading}>
+            {data.announcements.length === 0 ? (
               <div className="px-5 py-10 text-sm text-[color:var(--text-muted)]">
                 No announcements found.
               </div>
             ) : (
-              data.announcements.map((item) => (
+              data.announcements.map((item, itemIndex) => (
                 <div
                   key={item.id}
                   className={[
-                    'table-grid-row items-start lg:grid-cols-[1.4fr_0.8fr_0.7fr_0.9fr_0.9fr_0.7fr_0.55fr]',
+                    'table-grid-row items-start lg:grid-cols-[0.35fr_1.4fr_0.8fr_0.7fr_0.9fr_0.9fr_0.7fr_0.55fr]',
                     selectedId === item.id ? 'bg-[color:var(--brand-soft)]' : ''
                   ].join(' ')}
                 >
+                  <div className="text-sm text-[color:var(--text-muted)]">
+                    {(data.pagination.page - 1) * data.pagination.pageSize + itemIndex + 1}
+                  </div>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900">{item.title}</p>
                     <p className="mt-1 line-clamp-1 text-sm text-[color:var(--text-muted)]">{item.subject}</p>
@@ -1220,7 +1409,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                       onClick={() => {
                         openDetail(item.id);
                       }}
-                      disabled={viewPendingAnnouncementId === item.id}
+                      disabled={listLoading || viewPendingAnnouncementId === item.id}
                       className={[
                         'btn-secondary !rounded-full !px-3 !py-2',
                         pressableButtonClass,
@@ -1235,6 +1424,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 </div>
               ))
             )}
+            <TableLoading pending={listLoading} />
           </div>
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
@@ -1246,9 +1436,10 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             <button
               type="button"
               onClick={() => {
-                setPage((current) => Math.max(1, current - 1));
+                navigateList(filters, Math.max(1, data.pagination.page - 1), pageSize);
               }}
-              disabled={pending || data.pagination.page <= 1}
+              disabled={listLoading || data.pagination.page <= 1}
+              aria-label="Go to previous announcements page"
               className={`btn-secondary ${pressableButtonClass}`}
             >
               Previous
@@ -1256,9 +1447,14 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
             <button
               type="button"
               onClick={() => {
-                setPage((current) => Math.min(data.pagination.totalPages, current + 1));
+                navigateList(
+                  filters,
+                  Math.min(data.pagination.totalPages, data.pagination.page + 1),
+                  pageSize
+                );
               }}
-              disabled={pending || data.pagination.page >= data.pagination.totalPages}
+              disabled={listLoading || data.pagination.page >= data.pagination.totalPages}
+              aria-label="Go to next announcements page"
               className={`btn-secondary ${pressableButtonClass}`}
             >
               Next
@@ -1277,7 +1473,15 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               requestCloseFormDrawer();
             }}
           />
-          <aside className="app-drawer-panel">
+          <aside
+            className="app-drawer-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label={formMode === 'create' ? 'Add announcement' : 'Edit announcement'}
+            aria-busy={operationLoading}
+            tabIndex={-1}
+          >
+            <TableLoading pending={operationLoading} />
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Announcement form</p>
@@ -1286,6 +1490,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 </h2>
               </div>
               <button
+                ref={formCloseButtonRef}
                 type="button"
                 className={`btn-secondary ${pressableButtonClass}`}
                 onClick={() => {
@@ -1303,7 +1508,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 onClick={() => {
                   requestSubmitForm('create');
                 }}
-                disabled={pending}
+                disabled={pending || operationLoading}
               >
                 Create
               </button>
@@ -1313,7 +1518,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 onClick={() => {
                   requestSubmitForm('update');
                 }}
-                disabled={!selectedId || pending}
+                disabled={!selectedId || pending || operationLoading}
               >
                 Update Selected
               </button>
@@ -1321,9 +1526,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="button"
                 className={`btn-secondary ${pressableButtonClass}`}
                 onClick={() => {
-                  resetForm();
+                  requestResetForm();
                 }}
-                disabled={pending}
+                disabled={pending || operationLoading}
               >
                 Reset Form
               </button>
@@ -2044,6 +2249,8 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         title={
           drawerConfirmAction?.kind === 'close'
             ? 'Discard announcement changes?'
+            : drawerConfirmAction?.kind === 'reset'
+              ? 'Reset announcement form?'
             : formMode === 'create'
               ? 'Create this announcement?'
               : 'Update this announcement?'
@@ -2052,6 +2259,10 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
           drawerConfirmAction?.kind === 'close' ? (
             <>
               This will close the announcement drawer and any unsaved changes will be lost.
+            </>
+          ) : drawerConfirmAction?.kind === 'reset' ? (
+            <>
+              This will clear the current announcement form and any unsaved changes will be lost.
             </>
           ) : (
             <>
@@ -2072,6 +2283,8 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         confirmLabel={
           drawerConfirmAction?.kind === 'close'
             ? 'Discard changes'
+            : drawerConfirmAction?.kind === 'reset'
+              ? 'Reset form'
             : formMode === 'create'
               ? 'Create announcement'
               : 'Update announcement'
@@ -2084,8 +2297,69 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
         }}
       />
 
-      {!formDrawerOpen && statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
-      {!formDrawerOpen && error ? <p className="feedback-error">{error}</p> : null}
+      <ConfirmModal
+        open={actionConfirm !== null}
+        title={
+          actionConfirm === 'delete'
+            ? 'Delete announcement?'
+            : actionConfirm === 'archive'
+              ? 'Archive announcement?'
+              : actionConfirm === 'activate'
+                ? 'Activate announcement?'
+                : actionConfirm === 'deactivate'
+                  ? 'Deactivate announcement?'
+                  : actionConfirm === 'schedule'
+                    ? 'Schedule announcement?'
+                    : 'Publish announcement?'
+        }
+        message={
+          actionConfirm === 'delete'
+            ? 'The announcement will be removed from the active list.'
+            : actionConfirm === 'archive'
+              ? 'The announcement will be archived and no longer appear in the active list.'
+              : actionConfirm === 'activate'
+                ? 'The announcement will be activated for its configured audience.'
+                : actionConfirm === 'deactivate'
+                  ? 'The announcement will be deactivated.'
+                  : actionConfirm === 'schedule'
+                    ? 'Confirm the publish and expiry dates before scheduling this announcement.'
+                    : 'Confirm that this announcement is ready to publish.'
+        }
+        confirmLabel={
+          actionConfirm === 'delete'
+            ? 'Delete announcement'
+            : actionConfirm === 'archive'
+              ? 'Archive announcement'
+              : actionConfirm === 'activate'
+                ? 'Activate announcement'
+                : actionConfirm === 'deactivate'
+                  ? 'Deactivate announcement'
+                  : actionConfirm === 'schedule'
+                    ? 'Schedule announcement'
+                    : 'Publish announcement'
+        }
+        confirmButtonClassName={
+          actionConfirm === 'delete' || actionConfirm === 'archive'
+            ? 'btn-danger'
+            : 'btn-primary'
+        }
+        pending={pending || operationLoading}
+        onConfirm={confirmAction}
+        onCancel={() => {
+          setActionConfirm(null);
+        }}
+      />
+
+      {!formDrawerOpen && statusMessage ? (
+        <p className="feedback-success" role="status" aria-live="polite">
+          {statusMessage}
+        </p>
+      ) : null}
+      {!formDrawerOpen && error ? (
+        <p className="feedback-error" role="alert" aria-live="assertive">
+          {error}
+        </p>
+      ) : null}
 
       {detailOpen ? (
         <>
@@ -2097,7 +2371,15 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
               closeDetail();
             }}
           />
-          <aside className="app-drawer-panel">
+          <aside
+            className="app-drawer-panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Announcement detail"
+            aria-busy={detailPending || operationLoading}
+            tabIndex={-1}
+          >
+            <TableLoading pending={operationLoading} />
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="section-label">Announcement detail</p>
@@ -2111,6 +2393,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 ) : null}
               </div>
               <button
+                ref={detailCloseButtonRef}
                 type="button"
                 onClick={() => {
                   closeDetail();
@@ -2128,7 +2411,7 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 onClick={() => {
                   loadIntoForm();
                 }}
-                disabled={!detail || pending}
+                disabled={!detail || pending || operationLoading || detailPending}
               >
                 Edit in Form
               </button>
@@ -2136,9 +2419,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="button"
                 className={`${focusedEditAction === 'publish' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
                 onClick={() => {
-                  runAction('publish');
+                  requestActionConfirmation('publish');
                 }}
-                disabled={!selectedId || pending}
+                disabled={!selectedId || pending || operationLoading || detailPending}
               >
                 Publish
               </button>
@@ -2146,9 +2429,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="button"
                 className={`${focusedEditAction === 'schedule' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
                 onClick={() => {
-                  runAction('schedule');
+                  requestActionConfirmation('schedule');
                 }}
-                disabled={!selectedId || pending}
+                disabled={!selectedId || pending || operationLoading || detailPending}
               >
                 Schedule
               </button>
@@ -2156,9 +2439,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="button"
                 className={`${focusedEditAction === 'archive' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
                 onClick={() => {
-                  runAction('archive');
+                  requestActionConfirmation('archive');
                 }}
-                disabled={!selectedId || pending}
+                disabled={!selectedId || pending || operationLoading || detailPending}
               >
                 Archive
               </button>
@@ -2166,9 +2449,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="button"
                 className={`${focusedEditAction === 'activate' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
                 onClick={() => {
-                  runAction('activate');
+                  requestActionConfirmation('activate');
                 }}
-                disabled={!selectedId || pending}
+                disabled={!selectedId || pending || operationLoading || detailPending}
               >
                 Activate
               </button>
@@ -2176,9 +2459,9 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="button"
                 className={`${focusedEditAction === 'deactivate' ? 'btn-primary' : 'btn-secondary'} ${pressableButtonClass}`}
                 onClick={() => {
-                  runAction('deactivate');
+                  requestActionConfirmation('deactivate');
                 }}
-                disabled={!selectedId || pending}
+                disabled={!selectedId || pending || operationLoading || detailPending}
               >
                 Deactivate
               </button>
@@ -2186,16 +2469,18 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
                 type="button"
                 className={`btn-secondary ${pressableButtonClass}`}
                 onClick={() => {
-                  runAction('delete');
+                  requestActionConfirmation('delete');
                 }}
-                disabled={!selectedId || pending}
+                disabled={!selectedId || pending || operationLoading || detailPending}
               >
                 Delete
               </button>
             </div>
 
             {detailPending ? (
-              <div className="mt-6 text-sm text-[color:var(--text-muted)]">Loading announcement details...</div>
+              <div className="relative mt-6 min-h-24" aria-busy="true">
+                <TableLoading pending />
+              </div>
             ) : !detail ? (
               <div className="mt-6 text-sm text-[color:var(--text-muted)]">No detail found for this announcement.</div>
             ) : (
@@ -2236,7 +2521,12 @@ export function AnnouncementsAdminWorkspace({ initialData }: AdminWorkspaceProps
 
                 <div className="surface-card p-5">
                   <p className="text-sm font-semibold text-slate-900">Activity History</p>
-                  <div className="mt-3 space-y-2">
+                  <div
+                    className={[
+                      'mt-3 space-y-2',
+                      detail.activities.length >= 3 ? 'max-h-72 overflow-y-auto pr-2' : ''
+                    ].join(' ')}
+                  >
                     {detail.activities.length === 0 ? (
                       <p className="text-sm text-[color:var(--text-muted)]">No activity yet.</p>
                     ) : (
