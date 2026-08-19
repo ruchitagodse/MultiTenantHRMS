@@ -533,6 +533,25 @@ textarea {
   }
 }
 
+.modal-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(148 163 184 / 0.8) transparent;
+}
+
+.modal-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.modal-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.modal-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgb(148 163 184 / 0.8);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .birthday-petal,
   .anniversary-confetti {
