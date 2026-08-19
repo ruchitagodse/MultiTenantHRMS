@@ -651,6 +651,9 @@ export function AttendanceCorrectionReviewWorkspace({
               </button>
             </div>
 
+            {error ? <p className="feedback-error mb-4">{error}</p> : null}
+            {statusMessage ? <p className="feedback-success mb-4">{statusMessage}</p> : null}
+
             {(
               detailLoading ? (
                 <div className="relative mt-5 min-h-64 rounded-[1.25rem] border border-[color:var(--border)] bg-white">

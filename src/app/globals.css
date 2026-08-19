@@ -363,6 +363,24 @@ textarea {
   .app-drawer-panel {
     @apply fixed inset-y-0 right-0 z-50 w-full max-w-2xl overflow-y-auto border-l bg-white px-6 py-6 shadow-2xl sm:px-8;
     border-color: var(--border);
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  .app-drawer-panel::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .app-drawer-panel::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .app-drawer-panel::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+    background-color: var(--border-strong);
   }
 
   .story-composer-drawer {

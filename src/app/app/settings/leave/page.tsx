@@ -1,4 +1,4 @@
-import { LeaveSettingsManager } from '@/components/tenant/leave-settings-manager';
+import { LeaveSettingsManager } from '@/components/tenant/leave/leave-settings-manager';
 import { TenantSettingsWorkspace } from '@/components/tenant/settings-workspace';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';

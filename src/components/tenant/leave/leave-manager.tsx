@@ -3,9 +3,14 @@
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
-import { SectionCard, StatCard } from '@/components/ui/workspace-primitives';
-import { LeaveAccrualManager } from '@/components/tenant/leave-accrual-manager';
+import { SectionCard } from '@/components/ui/workspace-primitives';
+import { TableLoading } from '@/components/ui/table-loading';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { LeaveAccrualManager } from '@/components/tenant/leave/leave-accrual-manager';
+import { LeaveWorkspaceTabs } from '@/components/tenant/leave/leave-workspace-tabs';
+import { LeaveRequestKpis } from '@/components/tenant/leave/leave-request-kpis';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
 type LeaveRequest = {
@@ -19,6 +24,11 @@ type LeaveRequest = {
   status: 'pending' | 'approved' | 'declined' | 'cancelled';
   reviewReason: string | null;
   createdAt: string;
+  createdByMembership?: {
+    role: string;
+    displayName: string;
+    email: string;
+  } | null;
   cancelledAt?: string | null;
   cancelReason?: string | null;
   cancelSource?: 'employee' | 'manager' | 'hr_admin' | null;
@@ -34,12 +44,14 @@ type LeaveRequest = {
       label: string;
       required: boolean;
       reviewReason: string | null;
+      reviewedAt?: string | null;
     };
     hr: {
       status: 'not_required' | 'waiting' | 'pending' | 'approved' | 'declined';
       label: string;
       required: boolean;
       reviewReason: string | null;
+      reviewedAt?: string | null;
     };
   };
   employee: {
@@ -109,10 +121,59 @@ type FiltersState = {
   leaveType: string;
 };
 
+type LeaveUrlState = {
+  tab: 'requests' | 'accrual';
+  filters: FiltersState;
+  page: number;
+  pageSize: number;
+  sort: 'createdAt' | 'startDate' | 'status';
+  sortDirection: 'asc' | 'desc';
+};
+
 const DEFAULT_FILTERS: FiltersState = {
   search: '',
-  status: '',
+  status: 'pending',
   leaveType: ''
+};
+
+const DEFAULT_LEAVE_URL_STATE: LeaveUrlState = {
+  tab: 'requests',
+  filters: DEFAULT_FILTERS,
+  page: 1,
+  pageSize: 25,
+  sort: 'createdAt',
+  sortDirection: 'desc'
+};
+
+const parseLeaveUrlState = (searchParams: { get(name: string): string | null }): LeaveUrlState => {
+  const tab = searchParams.get('tab');
+  const status = searchParams.get('status');
+  const page = Number(searchParams.get('page'));
+  const pageSize = Number(searchParams.get('pageSize'));
+  const sort = searchParams.get('sort');
+  const sortDirection = searchParams.get('sortDirection');
+
+  return {
+    tab: tab === 'accrual' ? 'accrual' : DEFAULT_LEAVE_URL_STATE.tab,
+    filters: {
+      search: searchParams.get('search') ?? DEFAULT_FILTERS.search,
+      status:
+        status === 'pending' ||
+        status === 'approved' ||
+        status === 'declined' ||
+        status === 'cancelled'
+          ? status
+          : DEFAULT_FILTERS.status,
+      leaveType: searchParams.get('leaveType') ?? DEFAULT_FILTERS.leaveType
+    },
+    page: Number.isInteger(page) && page > 0 ? page : DEFAULT_LEAVE_URL_STATE.page,
+    pageSize: [10, 25, 50].includes(pageSize) ? pageSize : DEFAULT_LEAVE_URL_STATE.pageSize,
+    sort:
+      sort === 'startDate' || sort === 'status' || sort === 'createdAt'
+        ? sort
+        : DEFAULT_LEAVE_URL_STATE.sort,
+    sortDirection: sortDirection === 'asc' ? 'asc' : DEFAULT_LEAVE_URL_STATE.sortDirection
+  };
 };
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -167,6 +228,23 @@ const addDaysToDateKey = (dateKey: string, days: number) => {
   return date.toISOString().slice(0, 10);
 };
 
+const getDateKeysBetween = (startDateKey: string, endDateKey: string) => {
+  const dateKeys: string[] = [];
+  let currentDateKey = startDateKey;
+
+  while (currentDateKey <= endDateKey) {
+    dateKeys.push(currentDateKey);
+    currentDateKey = addDaysToDateKey(currentDateKey, 1);
+  }
+
+  return dateKeys;
+};
+
+const getWeekdayLabel = (dateKey: string) =>
+  new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' }).format(
+    new Date(`${dateKey}T00:00:00.000Z`)
+  );
+
 const canCancelLeaveRequest = (request: LeaveRequest) => {
   const todayKey = getTodayKey();
   const graceEndKey = addDaysToDateKey(request.endDateKey, 7);
@@ -211,6 +289,23 @@ type LeaveManagerProps = {
   canCreateLeaveOnBehalf?: boolean;
 };
 
+type LeaveConfirmation = {
+  action: 'decline' | 'cancel';
+  request: LeaveRequest;
+};
+
+type LeaveListResponse = {
+  leaveRequests: LeaveRequest[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    total: number;
+    totalPages: number;
+  };
+  statusCounts: Record<LeaveRequest['status'], number>;
+  leaveTypes: string[];
+};
+
 const DEFAULT_CREATE_STATE: TenantLeaveCreateState = {
   employeeId: '',
   leaveType: '',
@@ -228,14 +323,38 @@ export function LeaveManager({
   canCreateLeaveOnBehalf = false
 }: LeaveManagerProps) {
   const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
+  const pathname = usePathname();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const initialUrlState = useMemo(() => parseLeaveUrlState(searchParams), [searchParams]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>(initialLeaveRequests ?? []);
+  const [pagination, setPagination] = useState<LeaveListResponse['pagination']>({
+    page: initialUrlState.page,
+    pageSize: initialUrlState.pageSize,
+    total: 0,
+    totalPages: 1
+  });
+  const [statusCounts, setStatusCounts] = useState<LeaveListResponse['statusCounts']>({
+    pending: 0,
+    approved: 0,
+    declined: 0,
+    cancelled: 0
+  });
+  const [availableLeaveTypes, setAvailableLeaveTypes] = useState<string[]>([]);
+  const [leaveTypeColors, setLeaveTypeColors] = useState<Record<string, string>>({});
+  const [leaveRequestsLoading, setLeaveRequestsLoading] = useState(false);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
-  const [filters, setFilters] = useState<FiltersState>(DEFAULT_FILTERS);
-  const [appliedFilters, setAppliedFilters] = useState<FiltersState>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<FiltersState>(initialUrlState.filters);
+  const [appliedFilters, setAppliedFilters] = useState<FiltersState>(initialUrlState.filters);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingActionIds, setLoadingActionIds] = useState<Set<string>>(new Set());
   const [selectedRequestId, setSelectedRequestId] = useState<string | null>(null);
+  const [selectedRequest, setSelectedRequest] = useState<LeaveRequest | null>(null);
+  const [selectedRequestLoading, setSelectedRequestLoading] = useState(false);
+  const [selectedRequestError, setSelectedRequestError] = useState<string | null>(null);
+  const [selectedRequestActionError, setSelectedRequestActionError] = useState<string | null>(null);
+  const [leaveConfirmation, setLeaveConfirmation] = useState<LeaveConfirmation | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [createDrawerOpen, setCreateDrawerOpen] = useState(false);
   const [createEmployees, setCreateEmployees] = useState<EmployeeOption[]>([]);
@@ -247,7 +366,85 @@ export function LeaveManager({
   const createPreviewRequestIdRef = useRef(0);
   const [createPending, startCreateTransition] = useTransition();
   const [createError, setCreateError] = useState<string | null>(null);
-  const [activeSection, setActiveSection] = useState<'requests' | 'accrual'>('requests');
+  const [createFormLoading, setCreateFormLoading] = useState(false);
+  const [activeSection, setActiveSection] = useState<'requests' | 'accrual'>(initialUrlState.tab);
+  const [page, setPage] = useState(initialUrlState.page);
+  const [pageSize, setPageSize] = useState(initialUrlState.pageSize);
+  const [sort, setSort] = useState<LeaveUrlState['sort']>(initialUrlState.sort);
+  const [sortDirection, setSortDirection] = useState<LeaveUrlState['sortDirection']>(
+    initialUrlState.sortDirection
+  );
+  const lastAppliedUrlRef = useRef(searchParams.toString());
+  const syncingFromUrlRef = useRef(false);
+  const leaveRequestsAbortControllerRef = useRef<AbortController | null>(null);
+  const leaveRequestsRequestSequenceRef = useRef(0);
+  const selectedRequestAbortControllerRef = useRef<AbortController | null>(null);
+  const selectedRequestIdRef = useRef<string | null>(null);
+  const selectedRequestCacheRef = useRef(new Map<string, LeaveRequest>());
+  const viewDrawerCloseButtonRef = useRef<HTMLButtonElement | null>(null);
+  const createFormAbortControllerRef = useRef<AbortController | null>(null);
+  const createFormRequestSequenceRef = useRef(0);
+
+  useEffect(() => {
+    const serializedUrl = searchParams.toString();
+    if (lastAppliedUrlRef.current === serializedUrl) {
+      return;
+    }
+
+    const nextUrlState = parseLeaveUrlState(searchParams);
+    lastAppliedUrlRef.current = serializedUrl;
+    syncingFromUrlRef.current = true;
+    setActiveSection(nextUrlState.tab);
+    setFilters(nextUrlState.filters);
+    setAppliedFilters(nextUrlState.filters);
+    setPage(nextUrlState.page);
+    setPageSize(nextUrlState.pageSize);
+    setSort(nextUrlState.sort);
+    setSortDirection(nextUrlState.sortDirection);
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (syncingFromUrlRef.current) {
+      syncingFromUrlRef.current = false;
+      return;
+    }
+
+    const nextSearchParams = new URLSearchParams(searchParams.toString());
+    const nextUrlState: LeaveUrlState = {
+      tab: activeSection,
+      filters: appliedFilters,
+      page,
+      pageSize,
+      sort,
+      sortDirection
+    };
+
+    const setOrDelete = (key: string, value: string, defaultValue: string) => {
+      if (value === defaultValue) {
+        nextSearchParams.delete(key);
+      } else {
+        nextSearchParams.set(key, value);
+      }
+    };
+
+    setOrDelete('tab', nextUrlState.tab, DEFAULT_LEAVE_URL_STATE.tab);
+    setOrDelete('search', nextUrlState.filters.search, DEFAULT_FILTERS.search);
+    setOrDelete('status', nextUrlState.filters.status, DEFAULT_FILTERS.status);
+    setOrDelete('leaveType', nextUrlState.filters.leaveType, DEFAULT_FILTERS.leaveType);
+    setOrDelete('page', String(nextUrlState.page), String(DEFAULT_LEAVE_URL_STATE.page));
+    setOrDelete('pageSize', String(nextUrlState.pageSize), String(DEFAULT_LEAVE_URL_STATE.pageSize));
+    setOrDelete('sort', nextUrlState.sort, DEFAULT_LEAVE_URL_STATE.sort);
+    setOrDelete('sortDirection', nextUrlState.sortDirection, DEFAULT_LEAVE_URL_STATE.sortDirection);
+
+    const nextQuery = nextSearchParams.toString();
+    if (nextQuery === searchParams.toString()) {
+      lastAppliedUrlRef.current = nextQuery;
+      return;
+    }
+
+    lastAppliedUrlRef.current = nextQuery;
+    router.replace(nextQuery ? `${pathname}?${nextQuery}` : pathname, { scroll: false });
+  }, [activeSection, appliedFilters, page, pageSize, pathname, router, searchParams, sort, sortDirection]);
 
   const startAction = useCallback((actionId: string) => {
     setLoadingActionIds((current) => new Set(current).add(actionId));
@@ -266,44 +463,79 @@ export function LeaveManager({
       if (actionId) {
         startAction(actionId);
       }
+      leaveRequestsAbortControllerRef.current?.abort();
+      const abortController = new AbortController();
+      leaveRequestsAbortControllerRef.current = abortController;
+      const requestSequence = leaveRequestsRequestSequenceRef.current + 1;
+      leaveRequestsRequestSequenceRef.current = requestSequence;
+      setLeaveRequestsLoading(true);
       setError(null);
       try {
-        const response = await requestJson<{ leaveRequests: LeaveRequest[] }>(
-          '/api/tenant/leave-requests'
+        const query = new URLSearchParams();
+        if (appliedFilters.search.trim()) query.set('search', appliedFilters.search.trim());
+        if (appliedFilters.status) query.set('status', appliedFilters.status);
+        if (appliedFilters.leaveType) query.set('leaveType', appliedFilters.leaveType);
+        query.set('page', String(page));
+        query.set('pageSize', String(pageSize));
+        query.set('sort', sort);
+        query.set('sortDirection', sortDirection);
+
+        const response = await requestJson<LeaveListResponse>(
+          `/api/tenant/leave-requests?${query.toString()}`,
+          { signal: abortController.signal }
         );
         setLeaveRequests(response.leaveRequests);
+        setPagination(response.pagination);
+        setStatusCounts(response.statusCounts);
+        setAvailableLeaveTypes(response.leaveTypes);
       } catch (loadError) {
+        if (loadError instanceof DOMException && loadError.name === 'AbortError') {
+          return;
+        }
         setError(loadError instanceof Error ? loadError.message : 'Unable to load leave requests');
       } finally {
+        if (leaveRequestsRequestSequenceRef.current === requestSequence) {
+          setLeaveRequestsLoading(false);
+        }
         if (actionId) {
           finishAction(actionId);
         }
       }
     },
-    [finishAction, startAction]
+    [appliedFilters, finishAction, page, pageSize, sort, sortDirection, startAction]
   );
 
   useEffect(() => {
-    if (initialLeaveRequests !== undefined) {
-      return;
-    }
-
     void loadLeaveRequests();
-  }, [initialLeaveRequests, loadLeaveRequests]);
+    return () => leaveRequestsAbortControllerRef.current?.abort();
+  }, [loadLeaveRequests]);
 
   const loadCreateFormData = useCallback(async () => {
     if (!canCreateLeaveOnBehalf) {
       return;
     }
 
+    createFormAbortControllerRef.current?.abort();
+    const abortController = new AbortController();
+    createFormAbortControllerRef.current = abortController;
+    const requestSequence = createFormRequestSequenceRef.current + 1;
+    createFormRequestSequenceRef.current = requestSequence;
+    setCreateFormLoading(true);
+
     try {
       const [employeesResponse, leaveTypesResponse] = await Promise.all([
-        requestJson<{ employees: EmployeeOption[] }>('/api/tenant/employees'),
+        requestJson<{ employees: EmployeeOption[] }>('/api/tenant/employees', {
+          signal: abortController.signal
+        }),
         requestJson<{
           leaveTypes: LeaveTypeOption[];
           seedLeaveTypes: LeaveTypeOption[];
-        }>('/api/tenant/leave-settings/types')
+        }>('/api/tenant/leave-settings/types', { signal: abortController.signal })
       ]);
+
+      if (createFormRequestSequenceRef.current !== requestSequence) {
+        return;
+      }
 
       const leaveTypes = leaveTypesResponse.leaveTypes.length
         ? leaveTypesResponse.leaveTypes
@@ -311,6 +543,15 @@ export function LeaveManager({
       const activeLeaveTypes = leaveTypes.filter((leaveType) => leaveType.status === 'active');
       setCreateEmployees(employeesResponse.employees);
       setCreateLeaveTypes(activeLeaveTypes);
+      setLeaveTypeColors((current) => ({
+        ...current,
+        ...activeLeaveTypes.reduce<Record<string, string>>((map, leaveType) => {
+          const color = leaveType.defaultColor ?? '#0b6e69';
+          map[leaveType.name] = color;
+          map[leaveType.code] = color;
+          return map;
+        }, {})
+      }));
       setCreateState((current) => {
         const nextEmployeeId = current.employeeId || employeesResponse.employees[0]?.id || '';
         const nextLeaveType = current.leaveType || activeLeaveTypes[0]?.code || '';
@@ -324,7 +565,15 @@ export function LeaveManager({
         };
       });
     } catch (loadError) {
+      if (loadError instanceof DOMException && loadError.name === 'AbortError') {
+        return;
+      }
+
       setCreateError(loadError instanceof Error ? loadError.message : 'Unable to load leave form');
+    } finally {
+      if (createFormRequestSequenceRef.current === requestSequence) {
+        setCreateFormLoading(false);
+      }
     }
   }, [canCreateLeaveOnBehalf]);
 
@@ -334,28 +583,49 @@ export function LeaveManager({
     }
 
     void loadCreateFormData();
+    return () => createFormAbortControllerRef.current?.abort();
   }, [createDrawerOpen, loadCreateFormData]);
 
-  const stats = useMemo(() => {
-    const pendingCount = leaveRequests.filter((request) => request.status === 'pending').length;
-    const approvedCount = leaveRequests.filter((request) => request.status === 'approved').length;
-    const declinedCount = leaveRequests.filter((request) => request.status === 'declined').length;
-    const cancelledCount = leaveRequests.filter((request) => request.status === 'cancelled').length;
+  useEffect(() => {
+    if (!canCreateLeaveOnBehalf) {
+      return;
+    }
 
+    void requestJson<{
+      leaveTypes: LeaveTypeOption[];
+      seedLeaveTypes: LeaveTypeOption[];
+    }>('/api/tenant/leave-settings/types')
+      .then((response) => {
+        const leaveTypes = response.leaveTypes.length
+          ? response.leaveTypes
+          : response.seedLeaveTypes;
+        setLeaveTypeColors(
+          leaveTypes.reduce<Record<string, string>>((map, leaveType) => {
+            const color = leaveType.defaultColor ?? '#0b6e69';
+            map[leaveType.name] = color;
+            map[leaveType.code] = color;
+            return map;
+          }, {})
+        );
+      })
+      .catch(() => undefined);
+  }, [canCreateLeaveOnBehalf]);
+
+  const stats = useMemo(() => {
     return {
-      pendingCount,
-      approvedCount,
-      declinedCount,
-      cancelledCount
+      pendingCount: statusCounts.pending,
+      approvedCount: statusCounts.approved,
+      declinedCount: statusCounts.declined,
+      cancelledCount: statusCounts.cancelled
     };
-  }, [leaveRequests]);
+  }, [statusCounts]);
 
   const leaveTypeOptions = useMemo(
     () =>
-      Array.from(new Set(leaveRequests.map((request) => request.leaveType)))
+      availableLeaveTypes
         .filter(Boolean)
         .sort((left, right) => left.localeCompare(right)),
-    [leaveRequests]
+    [availableLeaveTypes]
   );
 
   const canPreviewCreateRequest =
@@ -365,12 +635,6 @@ export function LeaveManager({
     createState.leaveType &&
     createState.startDate &&
     createState.endDate;
-
-  const selectedRequest = useMemo(
-    () => leaveRequests.find((request) => request.id === selectedRequestId) ?? null,
-    [leaveRequests, selectedRequestId]
-  );
-  const todayKey = getTodayKey();
 
   useEffect(() => {
     if (!createDrawerOpen) {
@@ -454,40 +718,8 @@ export function LeaveManager({
   ]);
 
   const filteredRequests = useMemo(() => {
-    const search = appliedFilters.search.trim().toLowerCase();
-
-    return leaveRequests
-      .filter((request) => {
-      const matchesSearch =
-        !search ||
-        request.employee?.displayName.toLowerCase().includes(search) ||
-        request.employee?.email.toLowerCase().includes(search) ||
-        request.employee?.employeeCode?.toLowerCase().includes(search) ||
-        request.leaveType.toLowerCase().includes(search) ||
-        request.startDateKey.includes(search) ||
-        request.endDateKey.includes(search);
-
-      const matchesStatus =
-        !appliedFilters.status || request.status === appliedFilters.status;
-      const matchesLeaveType =
-        !appliedFilters.leaveType || request.leaveType === appliedFilters.leaveType;
-
-      return matchesSearch && matchesStatus && matchesLeaveType;
-      })
-      .sort((left, right) => {
-        const byStartDate = right.startDateKey.localeCompare(left.startDateKey);
-        if (byStartDate !== 0) {
-          return byStartDate;
-        }
-
-        const byEndDate = right.endDateKey.localeCompare(left.endDateKey);
-        if (byEndDate !== 0) {
-          return byEndDate;
-        }
-
-        return right.createdAt.localeCompare(left.createdAt);
-      });
-  }, [appliedFilters, leaveRequests]);
+    return leaveRequests;
+  }, [leaveRequests]);
 
   const filteredCreateEmployees = useMemo(() => {
     const search = createEmployeeSearch.trim().toLowerCase();
@@ -512,12 +744,85 @@ export function LeaveManager({
     [createEmployees, createState.employeeId]
   );
 
+  const selectedRequestLeaveTypeColor = selectedRequest
+    ? leaveTypeColors[selectedRequest.leaveType] ?? '#0b6e69'
+    : '#0b6e69';
+  const selectedRequestDateKeys = selectedRequest
+    ? getDateKeysBetween(selectedRequest.startDateKey, selectedRequest.endDateKey)
+    : [];
+  const selectedRequestInitials = selectedRequest?.employee?.displayName
+    ? selectedRequest.employee.displayName
+        .split(/\s+/)
+        .map((part) => part[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase()
+    : 'EM';
+  const selectedApprovalHistory = selectedRequest
+    ? [
+        {
+          key: 'applied',
+          label:
+            selectedRequest.createdByMembership?.role === 'employee'
+              ? 'Applied by employee'
+              : selectedRequest.createdByMembership
+                ? 'Applied by admin'
+                : 'Applied',
+          date: selectedRequest.createdAt,
+          note: null,
+          tone: 'neutral'
+        },
+        ...(selectedRequest.approvals.manager.status !== 'not_required'
+          ? [
+              {
+                key: 'manager',
+                label:
+                  selectedRequest.approvals.manager.status === 'waiting'
+                    ? 'Waiting for manager approval'
+                    : `Manager ${selectedRequest.approvals.manager.status}`,
+                date:
+                  selectedRequest.approvals.manager.reviewedAt ?? selectedRequest.createdAt,
+                note: selectedRequest.approvals.manager.reviewReason,
+                tone:
+                  selectedRequest.approvals.manager.status === 'approved' ? 'success' : 'neutral'
+              }
+            ]
+          : []),
+        ...(selectedRequest.approvals.hr.status !== 'not_required'
+          ? [
+              {
+                key: 'hr',
+                label:
+                  selectedRequest.approvals.hr.status === 'waiting'
+                    ? 'Waiting for HR approval'
+                    : `HR ${selectedRequest.approvals.hr.status}`,
+                date: selectedRequest.approvals.hr.reviewedAt ?? selectedRequest.createdAt,
+                note: selectedRequest.approvals.hr.reviewReason,
+                tone: selectedRequest.approvals.hr.status === 'approved' ? 'success' : 'neutral'
+              }
+            ]
+          : [])
+      ]
+    : [];
+
+  const applyStatusKpiFilter = (status: LeaveRequest['status']) => {
+    const nextStatus = appliedFilters.status === status ? '' : status;
+    const nextFilters = { ...appliedFilters, status: nextStatus };
+    setFilters(nextFilters);
+    setAppliedFilters((current) => ({ ...current, status: nextStatus }));
+    setPage(1);
+    setStatusMessage(null);
+  };
+
   const reviewLeaveRequest = (request: LeaveRequest, action: 'approve' | 'decline') => {
     const requestId = request.id;
     const actionId = `${action}:${requestId}`;
     startAction(actionId);
     setStatusMessage(null);
     setError(null);
+    if (selectedRequestIdRef.current === requestId) {
+      setSelectedRequestActionError(null);
+    }
 
     void (async () => {
       try {
@@ -542,23 +847,116 @@ export function LeaveManager({
         );
         await loadLeaveRequests();
       } catch (reviewError) {
-        setError(reviewError instanceof Error ? reviewError.message : 'Unable to review request');
+        const message = reviewError instanceof Error ? reviewError.message : 'Unable to review request';
+        if (selectedRequestIdRef.current === requestId) {
+          setSelectedRequestActionError(message);
+        } else {
+          setError(message);
+        }
       } finally {
+        setLeaveConfirmation(null);
         finishAction(actionId);
       }
     })();
   };
 
   const openRequestDrawer = (request: LeaveRequest) => {
+    selectedRequestAbortControllerRef.current?.abort();
+    selectedRequestIdRef.current = request.id;
     setSelectedRequestId(request.id);
+    setSelectedRequestError(null);
+    setSelectedRequestActionError(null);
     setCancelReason('');
     setStatusMessage(null);
     setError(null);
+
+    const cachedRequest = selectedRequestCacheRef.current.get(request.id);
+    if (cachedRequest) {
+      setSelectedRequest(cachedRequest);
+      setSelectedRequestLoading(false);
+      return;
+    }
+
+    setSelectedRequest(null);
+    setSelectedRequestLoading(true);
+    const abortController = new AbortController();
+    selectedRequestAbortControllerRef.current = abortController;
+
+    void requestJson<{ leaveRequest: LeaveRequest }>(
+      `/api/tenant/leave-requests/${request.id}`,
+      { signal: abortController.signal }
+    )
+      .then((response) => {
+        if (selectedRequestIdRef.current !== request.id) {
+          return;
+        }
+
+        selectedRequestCacheRef.current.set(request.id, response.leaveRequest);
+        setSelectedRequest(response.leaveRequest);
+        setSelectedRequestError(null);
+      })
+      .catch((detailError) => {
+        if (detailError instanceof DOMException && detailError.name === 'AbortError') {
+          return;
+        }
+
+        if (selectedRequestIdRef.current === request.id) {
+          setSelectedRequestError(
+            detailError instanceof Error ? detailError.message : 'Unable to load leave request details'
+          );
+        }
+      })
+      .finally(() => {
+        if (selectedRequestIdRef.current === request.id) {
+          setSelectedRequestLoading(false);
+        }
+      });
   };
 
-  const closeRequestDrawer = () => {
+  const closeRequestDrawer = useCallback(() => {
+    selectedRequestAbortControllerRef.current?.abort();
+    selectedRequestIdRef.current = null;
+    setLeaveConfirmation(null);
     setCancelReason('');
     setSelectedRequestId(null);
+    setSelectedRequest(null);
+    setSelectedRequestLoading(false);
+    setSelectedRequestError(null);
+    setSelectedRequestActionError(null);
+  }, []);
+
+  useEffect(() => {
+    if (!selectedRequestId || leaveConfirmation) {
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' || event.key === 'Esc' || event.code === 'Escape') {
+        closeRequestDrawer();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [closeRequestDrawer, leaveConfirmation, selectedRequestId]);
+
+  useEffect(() => {
+    if (selectedRequestId) {
+      viewDrawerCloseButtonRef.current?.focus();
+    }
+  }, [selectedRequestId]);
+
+  const requestCancelLeaveConfirmation = (request: LeaveRequest) => {
+    if (isActionLoading(`cancel:${request.id}`)) {
+      return;
+    }
+
+    if (!cancelReason.trim()) {
+      setSelectedRequestActionError('Cancellation reason is required for HR/Admin.');
+      return;
+    }
+
+    setLeaveConfirmation({ action: 'cancel', request });
   };
 
   const submitCancelLeaveRequest = (request: LeaveRequest) => {
@@ -568,7 +966,7 @@ export function LeaveManager({
 
     const trimmedReason = cancelReason.trim();
     if (!trimmedReason) {
-      setError('Cancellation reason is required for HR/Admin.');
+      setSelectedRequestActionError('Cancellation reason is required for HR/Admin.');
       return;
     }
 
@@ -589,8 +987,11 @@ export function LeaveManager({
         setSelectedRequestId(null);
         await loadLeaveRequests();
       } catch (cancelError) {
-        setError(cancelError instanceof Error ? cancelError.message : 'Unable to cancel request');
+        setSelectedRequestActionError(
+          cancelError instanceof Error ? cancelError.message : 'Unable to cancel request'
+        );
       } finally {
+        setLeaveConfirmation(null);
         finishAction(actionId);
       }
     })();
@@ -647,6 +1048,8 @@ export function LeaveManager({
       return;
     }
 
+    createFormAbortControllerRef.current?.abort();
+    setCreateFormLoading(false);
     setCreateDrawerOpen(false);
     setCreatePreview(null);
     setCreateError(null);
@@ -715,48 +1118,21 @@ export function LeaveManager({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Leave workspace tabs">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSection === 'requests'}
-          onClick={() => setActiveSection('requests')}
-          className={activeSection === 'requests' ? 'btn-primary' : 'btn-secondary'}
-        >
-          Leave requests
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeSection === 'accrual'}
-          onClick={() => setActiveSection('accrual')}
-          className={activeSection === 'accrual' ? 'btn-primary' : 'btn-secondary'}
-        >
-          Accrual
-        </button>
-      </div>
+      <LeaveWorkspaceTabs
+        activeSection={activeSection}
+        disabled={leaveRequestsLoading}
+        onChange={(section) => {
+          setActiveSection(section);
+          setPage(1);
+        }}
+      />
 
       {activeSection === 'accrual' ? <LeaveAccrualManager /> : <>
-      <div className="grid gap-4 xl:grid-cols-3">
-        <StatCard
-          label="Pending"
-          value={stats.pendingCount}
-          hint="Requests waiting for tenant-admin review."
-          tone="warning"
-        />
-        <StatCard
-          label="Approved"
-          value={stats.approvedCount}
-          hint="Requests already approved."
-          tone="success"
-        />
-        <StatCard
-          label="Declined"
-          value={stats.declinedCount}
-          hint="Requests declined and kept in history."
-          tone="neutral"
-        />
-      </div>
+      <LeaveRequestKpis
+        counts={stats}
+        selectedStatus={appliedFilters.status}
+        onStatusSelect={applyStatusKpiFilter}
+      />
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
@@ -779,61 +1155,102 @@ export function LeaveManager({
               onClick={() => {
                 void loadLeaveRequests('refresh');
               }}
-              disabled={isActionLoading('refresh')}
+              disabled={leaveRequestsLoading || isActionLoading('refresh')}
               className="btn-secondary"
             >
-              {isActionLoading('refresh') ? 'Refreshing...' : 'Refresh'}
+              {leaveRequestsLoading || isActionLoading('refresh') ? 'Refreshing...' : 'Refresh'}
             </button>
           </div>
         }
       >
         <div className="space-y-5">
-          <div className="filter-bar">
-            <input
-              value={filters.search}
-              onChange={(event) => {
-                setFilters((current) => ({ ...current, search: event.target.value }));
-              }}
-              className="control-input"
-              placeholder="Search employees, email, or leave type"
-            />
-            <select
-              value={filters.status}
-              onChange={(event) => {
-                setFilters((current) => ({
-                  ...current,
-                  status: event.target.value as FiltersState['status']
-                }));
-              }}
-              className="control-input"
-            >
+          <div className="grid gap-4 md:grid-cols-3">
+            <label className="grid gap-1">
+              <span className="sr-only">Search employees, email, or leave type</span>
+              <input
+                value={filters.search}
+                disabled={leaveRequestsLoading}
+                onChange={(event) => {
+                  setFilters((current) => ({ ...current, search: event.target.value }));
+                }}
+                className="control-input"
+                placeholder="Search employees, email, or leave type"
+              />
+            </label>
+            <label className="grid gap-1">
+              <span className="sr-only">Filter by status</span>
+              <select
+                value={filters.status}
+                disabled={leaveRequestsLoading}
+                onChange={(event) => {
+                  setFilters((current) => ({
+                    ...current,
+                    status: event.target.value as FiltersState['status']
+                  }));
+                }}
+                className="control-input"
+              >
               <option value="">All statuses</option>
               <option value="pending">Pending</option>
               <option value="approved">Approved</option>
               <option value="declined">Declined</option>
               <option value="cancelled">Cancelled</option>
-            </select>
-            <select
-              value={filters.leaveType}
-              onChange={(event) => {
-                setFilters((current) => ({ ...current, leaveType: event.target.value }));
-              }}
-              className="control-input"
-            >
+              </select>
+            </label>
+            <label className="grid gap-1">
+              <span className="sr-only">Filter by leave type</span>
+              <select
+                value={filters.leaveType}
+                disabled={leaveRequestsLoading}
+                onChange={(event) => {
+                  setFilters((current) => ({ ...current, leaveType: event.target.value }));
+                }}
+                className="control-input"
+              >
               <option value="">All leave types</option>
               {leaveTypeOptions.map((leaveType) => (
                 <option key={leaveType} value={leaveType}>
                   {leaveType}
                 </option>
               ))}
+              </select>
+            </label>
+            <select
+              value={sort}
+              disabled={leaveRequestsLoading}
+              onChange={(event) => {
+                setSort(event.target.value as LeaveUrlState['sort']);
+                setPage(1);
+              }}
+              className="control-input"
+              aria-label="Sort leave requests"
+            >
+              <option value="createdAt">Sort by applied date</option>
+              <option value="startDate">Sort by start date</option>
+              <option value="status">Sort by status</option>
+            </select>
+            <select
+              value={sortDirection}
+              disabled={leaveRequestsLoading}
+              onChange={(event) => {
+                setSortDirection(event.target.value as LeaveUrlState['sortDirection']);
+                setPage(1);
+              }}
+              className="control-input"
+              aria-label="Sort direction"
+            >
+              <option value="desc">Newest first</option>
+              <option value="asc">Oldest first</option>
             </select>
           </div>
 
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap justify-end gap-3">
             <button
               type="button"
+              disabled={leaveRequestsLoading}
               onClick={() => {
                 setAppliedFilters(filters);
+                setPage(1);
                 setStatusMessage(null);
               }}
               className="btn-primary"
@@ -842,9 +1259,11 @@ export function LeaveManager({
             </button>
             <button
               type="button"
+              disabled={leaveRequestsLoading}
               onClick={() => {
                 setFilters(DEFAULT_FILTERS);
                 setAppliedFilters(DEFAULT_FILTERS);
+                setPage(1);
               }}
               className="btn-secondary"
             >
@@ -852,8 +1271,10 @@ export function LeaveManager({
             </button>
           </div>
 
-          <div className="table-shell">
-            <div className="table-grid-header lg:grid-cols-[1.35fr_0.8fr_0.95fr_1fr_1fr_0.85fr_0.9fr_0.8fr]">
+          <div className="table-shell relative">
+            <TableLoading pending={leaveRequestsLoading} />
+            <div className="table-grid-header lg:grid-cols-[0.35fr_1.35fr_0.8fr_0.95fr_1fr_1fr_0.85fr_0.9fr_0.8fr]">
+              <span>#</span>
               <span>Employee</span>
               <span>Code</span>
               <span>Applied</span>
@@ -869,46 +1290,58 @@ export function LeaveManager({
                 No leave requests match your current filters.
               </div>
             ) : (
-              filteredRequests.map((request) => (
+              filteredRequests.map((request, index) => (
                 <div
                   key={request.id}
-                  className="table-grid-row items-center lg:grid-cols-[1.35fr_0.8fr_0.95fr_1fr_1fr_0.85fr_0.9fr_0.8fr]"
+                  className="table-grid-row items-center lg:grid-cols-[0.35fr_1.35fr_0.8fr_0.95fr_1fr_1fr_0.85fr_0.9fr_0.8fr]"
                 >
+                  <div className="text-sm font-semibold text-[color:var(--text-soft)]">
+                    <span className="mb-1 block text-xs font-medium uppercase tracking-[0.12em] lg:hidden">#</span>
+                    {(pagination.page - 1) * pagination.pageSize + index + 1}
+                  </div>
                   <div className="min-w-0">
+                    <span className="mb-1 block text-xs font-medium uppercase tracking-[0.12em] text-[color:var(--text-soft)] lg:hidden">Employee</span>
                     <p className="text-sm font-semibold text-slate-900">
                       {request.employee?.displayName ?? 'Employee'}
                     </p>
                   </div>
 
                   <div className="space-y-1">
+                    <span className="mb-1 block text-xs font-medium uppercase tracking-[0.12em] text-[color:var(--text-soft)] lg:hidden">Code</span>
                     <p className="text-sm font-semibold text-slate-900">
                       {request.employee?.employeeCode ?? '-'}
                     </p>
                   </div>
 
                   <div className="text-sm text-slate-700">
+                    <span className="mb-1 block text-xs font-medium uppercase tracking-[0.12em] text-[color:var(--text-soft)] lg:hidden">Applied</span>
                     {formatDisplayDate(request.createdAt, '--', dateDisplaySettings)}
                   </div>
 
                   <div className="text-sm text-slate-700">
+                    <span className="mb-1 block text-xs font-medium uppercase tracking-[0.12em] text-[color:var(--text-soft)] lg:hidden">Start date</span>
                     {formatDisplayDate(request.startDateKey, '--', dateDisplaySettings)}
                   </div>
 
                   <div className="text-sm text-slate-700">
+                    <span className="mb-1 block text-xs font-medium uppercase tracking-[0.12em] text-[color:var(--text-soft)] lg:hidden">End date</span>
                     {formatDisplayDate(request.endDateKey, '--', dateDisplaySettings)}
                   </div>
 
                   <div className="text-sm font-semibold text-slate-700">
+                    <span className="mb-1 block text-xs font-medium uppercase tracking-[0.12em] text-[color:var(--text-soft)] lg:hidden">Total leave</span>
                     {request.accounting.totalDays}
                   </div>
 
                   <div>
+                    <span className="mb-1 block text-xs font-medium uppercase tracking-[0.12em] text-[color:var(--text-soft)] lg:hidden">Final status</span>
                     <span className={getStatusClassName(request.status)}>
                       {request.status}
                     </span>
                   </div>
 
                   <div>
+                    <span className="mb-1 block text-xs font-medium uppercase tracking-[0.12em] text-[color:var(--text-soft)] lg:hidden">View</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -924,6 +1357,47 @@ export function LeaveManager({
               ))
             )}
           </div>
+
+          <div className="flex flex-wrap items-center justify-end gap-3 text-sm text-[color:var(--text-muted)]">
+            <label className="flex items-center gap-2">
+              <span>Rows per page</span>
+                <select
+                  value={pageSize}
+                  disabled={leaveRequestsLoading}
+                  onChange={(event) => {
+                    setPageSize(Number(event.target.value));
+                    setPage(1);
+                  }}
+                  className="control-input !w-20 !py-2"
+                  aria-label="Rows per page"
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                </select>
+            </label>
+            <span className="whitespace-nowrap">
+              Page {pagination.page} of {pagination.totalPages}
+            </span>
+            <button
+                type="button"
+                onClick={() => setPage((current) => Math.max(1, current - 1))}
+                disabled={leaveRequestsLoading || page <= 1}
+                className="btn-secondary !px-3 !py-2"
+              >
+                Previous
+            </button>
+            <button
+                type="button"
+                onClick={() => setPage((current) => Math.min(pagination.totalPages, current + 1))}
+                disabled={
+                  leaveRequestsLoading || page >= pagination.totalPages || pagination.total === 0
+                }
+                className="btn-secondary !px-3 !py-2"
+              >
+                Next
+            </button>
+          </div>
         </div>
       </SectionCard>
       {selectedRequestId ? (
@@ -935,7 +1409,22 @@ export function LeaveManager({
             onClick={closeRequestDrawer}
           />
           <aside className="app-drawer-panel">
-            {!selectedRequest ? (
+            {selectedRequestLoading ? (
+              <div className="relative min-h-64 space-y-4">
+                <div className="flex items-center justify-between gap-4">
+                  <h2 className="text-xl font-semibold text-slate-900">Loading request details</h2>
+                  <button
+                    ref={viewDrawerCloseButtonRef}
+                    type="button"
+                    onClick={closeRequestDrawer}
+                    className="btn-secondary !px-4 !py-2"
+                  >
+                    Close
+                  </button>
+                </div>
+                <TableLoading pending />
+              </div>
+            ) : selectedRequestError ? (
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -944,35 +1433,124 @@ export function LeaveManager({
                       Request details
                     </h2>
                   </div>
-                  <button type="button" onClick={closeRequestDrawer} className="btn-secondary !px-4 !py-2">
+                  <button ref={viewDrawerCloseButtonRef} type="button" onClick={closeRequestDrawer} className="btn-secondary !px-4 !py-2">
+                    Close
+                  </button>
+                </div>
+                <p className="feedback-error" role="alert">{selectedRequestError}</p>
+              </div>
+            ) : !selectedRequest ? (
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="section-label">Leave request</p>
+                    <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
+                      Request details
+                    </h2>
+                  </div>
+                  <button ref={viewDrawerCloseButtonRef} type="button" onClick={closeRequestDrawer} className="btn-secondary !px-4 !py-2">
                     Close
                   </button>
                 </div>
                 <p className="text-sm text-[color:var(--text-muted)]">Leave request not found.</p>
               </div>
             ) : (
-              <div className="space-y-6">
+              <div className="space-y-4">
                 <div className="flex items-start justify-between gap-4">
                   <div>
                     <p className="section-label">Leave request</p>
-                    <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                      {selectedRequest.employee?.displayName ?? 'Employee'} - {selectedRequest.leaveType}
-                    </h2>
-                    <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                      Full request information, review history, and available actions.
-                    </p>
+                    <div className="mt-3 flex items-center gap-3">
+                      <span
+                        className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-[color:var(--brand)]"
+                        style={{ backgroundColor: `${selectedRequestLeaveTypeColor}22` }}
+                        aria-hidden="true"
+                      >
+                        {selectedRequestInitials}
+                      </span>
+                      <div className="min-w-0">
+                        <h2 className="text-xl font-semibold tracking-tight text-slate-900">
+                          {selectedRequest.employee?.displayName ?? 'Employee'}
+                        </h2>
+                        <p className="text-xs text-[color:var(--text-muted)]">
+                          {selectedRequest.leaveType} · Code {selectedRequest.employee?.employeeCode ?? '-'}
+                        </p>
+                      </div>
+                    </div>
                   </div>
                   <button
+                    ref={viewDrawerCloseButtonRef}
                     type="button"
                     onClick={closeRequestDrawer}
                     className="btn-secondary !px-4 !py-2"
                   >
-                    Close
+                    <span aria-hidden="true" className="text-lg leading-none">×</span>
+                    <span className="sr-only">Close</span>
                   </button>
                 </div>
 
+                <section
+                  className="rounded-xl border p-3"
+                  style={{
+                    borderColor: `${selectedRequestLeaveTypeColor}55`,
+                    backgroundColor:
+                      selectedRequest.status === 'approved' ? '#d1f0d0' : `${selectedRequestLeaveTypeColor}12`
+                  }}
+                >
+                  <p className="text-sm font-semibold text-slate-900">
+                    {selectedRequest.status === 'approved'
+                      ? `${selectedRequest.accounting.totalDays} day${selectedRequest.accounting.totalDays === 1 ? '' : 's'} approved, ${selectedRequest.accounting.label.replace(/ leave$/i, '').toLowerCase()}`
+                      : `${selectedRequest.accounting.totalDays} day${selectedRequest.accounting.totalDays === 1 ? '' : 's'} ${selectedRequest.status}`}
+                  </p>
+                  <p className="mt-1 text-xs leading-5 text-slate-700">
+                    {selectedRequest.isBackdated
+                      ? 'Backdated entry, created by admin on behalf of employee'
+                      : selectedRequest.reason ?? 'Leave request submitted for review'}
+                  </p>
+                </section>
+
+                {selectedRequestActionError ? (
+                  <p className="feedback-error" role="alert">
+                    {selectedRequestActionError}
+                  </p>
+                ) : null}
+
+                <section
+                  className="rounded-lg border border-t-2 bg-white p-3"
+                  style={{ borderTopColor: selectedRequestLeaveTypeColor }}
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
+                      Leave date
+                    </p>
+                    <span className="inline-flex items-center gap-2 text-xs font-semibold text-[color:var(--text-muted)]">
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: selectedRequestLeaveTypeColor }}
+                        aria-hidden="true"
+                      />
+                      {selectedRequest.leaveType}
+                    </span>
+                  </div>
+                  <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+                    {selectedRequestDateKeys.map((dateKey) => (
+                      <div
+                        key={dateKey}
+                        className="min-w-14 rounded-lg border px-2 py-1.5 text-center text-[10px]"
+                        style={{
+                          borderColor: selectedRequestLeaveTypeColor,
+                          backgroundColor: selectedRequestLeaveTypeColor,
+                          color: '#ffffff'
+                        }}
+                      >
+                        <p className="font-medium">{getWeekdayLabel(dateKey)}</p>
+                        <p className="mt-0.5 text-sm font-semibold">{dateKey.slice(8, 10)}</p>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  <div className="rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                  <div className="hidden rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
                     <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
                       Employee
                     </p>
@@ -987,7 +1565,7 @@ export function LeaveManager({
                     </p>
                   </div>
 
-                  <div className="rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                  <div className="hidden rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
                     <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
                       Dates
                     </p>
@@ -998,7 +1576,7 @@ export function LeaveManager({
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                  <div className="hidden rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
                     <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
                       Status
                     </p>
@@ -1025,7 +1603,7 @@ export function LeaveManager({
                     </p>
                   </div>
 
-                  <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4">
+                  <div className="hidden rounded-2xl border border-[color:var(--border)] bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
                       Accounting
                     </p>
@@ -1038,7 +1616,7 @@ export function LeaveManager({
                     </p>
                   </div>
 
-                  <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4">
+                  <div className="hidden rounded-2xl border border-[color:var(--border)] bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
                       Approvals
                     </p>
@@ -1072,7 +1650,7 @@ export function LeaveManager({
                     </div>
                   </div>
 
-                  <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4">
+                  <div className="hidden rounded-2xl border border-[color:var(--border)] bg-white p-4">
                     <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
                       Request note
                     </p>
@@ -1081,13 +1659,46 @@ export function LeaveManager({
                     </p>
                   </div>
 
-                  <div className="rounded-2xl border border-[color:var(--border)] bg-white p-4 md:col-span-2 xl:col-span-3">
-                    <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                      Review and cancellation
+                  <div className="rounded-none border-0 border-t border-[color:var(--border)] bg-transparent px-0 pt-3 md:col-span-2 xl:col-span-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[color:var(--text-muted)]">
+                      Approval history
+                    </p>
+                    <div className="mt-2 space-y-2.5">
+                      {selectedApprovalHistory.map((event, index) => (
+                        <div key={event.key} className="relative flex gap-2">
+                          {index < selectedApprovalHistory.length - 1 ? (
+                            <span
+                              className={`absolute left-1 top-2.5 h-[calc(100%+0.65rem)] w-px ${
+                                selectedApprovalHistory[index + 1]?.tone === 'success'
+                                  ? 'bg-emerald-600'
+                                  : 'bg-[color:var(--border)]'
+                              }`}
+                            />
+                          ) : null}
+                          <span
+                            className={`relative mt-0.5 h-2 w-2 shrink-0 rounded-full ${
+                              event.tone === 'success' ? 'bg-emerald-600' : 'bg-slate-400'
+                            }`}
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-semibold text-slate-900">{event.label}</p>
+                            <p className="mt-0.5 text-[11px] text-[color:var(--text-muted)]">
+                              {formatDisplayDate(event.date, '--', dateDisplaySettings)}
+                              {event.note ? ` · note: “${event.note}”` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="rounded-none border-0 border-t border-red-300 bg-transparent px-0 pt-3 md:col-span-2 xl:col-span-3">
+                    <p className={selectedRequest.status === 'approved' ? 'text-xs font-semibold text-red-700' : 'text-[10px] font-semibold uppercase tracking-[0.12em] text-[color:var(--text-muted)]'}>
+                      {selectedRequest.status === 'approved' ? '⚠ Cancel this leave' : 'Review request'}
                     </p>
 
-                    {selectedRequest.approvals.hr.status === 'pending' ? (
-                      <div className="mt-4 space-y-3">
+                    {selectedRequest.status === 'pending' && selectedRequest.approvals.hr.status === 'pending' ? (
+                      <div className="mt-3 space-y-2.5">
                         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                           Optional review note
                           <textarea
@@ -1098,7 +1709,7 @@ export function LeaveManager({
                                 [selectedRequest.id]: event.target.value
                               }));
                             }}
-                            className="control-input min-h-28"
+                            className="control-input min-h-20 text-xs"
                             placeholder="Add a note for this review"
                           />
                         </label>
@@ -1106,13 +1717,13 @@ export function LeaveManager({
                           <button
                             type="button"
                             onClick={() => {
-                              reviewLeaveRequest(selectedRequest, 'decline');
+                              setLeaveConfirmation({ action: 'decline', request: selectedRequest });
                             }}
                             disabled={
                               isActionLoading(`approve:${selectedRequest.id}`) ||
                               isActionLoading(`decline:${selectedRequest.id}`)
                             }
-                            className="inline-flex min-h-10 items-center justify-center rounded-xl border border-red-200 bg-white px-4 py-2 text-sm font-semibold text-red-700 transition hover:border-red-300 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
+                            className="inline-flex min-h-9 items-center justify-center rounded-lg border border-red-200 bg-white px-4 py-2 text-xs font-semibold text-red-700 transition hover:border-red-300 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             {isActionLoading(`decline:${selectedRequest.id}`) ? 'Declining...' : 'Decline'}
                           </button>
@@ -1125,7 +1736,7 @@ export function LeaveManager({
                               isActionLoading(`approve:${selectedRequest.id}`) ||
                               isActionLoading(`decline:${selectedRequest.id}`)
                             }
-                            className="inline-flex min-h-10 items-center justify-center rounded-xl bg-[color:var(--success)] px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                            className="inline-flex min-h-9 items-center justify-center rounded-lg bg-[color:var(--success)] px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
                           >
                             {isActionLoading(`approve:${selectedRequest.id}`) ? 'Approving...' : 'Approve'}
                           </button>
@@ -1133,7 +1744,12 @@ export function LeaveManager({
                       </div>
                     ) : selectedRequest.status === 'approved' || selectedRequest.status === 'pending' ? (
                       canCancelLeaveRequest(selectedRequest) ? (
-                        <div className="mt-4 space-y-3">
+                        <div className="mt-3 space-y-2.5">
+                          {selectedRequest.status === 'approved' ? (
+                            <p className="text-sm leading-5 text-[color:var(--text-muted)]">
+                              This leave is already approved. Cancelling will reverse it and notify the employee.
+                            </p>
+                          ) : null}
                           <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                             Cancellation reason
                             <textarea
@@ -1141,7 +1757,7 @@ export function LeaveManager({
                               onChange={(event) => {
                                 setCancelReason(event.target.value);
                               }}
-                              className="control-input min-h-28"
+                              className="control-input min-h-20 text-xs"
                               placeholder="Explain why this leave should be cancelled"
                             />
                           </label>
@@ -1149,14 +1765,24 @@ export function LeaveManager({
                             <button
                               type="button"
                               onClick={() => {
-                                submitCancelLeaveRequest(selectedRequest);
+                                setCancelReason('');
+                                setSelectedRequestActionError(null);
+                              }}
+                              className="btn-secondary min-h-9 flex-1 rounded-lg px-3 py-2 text-xs"
+                            >
+                              Never mind
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                requestCancelLeaveConfirmation(selectedRequest);
                               }}
                               disabled={isActionLoading(`cancel:${selectedRequest.id}`)}
-                              className="btn-secondary"
+                              className="inline-flex min-h-9 flex-1 items-center justify-center rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
                             >
                               {isActionLoading(`cancel:${selectedRequest.id}`)
                                 ? 'Cancelling...'
-                                : 'Cancel leave'}
+                                : 'Confirm cancellation'}
                             </button>
                           </div>
                         </div>
@@ -1211,7 +1837,9 @@ export function LeaveManager({
               </button>
             </div>
 
-            <div className="mt-8 grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)]">
+            <div className="relative">
+              <TableLoading pending={createFormLoading} />
+              <div className="mt-8 grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)]">
               <section className="surface-muted rounded-[var(--radius-xl)] p-5">
                 <p className="section-label">Employee</p>
                 <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1433,6 +2061,7 @@ export function LeaveManager({
                   </label>
                 </div>
               </section>
+              </div>
             </div>
 
             <div className="mt-5 grid gap-3 rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4 text-sm text-[color:var(--text-muted)]">
@@ -1528,7 +2157,7 @@ export function LeaveManager({
               <button
                 type="button"
                 onClick={runCreatePreview}
-                disabled={createPreviewPending || !canPreviewCreateRequest}
+                disabled={createFormLoading || createPreviewPending || !canPreviewCreateRequest}
                 className="btn-secondary"
               >
                 {createPreviewPending ? 'Previewing...' : 'Preview'}
@@ -1536,7 +2165,12 @@ export function LeaveManager({
               <button
                 type="button"
                 onClick={submitCreateLeaveRequest}
-                disabled={createPending || !createPreview || Boolean(createPreview.blocks.length)}
+                disabled={
+                  createFormLoading ||
+                  createPending ||
+                  !createPreview ||
+                  Boolean(createPreview.blocks.length)
+                }
                 className="btn-primary"
               >
                 {createPending ? 'Creating...' : 'Create leave'}
@@ -1554,6 +2188,34 @@ export function LeaveManager({
         </>
       ) : null}
       </>}
+      <ConfirmModal
+        open={Boolean(leaveConfirmation)}
+        title={leaveConfirmation?.action === 'decline' ? 'Decline leave request?' : 'Cancel leave request?'}
+        message={
+          leaveConfirmation?.action === 'decline'
+            ? 'This will decline the selected leave request and keep it in the request history.'
+            : 'This will cancel the selected leave request. The cancellation reason will be recorded.'
+        }
+        confirmLabel={leaveConfirmation?.action === 'decline' ? 'Decline request' : 'Cancel leave'}
+        confirmButtonClassName="inline-flex min-h-10 items-center justify-center rounded-xl bg-red-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-60"
+        pending={Boolean(
+          leaveConfirmation &&
+            isActionLoading(`${leaveConfirmation.action}:${leaveConfirmation.request.id}`)
+        )}
+        onConfirm={() => {
+          if (!leaveConfirmation) {
+            return;
+          }
+
+          const confirmation = leaveConfirmation;
+          if (confirmation.action === 'decline') {
+            reviewLeaveRequest(confirmation.request, 'decline');
+          } else {
+            submitCancelLeaveRequest(confirmation.request);
+          }
+        }}
+        onCancel={() => setLeaveConfirmation(null)}
+      />
     </div>
   );
 }

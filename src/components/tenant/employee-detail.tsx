@@ -5,10 +5,10 @@ import Link from 'next/link';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
 import { ExitSettlementWorkspace } from '@/components/tenant/exit-settlement-workspace';
 import { ExitDocumentsWorkspace } from '@/components/tenant/exit-documents-workspace';
-import { buildEmployeeLeaveBalanceSummaryRows } from '@/components/tenant/employee-leave-balance-summary';
+import { buildEmployeeLeaveBalanceSummaryRows } from '@/components/tenant/leave/employee-leave-balance-summary';
 import { InternationalPhoneInput } from '@/components/shared/international-phone-input';
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
-import { LeaveImportPanel } from '@/components/tenant/leave-import-panel';
+import { LeaveImportPanel } from '@/components/tenant/leave/leave-import-panel';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import {

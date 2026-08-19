@@ -7,6 +7,7 @@ import {
   LeaveRequestStatus,
   LeaveTypeStatus
 } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import type {
   PlatformAdminSession,
@@ -213,7 +214,15 @@ const submitLeaveRequestSchema = z.object({
 const listTenantLeaveRequestsSchema = z.object({
   tenantId: z.string().min(1),
   status: z.nativeEnum(LeaveRequestStatus).optional(),
-  employeeId: z.string().min(1).optional()
+  employeeId: z.string().min(1).optional(),
+  search: z.string().trim().max(100).optional(),
+  leaveType: z.string().trim().max(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().refine((value) => [10, 25, 50].includes(value), {
+    message: 'Page size must be 10, 25, or 50'
+  }).default(25),
+  sort: z.enum(['createdAt', 'startDate', 'status']).default('createdAt'),
+  sortDirection: z.enum(['asc', 'desc']).default('desc')
 });
 
 const reviewLeaveRequestSchema = z.object({
@@ -516,6 +525,7 @@ const formatLeaveRequest = (request: {
   createdByMembership: request.createdByMembership
     ? {
         membershipId: request.createdByMembership.id,
+        role: request.createdByMembership.role,
         displayName: request.createdByMembership.user.displayName,
         email: request.createdByMembership.user.email
       }
@@ -624,6 +634,29 @@ const leaveRequestInclude = {
   cancelledByMembership: {
     include: {
       user: true
+    }
+  },
+  allocations: {
+    select: {
+      totalDays: true,
+      paidDays: true,
+      lopDays: true
+    }
+  }
+} as const;
+
+const leaveRequestListInclude = {
+  employee: {
+    select: {
+      id: true,
+      displayName: true,
+      email: true,
+      employeeCode: true,
+      department: {
+        select: {
+          name: true
+        }
+      }
     }
   },
   allocations: {
@@ -2449,17 +2482,72 @@ export const listTenantLeaveRequests = async (
   const parsedInput = listTenantLeaveRequestsSchema.parse(input);
   ensureTenantScope(parsedInput.tenantId, ctx);
 
-  const requests = await prisma.leaveRequest.findMany({
-    where: {
-      tenantId: parsedInput.tenantId,
-      status: parsedInput.status,
-      employeeId: parsedInput.employeeId
-    },
-    include: leaveRequestInclude,
-    orderBy: [{ status: 'asc' }, { createdAt: 'desc' }]
-  });
+  const search = parsedInput.search?.toLowerCase();
+  const where: Prisma.LeaveRequestWhereInput = {
+    tenantId: parsedInput.tenantId,
+    status: parsedInput.status,
+    employeeId: parsedInput.employeeId,
+    leaveType: parsedInput.leaveType
+  };
 
-  return requests.map(formatLeaveRequest);
+  if (search) {
+    where.OR = [
+      { leaveType: { contains: search, mode: 'insensitive' } },
+      { employee: { displayName: { contains: search, mode: 'insensitive' } } },
+      { employee: { email: { contains: search, mode: 'insensitive' } } },
+      { employee: { employeeCode: { contains: search, mode: 'insensitive' } } }
+    ];
+  }
+
+  const orderBy: Prisma.LeaveRequestOrderByWithRelationInput[] = [
+    { [parsedInput.sort]: parsedInput.sortDirection },
+    { id: 'desc' }
+  ];
+  const skip = (parsedInput.page - 1) * parsedInput.pageSize;
+
+  const [total, requests, statusGroups, leaveTypeGroups] = await Promise.all([
+    prisma.leaveRequest.count({ where }),
+    prisma.leaveRequest.findMany({
+      where,
+      include: leaveRequestListInclude,
+      orderBy,
+      skip,
+      take: parsedInput.pageSize
+    }),
+    prisma.leaveRequest.groupBy({
+      by: ['status'],
+      where: {
+        tenantId: parsedInput.tenantId
+      },
+      _count: { _all: true }
+    }),
+    prisma.leaveRequest.findMany({
+      where: { tenantId: parsedInput.tenantId },
+      distinct: ['leaveType'],
+      select: { leaveType: true },
+      orderBy: { leaveType: 'asc' }
+    })
+  ]);
+
+  return {
+    leaveRequests: requests.map(formatLeaveRequest),
+    pagination: {
+      page: parsedInput.page,
+      pageSize: parsedInput.pageSize,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / parsedInput.pageSize))
+    },
+    statusCounts: statusGroups.reduce(
+      (counts, group) => ({ ...counts, [group.status]: group._count._all }),
+      {
+        pending: 0,
+        approved: 0,
+        declined: 0,
+        cancelled: 0
+      } as Record<LeaveRequestStatus, number>
+    ),
+    leaveTypes: leaveTypeGroups.map((group) => group.leaveType)
+  };
 };
 
 export const getManagerApprovalWorkspace = async (
