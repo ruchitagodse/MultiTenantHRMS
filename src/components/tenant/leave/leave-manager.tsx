@@ -383,7 +383,9 @@ export function LeaveManager({
   const selectedRequestCacheRef = useRef(new Map<string, LeaveRequest>());
   const viewDrawerCloseButtonRef = useRef<HTMLButtonElement | null>(null);
   const createFormAbortControllerRef = useRef<AbortController | null>(null);
+  const createEmployeeSearchAbortControllerRef = useRef<AbortController | null>(null);
   const createFormRequestSequenceRef = useRef(0);
+  const createEmployeeSearchRequestSequenceRef = useRef(0);
 
   useEffect(() => {
     const serializedUrl = searchParams.toString();
@@ -524,7 +526,7 @@ export function LeaveManager({
 
     try {
       const [employeesResponse, leaveTypesResponse] = await Promise.all([
-        requestJson<{ employees: EmployeeOption[] }>('/api/tenant/employees', {
+        requestJson<{ employees: EmployeeOption[] }>('/api/tenant/employees?page=1&pageSize=50', {
           signal: abortController.signal
         }),
         requestJson<{
@@ -553,14 +555,9 @@ export function LeaveManager({
         }, {})
       }));
       setCreateState((current) => {
-        const nextEmployeeId = current.employeeId || employeesResponse.employees[0]?.id || '';
         const nextLeaveType = current.leaveType || activeLeaveTypes[0]?.code || '';
-        const selectedEmployee =
-          employeesResponse.employees.find((employee) => employee.id === nextEmployeeId) ?? null;
-        setCreateEmployeeSearch(selectedEmployee ? getEmployeeDisplayLabel(selectedEmployee) : '');
         return {
           ...current,
-          employeeId: nextEmployeeId,
           leaveType: nextLeaveType
         };
       });
@@ -585,6 +582,67 @@ export function LeaveManager({
     void loadCreateFormData();
     return () => createFormAbortControllerRef.current?.abort();
   }, [createDrawerOpen, loadCreateFormData]);
+
+  useEffect(() => {
+    if (!createDrawerOpen || !canCreateLeaveOnBehalf) {
+      return;
+    }
+
+    const search = createEmployeeSearch.trim();
+    if (!search) {
+      return;
+    }
+
+    const selectedEmployee = createEmployees.find(
+      (employee) => employee.id === createState.employeeId
+    );
+    if (
+      selectedEmployee &&
+      search.toLowerCase() === getEmployeeDisplayLabel(selectedEmployee).toLowerCase()
+    ) {
+      return;
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      createEmployeeSearchAbortControllerRef.current?.abort();
+      const abortController = new AbortController();
+      createEmployeeSearchAbortControllerRef.current = abortController;
+      const requestSequence = createEmployeeSearchRequestSequenceRef.current + 1;
+      createEmployeeSearchRequestSequenceRef.current = requestSequence;
+
+      void requestJson<{ employees: EmployeeOption[] }>(
+        `/api/tenant/employees?search=${encodeURIComponent(search)}&page=1&pageSize=50`,
+        { signal: abortController.signal }
+      )
+        .then((response) => {
+          if (createEmployeeSearchRequestSequenceRef.current !== requestSequence) {
+            return;
+          }
+
+          setCreateEmployees(response.employees);
+        })
+        .catch((searchError: unknown) => {
+          if (searchError instanceof DOMException && searchError.name === 'AbortError') {
+            return;
+          }
+
+          setCreateError(
+            searchError instanceof Error ? searchError.message : 'Unable to search employees'
+          );
+        });
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      createEmployeeSearchAbortControllerRef.current?.abort();
+    };
+  }, [
+    canCreateLeaveOnBehalf,
+    createDrawerOpen,
+    createEmployeeSearch,
+    createEmployees,
+    createState.employeeId
+  ]);
 
   useEffect(() => {
     if (!canCreateLeaveOnBehalf) {
@@ -1049,6 +1107,7 @@ export function LeaveManager({
     }
 
     createFormAbortControllerRef.current?.abort();
+    createEmployeeSearchAbortControllerRef.current?.abort();
     setCreateFormLoading(false);
     setCreateDrawerOpen(false);
     setCreatePreview(null);
@@ -1815,34 +1874,42 @@ export function LeaveManager({
             className="app-drawer-backdrop"
             onClick={closeCreateDrawer}
           />
-          <aside className="app-drawer-panel">
-            <div className="flex items-start justify-between gap-4">
+          <aside
+            className="app-drawer-panel max-w-md px-4 py-4 sm:px-5 sm:py-5"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-leave-title"
+          >
+            <div className="flex items-start justify-between gap-3">
               <div>
-                <p className="section-label">Tenant leave entry</p>
-                <h2 className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-                  Create leave on behalf of employee
+                <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[color:var(--text-muted)]">
+                  Tenant leave entry
+                </p>
+                <h2 id="create-leave-title" className="mt-2 text-lg font-bold tracking-tight text-slate-950">
+                  Create leave for employee
                 </h2>
-                <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
-                  This uses the same leave validation as employee self-service, but stores the
-                  entry as a tenant-created approved request.
+                <p className="mt-1 text-[11px] leading-4 text-[color:var(--text-muted)]">
+                  Saved as an approved request, same as employee self-service.
                 </p>
               </div>
               <button
                 type="button"
+                aria-label="Close create leave drawer"
                 onClick={closeCreateDrawer}
                 disabled={createPending}
-                className="btn-secondary !px-4 !py-2"
+                className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-[color:var(--border)] text-sm text-[color:var(--text-muted)] hover:bg-[color:var(--surface-muted)]"
               >
-                Close
+                ×
               </button>
             </div>
 
             <div className="relative">
               <TableLoading pending={createFormLoading} />
-              <div className="mt-8 grid gap-5 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.35fr)]">
-              <section className="surface-muted rounded-[var(--radius-xl)] p-5">
-                <p className="section-label">Employee</p>
-                <label className="mt-4 grid gap-2 text-sm text-[color:var(--text-muted)]">
+              <section className="mt-5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[color:var(--text-muted)]">
+                  Employee
+                </p>
+                <label className="mt-3 grid gap-1.5 text-[11px] font-medium text-[color:var(--text-muted)]">
                   Search employee
                   <div className="relative">
                     <input
@@ -1860,15 +1927,23 @@ export function LeaveManager({
                           setCreateEmployeeSearch(getEmployeeDisplayLabel(selectedCreateEmployee));
                         }
                       }}
-                      className="control-input"
+                      className="control-input !h-9 !rounded-lg !pr-9 !text-xs"
                       placeholder="Search employees"
                       autoComplete="off"
                     />
+                    <svg
+                      viewBox="0 0 20 20"
+                      className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[color:var(--text-muted)]"
+                      aria-hidden="true"
+                    >
+                      <circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                      <path d="m12.2 12.2 4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    </svg>
                     {createEmployeeSearch.trim() &&
                     (!selectedCreateEmployee ||
                       createEmployeeSearch.trim().toLowerCase() !==
                         getEmployeeDisplayLabel(selectedCreateEmployee).toLowerCase()) ? (
-                      <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-20 max-h-64 overflow-auto rounded-2xl border border-[color:var(--border)] bg-white shadow-lg">
+                      <div className="absolute left-0 right-0 top-[calc(100%+0.25rem)] z-20 max-h-52 overflow-auto rounded-lg border border-[color:var(--border)] bg-white shadow-lg">
                         {filteredCreateEmployees.length ? (
                           filteredCreateEmployees.map((employee) => (
                             <button
@@ -1881,17 +1956,17 @@ export function LeaveManager({
                                 }));
                                 setCreateEmployeeSearch(getEmployeeDisplayLabel(employee));
                               }}
-                              className="flex w-full flex-col items-start gap-1 border-b border-[color:var(--border)] px-4 py-3 text-left text-sm last:border-b-0 hover:bg-white"
+                              className="flex w-full flex-col items-start gap-0.5 border-b border-[color:var(--border)] px-3 py-2 text-left text-xs last:border-b-0 hover:bg-[color:var(--surface-muted)]"
                             >
-                              <span className="font-medium text-slate-900">{employee.displayName}</span>
-                              <span className="text-xs text-[color:var(--text-muted)]">
+                              <span className="font-semibold text-slate-900">{employee.displayName}</span>
+                              <span className="text-[10px] text-[color:var(--text-muted)]">
                                 {employee.email}
                                 {employee.employeeCode ? ` - ${employee.employeeCode}` : ''}
                               </span>
                             </button>
                           ))
                         ) : (
-                          <div className="px-4 py-3 text-sm text-[color:var(--text-muted)]">
+                          <div className="px-3 py-2 text-xs text-[color:var(--text-muted)]">
                             No matching employees found.
                           </div>
                         )}
@@ -1901,70 +1976,41 @@ export function LeaveManager({
                 </label>
 
                 {selectedCreateEmployee ? (
-                  <div className="mt-5 grid gap-3 rounded-2xl border border-[color:var(--border)] bg-white p-4 text-sm">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                        Name
-                      </p>
-                      <p className="mt-1 font-semibold text-slate-900">
+                  <div className="mt-2 flex items-center gap-2.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-2.5 py-2">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-soft)] text-[10px] font-bold text-[color:var(--brand-deep)]">
+                      {selectedCreateEmployee.displayName
+                        .split(/\s+/)
+                        .map((part) => part[0])
+                        .join('')
+                        .slice(0, 2)
+                        .toUpperCase()}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-[11px] font-semibold text-slate-900">
                         {selectedCreateEmployee.displayName}
+                        <span className="ml-1 font-normal text-[color:var(--text-muted)]">
+                          · {selectedCreateEmployee.employeeCode ?? 'No code'}
+                        </span>
                       </p>
-                    </div>
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                        Contact
+                      <p className="truncate text-[10px] text-[color:var(--text-muted)]">
+                        {selectedCreateEmployee.department?.name ?? 'No department'}
                       </p>
-                      <p className="mt-1 break-words text-[color:var(--text-muted)]">
-                        {selectedCreateEmployee.email}
-                      </p>
-                    </div>
-                    <div className="grid gap-3 sm:grid-cols-2">
-                      <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                          Code
-                        </p>
-                        <p className="mt-1 text-slate-700">
-                          {selectedCreateEmployee.employeeCode ?? '-'}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                          Department
-                        </p>
-                        <p className="mt-1 text-slate-700">
-                          {selectedCreateEmployee.department?.name ?? '-'}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                          Employee status
-                        </p>
-                        <p className="mt-1 text-slate-700">
-                          {selectedCreateEmployee.employeeStatus}
-                        </p>
-                      </div>
-                      <div>
-                        <p className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">
-                          Employment
-                        </p>
-                        <p className="mt-1 text-slate-700">
-                          {selectedCreateEmployee.employmentStatus}
-                        </p>
-                      </div>
                     </div>
                   </div>
                 ) : (
-                  <div className="mt-5 rounded-2xl border border-dashed border-[color:var(--border)] bg-white p-4 text-sm text-[color:var(--text-muted)]">
-                    Select an employee to view identity and employment details.
+                  <div className="mt-2 rounded-lg border border-dashed border-[color:var(--border)] px-3 py-2 text-[11px] text-[color:var(--text-muted)]">
+                    Select an employee to continue.
                   </div>
                 )}
               </section>
 
-              <section className="surface-card p-5">
-                <p className="section-label">Leave details</p>
-                <div className="mt-4 grid gap-4 md:grid-cols-2">
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Leave type
+              <section className="mt-5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[color:var(--text-muted)]">
+                  Leave details
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-x-2.5 gap-y-3">
+                  <label className="grid gap-1.5 text-[11px] font-medium text-[color:var(--text-muted)]">
+                    Type
                     <select
                       value={createState.leaveType}
                       onChange={(event) => {
@@ -1973,7 +2019,7 @@ export function LeaveManager({
                           leaveType: event.target.value
                         }));
                       }}
-                      className="control-input"
+                      className="control-input !h-9 !rounded-lg !px-2 !text-[10px]"
                     >
                       <option value="">Select leave type</option>
                       {createLeaveTypes.map((leaveType) => (
@@ -1984,8 +2030,8 @@ export function LeaveManager({
                     </select>
                   </label>
 
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Half day placement
+                  <label className="grid gap-1.5 text-[11px] font-medium text-[color:var(--text-muted)]">
+                    Half day?
                     <select
                       value={createState.halfDayPlacement}
                       onChange={(event) => {
@@ -1994,7 +2040,7 @@ export function LeaveManager({
                           halfDayPlacement: event.target.value as TenantLeaveCreateState['halfDayPlacement']
                         }));
                       }}
-                      className="control-input"
+                      className="control-input !h-9 !rounded-lg !px-2 !text-[10px]"
                     >
                       <option value="none">All full days</option>
                       <option value="start">First day half-day</option>
@@ -2002,126 +2048,135 @@ export function LeaveManager({
                     </select>
                   </label>
 
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <label className="grid gap-1.5 text-[11px] font-medium text-[color:var(--text-muted)]">
                     Start date
                     <FormattedDateInput
-                                            value={createState.startDate}
+                      value={createState.startDate}
                       onChange={(event) => {
                         setCreateState((current) => ({
                           ...current,
                           startDate: event.target.value
                         }));
                       }}
-                      className="control-input"
+                      className="control-input !h-9 !rounded-lg !px-2 !text-[10px]"
                     />
                   </label>
 
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <label className="grid gap-1.5 text-[11px] font-medium text-[color:var(--text-muted)]">
                     End date
                     <FormattedDateInput
-                                            value={createState.endDate}
+                      value={createState.endDate}
                       onChange={(event) => {
                         setCreateState((current) => ({
                           ...current,
                           endDate: event.target.value
                         }));
                       }}
-                      className="control-input"
+                      className="control-input !h-9 !rounded-lg !px-2 !text-[10px]"
                     />
                   </label>
 
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Applied date
-                    <FormattedDateInput
-                                            value={createState.createdAt}
-                      onChange={(event) => {
-                        setCreateState((current) => ({
-                          ...current,
-                          createdAt: event.target.value
-                        }));
-                      }}
-                      className="control-input"
-                      disabled={!createState.isBackdated}
-                    />
-                  </label>
-
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
-                    Reason
-                    <input
-                      value={createState.reason}
-                      onChange={(event) => {
-                        setCreateState((current) => ({
-                          ...current,
-                          reason: event.target.value
-                        }));
-                      }}
-                      className="control-input"
-                      placeholder="Why this leave is being added"
-                    />
-                  </label>
                 </div>
               </section>
+
+            <div className={`mt-4 rounded-lg border p-2.5 ${createState.isBackdated ? 'border-[color:color-mix(in_srgb,var(--brand)_55%,white)] bg-[color:var(--brand-soft)]' : 'border-[color:var(--border)] bg-[color:var(--surface-muted)]'}`}>
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-[10px] leading-3.5 text-slate-700">
+                  <strong className="block text-[11px] text-slate-900">Backdated entry</strong>
+                  This leave already happened — logging it now.
+                </span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={createState.isBackdated}
+                  aria-label="Backdated entry"
+                  onClick={() => {
+                    setCreateState((current) => ({
+                      ...current,
+                      isBackdated: !current.isBackdated
+                    }));
+                  }}
+                  className={`relative h-5 w-10 shrink-0 rounded-full transition-colors ${createState.isBackdated ? 'bg-[color:var(--brand)]' : 'bg-[color:var(--border-strong)]'}`}
+                >
+                  <span className={`absolute left-0.5 top-1 h-3 w-3 rounded-full bg-white shadow transition-transform ${createState.isBackdated ? 'translate-x-5' : 'translate-x-0'}`} />
+                </button>
               </div>
+              {createState.isBackdated ? (
+                <div className="mt-2">
+                  <p className="ml-5 text-[10px] leading-3.5 text-slate-700">
+                    Applied date — when the employee actually asked for leave.
+                  </p>
+                  <FormattedDateInput
+                    value={createState.createdAt}
+                    onChange={(event) => {
+                      setCreateState((current) => ({
+                        ...current,
+                        createdAt: event.target.value
+                      }));
+                    }}
+                    className="control-input mt-1.5 !h-8 !rounded-md !bg-white !px-2 !text-[10px]"
+                    placeholder="Select date"
+                  />
+                </div>
+              ) : null}
             </div>
 
-            <div className="mt-5 grid gap-3 rounded-3xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4 text-sm text-[color:var(--text-muted)]">
-              <label className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  checked={createState.isBackdated}
-                  onChange={(event) => {
-                    setCreateState((current) => ({
-                      ...current,
-                      isBackdated: event.target.checked
-                    }));
-                  }}
-                  className="mt-1 h-4 w-4 rounded border-[color:var(--border)] text-[color:var(--brand)] focus:ring-[color:var(--brand)]"
-                />
-                <span>
-                  <strong className="text-slate-900">Backdated entry</strong>
-                  <span className="block">
-                    Use this when the leave happened in the past and you are recording it now.
-                    The applied date controls timing checks for this entry.
-                  </span>
-                </span>
-              </label>
-              <label className="flex items-start gap-3">
-                <input
-                  type="checkbox"
-                  checked={createState.approveNow}
-                  onChange={(event) => {
-                    setCreateState((current) => ({
-                      ...current,
-                      approveNow: event.target.checked
-                    }));
-                  }}
-                  className="mt-1 h-4 w-4 rounded border-[color:var(--border)] text-[color:var(--brand)] focus:ring-[color:var(--brand)]"
-                />
-                <span>
-                  <strong className="text-slate-900">Approve on creation</strong>
-                  <span className="block">
-                    When enabled, the leave is saved as approved immediately according to the tenant flow.
-                  </span>
-                </span>
-              </label>
+            <div className="mt-4 flex items-center justify-between gap-3 rounded-lg border border-[color:var(--border)] px-2.5 py-2">
+              <div>
+                <p className="text-[11px] font-semibold text-slate-900">Approve immediately</p>
+                <p className="text-[10px] leading-3.5 text-[color:var(--text-muted)]">
+                  Skip manager/HR approval — saved as already approved.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={createState.approveNow}
+                aria-label="Approve immediately"
+                onClick={() => {
+                  setCreateState((current) => ({
+                    ...current,
+                    approveNow: !current.approveNow
+                  }));
+                }}
+                className={`relative h-4 w-8 shrink-0 rounded-full transition-colors ${createState.approveNow ? 'bg-[color:var(--brand)]' : 'bg-[color:var(--border-strong)]'}`}
+              >
+                <span className={`absolute left-0.5 top-0.5 h-3 w-3 rounded-full bg-white shadow transition-transform ${createState.approveNow ? 'translate-x-4' : 'translate-x-0'}`} />
+              </button>
             </div>
+
+            <label className="mt-4 grid gap-1.5 text-[11px] font-medium text-[color:var(--text-muted)]">
+              Reason
+              <textarea
+                value={createState.reason}
+                onChange={(event) => {
+                  setCreateState((current) => ({
+                    ...current,
+                    reason: event.target.value
+                  }));
+                }}
+                className="control-input min-h-14 resize-y !rounded-md !px-2 !py-1.5 !text-[10px]"
+                placeholder="Why this leave is being added"
+                rows={2}
+              />
+            </label>
 
             {createPreview ? (
-              <div className="mt-5 rounded-3xl border border-[color:var(--border)] bg-white p-4">
-                <p className="text-sm font-semibold text-slate-900">Preview</p>
-                <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+              <div className="mt-3 rounded-lg border border-[color:var(--border)] bg-white p-2.5">
+                <p className="text-[11px] font-semibold text-slate-900">Preview</p>
+                <p className="mt-1 text-[10px] text-[color:var(--text-muted)]">
                   {createPreview.countedLeaveDays} leave day(s) will be counted.
                 </p>
-                <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                <p className="mt-1 text-[10px] text-[color:var(--text-muted)]">
                   Paid {createPreview.accountingSummary.paidDays} | LOP {createPreview.accountingSummary.lopDays}
                 </p>
-                <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                <p className="mt-1 text-[10px] text-[color:var(--text-muted)]">
                   {createPreview.accountingSummary.label}
                 </p>
                 {createPreview.warnings.length ? (
-                  <div className="mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  <div className="mt-2 rounded-md border border-amber-200 bg-amber-50 p-2 text-[10px] text-amber-900">
                     <p className="font-semibold">Warnings</p>
-                    <ul className="mt-2 space-y-1">
+                    <ul className="mt-1 space-y-1">
                       {createPreview.warnings.map((warning) => (
                         <li key={warning}>{warning}</li>
                       ))}
@@ -2129,9 +2184,9 @@ export function LeaveManager({
                   </div>
                 ) : null}
                 {createPreview.blocks.length ? (
-                  <div className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-900">
+                  <div className="mt-2 rounded-md border border-rose-200 bg-rose-50 p-2 text-[10px] text-rose-900">
                     <p className="font-semibold">Blocked by policy</p>
-                    <ul className="mt-2 space-y-1">
+                    <ul className="mt-1 space-y-1">
                       {createPreview.blocks.map((block) => (
                         <li key={block}>{block}</li>
                       ))}
@@ -2142,47 +2197,50 @@ export function LeaveManager({
             ) : null}
 
             {createPreviewPending ? (
-              <div className="mt-4 inline-flex items-center rounded-full bg-[color:var(--surface-muted)] px-4 py-2 text-sm text-[color:var(--text-muted)]">
+              <div className="mt-3 inline-flex items-center rounded-full bg-[color:var(--surface-muted)] px-3 py-1.5 text-[10px] text-[color:var(--text-muted)]">
                 Previewing...
               </div>
             ) : null}
 
             {createError ? (
-              <p className="feedback-error mt-5" role="alert">
+              <p className="feedback-error mt-3 text-[10px]" role="alert">
                 {createError}
               </p>
             ) : null}
 
-            <div className="mt-6 flex flex-wrap gap-3">
+            <div className="mt-4 flex items-center justify-between gap-2 border-t border-[color:var(--border)] pt-3">
               <button
                 type="button"
                 onClick={runCreatePreview}
                 disabled={createFormLoading || createPreviewPending || !canPreviewCreateRequest}
-                className="btn-secondary"
+                className="px-0 text-[10px] font-semibold text-[color:var(--brand)] hover:text-[color:var(--brand-deep)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {createPreviewPending ? 'Previewing...' : 'Preview'}
               </button>
-              <button
-                type="button"
-                onClick={submitCreateLeaveRequest}
-                disabled={
-                  createFormLoading ||
-                  createPending ||
-                  !createPreview ||
-                  Boolean(createPreview.blocks.length)
-                }
-                className="btn-primary"
-              >
-                {createPending ? 'Creating...' : 'Create leave'}
-              </button>
-              <button
-                type="button"
-                onClick={closeCreateDrawer}
-                disabled={createPending}
-                className="btn-secondary"
-              >
-                Cancel
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={closeCreateDrawer}
+                  disabled={createPending}
+                  className="inline-flex min-h-8 items-center justify-center rounded-md border border-[color:var(--border)] px-3 text-[10px] font-semibold text-slate-700 hover:bg-[color:var(--surface-muted)] disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={submitCreateLeaveRequest}
+                  disabled={
+                    createFormLoading ||
+                    createPending ||
+                    !createPreview ||
+                    Boolean(createPreview.blocks.length)
+                  }
+                  className="inline-flex min-h-8 items-center justify-center rounded-md bg-[color:var(--brand)] px-3 text-[10px] font-semibold text-white hover:bg-[color:var(--brand-deep)] disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {createPending ? 'Creating...' : 'Create leave'}
+                </button>
+              </div>
+            </div>
             </div>
           </aside>
         </>
