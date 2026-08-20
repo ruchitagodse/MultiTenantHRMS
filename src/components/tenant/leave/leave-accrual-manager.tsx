@@ -25,6 +25,7 @@ export function LeaveAccrualManager() {
   const [rows, setRows] = useState<Row[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'eligible' | RowStatus>('all');
+  const [selectedEmployeeIds, setSelectedEmployeeIds] = useState<Set<string>>(new Set());
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [loading, setLoading] = useState<'preview' | 'run' | null>(null);
   const [progress, setProgress] = useState({ completed: 0, total: 0 });
@@ -41,6 +42,7 @@ export function LeaveAccrualManager() {
       const response = await requestJson<{ preview: Preview }>('/api/tenant/leave-settings/accrual-preview', { method: 'POST', body: JSON.stringify({ accrualMonthKey: monthKey }) });
       setPreview(response.preview);
       setRows(response.preview.rows.map((row) => ({ ...row, processingStatus: row.status })));
+      setSelectedEmployeeIds(new Set(response.preview.rows.filter((row) => row.status === 'pending').map((row) => row.id)));
     } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to preview accrual'); }
     finally { setLoading(null); }
   };
@@ -48,7 +50,7 @@ export function LeaveAccrualManager() {
   const runAccrual = async () => {
     if (!preview) return;
     setConfirmOpen(false); setLoading('run'); setError(null); setMessage(null);
-    const pendingRows = rows.filter((row) => row.status === 'pending');
+    const pendingRows = rows.filter((row) => row.status === 'pending' && selectedEmployeeIds.has(row.id));
     setProgress({ completed: 0, total: pendingRows.length });
     for (const row of pendingRows) {
       setRows((current) => current.map((item) => item.id === row.id ? { ...item, processingStatus: 'processing' } : item));
@@ -77,7 +79,7 @@ export function LeaveAccrualManager() {
         <label className="grid gap-2 text-sm font-medium text-slate-700">Month<select value={month} onChange={(event) => { setMonth(event.target.value); setPreview(null); }} className="control-input">{months.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
         <label className="grid gap-2 text-sm font-medium text-slate-700">Year<select value={year} onChange={(event) => { setYear(Number(event.target.value)); setPreview(null); }} className="control-input">{years.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
         <button type="button" onClick={() => void loadPreview()} disabled={loading !== null} className="btn-secondary">{loading === 'preview' ? 'Previewing...' : 'Preview accrual'}</button>
-        <button type="button" onClick={() => setConfirmOpen(true)} disabled={loading !== null || !preview || preview.pendingCount === 0} className="btn-primary">{loading === 'run' ? 'Running...' : 'Run accrual'}</button>
+        <button type="button" onClick={() => setConfirmOpen(true)} disabled={loading !== null || !preview || !rows.some((row) => row.status === 'pending' && selectedEmployeeIds.has(row.id))} className="btn-primary">{loading === 'run' ? 'Running...' : 'Run accrual'}</button>
       </div>
       {loading === 'run' ? <p className="text-sm text-[color:var(--text-muted)]">{progress.completed} of {progress.total} employees processed.</p> : null}
       {message ? <p className="feedback-success">{message}</p> : null}{error ? <p className="feedback-error">{error}</p> : null}
@@ -103,7 +105,7 @@ export function LeaveAccrualManager() {
             </select>
           </label>
         </div>
-        <div className="table-shell overflow-x-auto"><div className="table-grid-header min-w-[900px]" style={gridStyle}><span>Select</span><span>Date</span><span>Employee</span><span>Eligible</span>{preview.buckets.map((bucket) => <span key={bucket.id}>{bucket.name}</span>)}<span>Status</span></div>{filteredRows.map((row) => <div key={row.id} className="table-grid-row min-w-[900px] items-center" style={gridStyle}><span><input type="checkbox" checked={row.status === 'pending'} readOnly disabled={row.status !== 'pending'} aria-label={`Select ${row.displayName}`} className="h-5 w-5 accent-[color:var(--brand-primary)]" /></span><span>{preview.postingDate.slice(0, 10)}</span><span className="font-semibold text-slate-900">{row.displayName}<small className="block font-normal text-[color:var(--text-muted)]">{row.employeeCode ?? '-'}</small></span><span>{row.status !== 'not_applicable' ? 'Yes' : 'No'}</span>{preview.buckets.map((bucket) => <span key={bucket.id}>{row.bucketAmounts[bucket.id] ?? 0}</span>)}<span><span className={row.processingStatus === 'processed' ? 'status-pill-success' : row.processingStatus === 'failed' ? 'status-pill-danger' : row.processingStatus === 'pending' ? 'status-pill-warning' : 'status-pill-neutral'}>{String(row.processingStatus ?? 'pending').replace('_', ' ')}</span>{row.error ? <small className="block text-rose-700">{row.error}</small> : null}</span></div>)}{filteredRows.length === 0 ? <p className="px-5 py-8 text-sm text-[color:var(--text-muted)]">No employees match the current filters.</p> : null}</div>
+        <div className="table-shell overflow-x-auto"><div className="table-grid-header min-w-[900px]" style={gridStyle}><span>Select</span><span>Date</span><span>Employee</span><span>Eligible</span>{preview.buckets.map((bucket) => <span key={bucket.id}>{bucket.name}</span>)}<span>Status</span></div>{filteredRows.map((row) => <div key={row.id} className="table-grid-row min-w-[900px] items-center" style={gridStyle}><span><input type="checkbox" checked={selectedEmployeeIds.has(row.id)} onChange={() => { if (row.status !== 'pending') return; setSelectedEmployeeIds((current) => { const next = new Set(current); if (next.has(row.id)) next.delete(row.id); else next.add(row.id); return next; }); }} disabled={row.status !== 'pending' || loading !== null} aria-label={`Select ${row.displayName}`} className="h-5 w-5 accent-[color:var(--brand-primary)]" /></span><span>{preview.postingDate.slice(0, 10)}</span><span className="font-semibold text-slate-900">{row.displayName}<small className="block font-normal text-[color:var(--text-muted)]">{row.employeeCode ?? '-'}</small></span><span>{row.status !== 'not_applicable' ? 'Yes' : 'No'}</span>{preview.buckets.map((bucket) => <span key={bucket.id}>{row.bucketAmounts[bucket.id] ?? 0}</span>)}<span><span className={row.processingStatus === 'processed' ? 'status-pill-success' : row.processingStatus === 'failed' ? 'status-pill-danger' : row.processingStatus === 'pending' ? 'status-pill-warning' : 'status-pill-neutral'}>{String(row.processingStatus ?? 'pending').replace('_', ' ')}</span>{row.error ? <small className="block text-rose-700">{row.error}</small> : null}</span></div>)}{filteredRows.length === 0 ? <p className="px-5 py-8 text-sm text-[color:var(--text-muted)]">No employees match the current filters.</p> : null}</div>
       </> : <p className="text-sm text-[color:var(--text-muted)]">Select a month and preview the employees before running accrual.</p>}
     </div>
     <ConfirmModal open={confirmOpen} title="Run bulk accrual" message={`Are you sure you want to run the accrual process for all eligible employees for ${monthLabel}?`} confirmLabel="Run accrual" pending={loading === 'run'} onConfirm={() => void runAccrual()} onCancel={() => setConfirmOpen(false)} />

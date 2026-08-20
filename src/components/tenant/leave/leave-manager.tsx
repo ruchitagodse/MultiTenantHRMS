@@ -11,6 +11,10 @@ import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { LeaveAccrualManager } from '@/components/tenant/leave/leave-accrual-manager';
 import { LeaveWorkspaceTabs } from '@/components/tenant/leave/leave-workspace-tabs';
 import { LeaveRequestKpis } from '@/components/tenant/leave/leave-request-kpis';
+import { LeaveRequestFilters } from '@/components/tenant/leave/leave-request-filters';
+import { useLeaveFilterState } from '@/components/tenant/leave/hooks/use-leave-filter-state';
+import { LeaveRequestPagination } from '@/components/tenant/leave/leave-request-pagination';
+import { LeaveRequestTable } from '@/components/tenant/leave/leave-request-table';
 import { formatDisplayDate } from '@/shared/config/date-display';
 
 type LeaveRequest = {
@@ -21,6 +25,7 @@ type LeaveRequest = {
   endDateKey: string;
   halfDayPlacement: 'none' | 'start' | 'end';
   reason: string | null;
+  isBackdated: boolean;
   status: 'pending' | 'approved' | 'declined' | 'cancelled';
   reviewReason: string | null;
   createdAt: string;
@@ -344,8 +349,12 @@ export function LeaveManager({
   const [leaveTypeColors, setLeaveTypeColors] = useState<Record<string, string>>({});
   const [leaveRequestsLoading, setLeaveRequestsLoading] = useState(false);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
-  const [filters, setFilters] = useState<FiltersState>(initialUrlState.filters);
-  const [appliedFilters, setAppliedFilters] = useState<FiltersState>(initialUrlState.filters);
+  const {
+    filters,
+    setFilters,
+    appliedFilters,
+    setAppliedFilters
+  } = useLeaveFilterState<FiltersState>(initialUrlState.filters);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingActionIds, setLoadingActionIds] = useState<Set<string>>(new Set());
@@ -864,7 +873,7 @@ export function LeaveManager({
     : [];
 
   const applyStatusKpiFilter = (status: LeaveRequest['status']) => {
-    const nextStatus = appliedFilters.status === status ? '' : status;
+    const nextStatus: FiltersState['status'] = appliedFilters.status === status ? '' : status;
     const nextFilters = { ...appliedFilters, status: nextStatus };
     setFilters(nextFilters);
     setAppliedFilters((current) => ({ ...current, status: nextStatus }));
@@ -1223,114 +1232,47 @@ export function LeaveManager({
         }
       >
         <div className="space-y-5">
-          <div className="grid gap-4 md:grid-cols-3">
-            <label className="grid gap-1">
-              <span className="sr-only">Search employees, email, or leave type</span>
-              <input
-                value={filters.search}
-                disabled={leaveRequestsLoading}
-                onChange={(event) => {
-                  setFilters((current) => ({ ...current, search: event.target.value }));
-                }}
-                className="control-input"
-                placeholder="Search employees, email, or leave type"
-              />
-            </label>
-            <label className="grid gap-1">
-              <span className="sr-only">Filter by status</span>
-              <select
-                value={filters.status}
-                disabled={leaveRequestsLoading}
-                onChange={(event) => {
-                  setFilters((current) => ({
-                    ...current,
-                    status: event.target.value as FiltersState['status']
-                  }));
-                }}
-                className="control-input"
-              >
-              <option value="">All statuses</option>
-              <option value="pending">Pending</option>
-              <option value="approved">Approved</option>
-              <option value="declined">Declined</option>
-              <option value="cancelled">Cancelled</option>
-              </select>
-            </label>
-            <label className="grid gap-1">
-              <span className="sr-only">Filter by leave type</span>
-              <select
-                value={filters.leaveType}
-                disabled={leaveRequestsLoading}
-                onChange={(event) => {
-                  setFilters((current) => ({ ...current, leaveType: event.target.value }));
-                }}
-                className="control-input"
-              >
-              <option value="">All leave types</option>
-              {leaveTypeOptions.map((leaveType) => (
-                <option key={leaveType} value={leaveType}>
-                  {leaveType}
-                </option>
-              ))}
-              </select>
-            </label>
-            <select
-              value={sort}
-              disabled={leaveRequestsLoading}
-              onChange={(event) => {
-                setSort(event.target.value as LeaveUrlState['sort']);
-                setPage(1);
-              }}
-              className="control-input"
-              aria-label="Sort leave requests"
-            >
-              <option value="createdAt">Sort by applied date</option>
-              <option value="startDate">Sort by start date</option>
-              <option value="status">Sort by status</option>
-            </select>
-            <select
-              value={sortDirection}
-              disabled={leaveRequestsLoading}
-              onChange={(event) => {
-                setSortDirection(event.target.value as LeaveUrlState['sortDirection']);
-                setPage(1);
-              }}
-              className="control-input"
-              aria-label="Sort direction"
-            >
-              <option value="desc">Newest first</option>
-              <option value="asc">Oldest first</option>
-            </select>
-          </div>
+          <LeaveRequestFilters
+            filters={filters}
+            leaveTypeOptions={leaveTypeOptions}
+            sort={sort}
+            sortDirection={sortDirection}
+            disabled={leaveRequestsLoading}
+            onSearchChange={(search) => setFilters((current) => ({ ...current, search }))}
+            onStatusChange={(status) => setFilters((current) => ({ ...current, status }))}
+            onLeaveTypeChange={(leaveType) => setFilters((current) => ({ ...current, leaveType }))}
+            onSortChange={(nextSort) => {
+              setSort(nextSort);
+              setPage(1);
+            }}
+            onSortDirectionChange={(nextDirection) => {
+              setSortDirection(nextDirection);
+              setPage(1);
+            }}
+            onApply={() => {
+              setAppliedFilters(filters);
+              setPage(1);
+              setStatusMessage(null);
+            }}
+            onReset={() => {
+              setFilters(DEFAULT_FILTERS);
+              setAppliedFilters(DEFAULT_FILTERS);
+              setPage(1);
+            }}
+          />
 
-          <div className="flex flex-wrap justify-end gap-3">
-            <button
-              type="button"
-              disabled={leaveRequestsLoading}
-              onClick={() => {
-                setAppliedFilters(filters);
-                setPage(1);
-                setStatusMessage(null);
-              }}
-              className="btn-primary"
-            >
-              Apply filters
-            </button>
-            <button
-              type="button"
-              disabled={leaveRequestsLoading}
-              onClick={() => {
-                setFilters(DEFAULT_FILTERS);
-                setAppliedFilters(DEFAULT_FILTERS);
-                setPage(1);
-              }}
-              className="btn-secondary"
-            >
-              Reset
-            </button>
-          </div>
+          <LeaveRequestTable
+            requests={filteredRequests}
+            page={pagination.page}
+            pageSize={pagination.pageSize}
+            loading={leaveRequestsLoading}
+            dateDisplaySettings={dateDisplaySettings}
+            getStatusClassName={(status) => getStatusClassName(status as LeaveRequest['status'])}
+            viewIcon={eyeIcon}
+            onView={(request) => openRequestDrawer(request as LeaveRequest)}
+          />
 
-          <div className="table-shell relative">
+          <div className="hidden table-shell relative">
             <TableLoading pending={leaveRequestsLoading} />
             <div className="table-grid-header lg:grid-cols-[0.35fr_1.35fr_0.8fr_0.95fr_1fr_1fr_0.85fr_0.9fr_0.8fr]">
               <span>#</span>
@@ -1417,46 +1359,18 @@ export function LeaveManager({
             )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-3 text-sm text-[color:var(--text-muted)]">
-            <label className="flex items-center gap-2">
-              <span>Rows per page</span>
-                <select
-                  value={pageSize}
-                  disabled={leaveRequestsLoading}
-                  onChange={(event) => {
-                    setPageSize(Number(event.target.value));
-                    setPage(1);
-                  }}
-                  className="control-input !w-20 !py-2"
-                  aria-label="Rows per page"
-                >
-                  <option value={10}>10</option>
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                </select>
-            </label>
-            <span className="whitespace-nowrap">
-              Page {pagination.page} of {pagination.totalPages}
-            </span>
-            <button
-                type="button"
-                onClick={() => setPage((current) => Math.max(1, current - 1))}
-                disabled={leaveRequestsLoading || page <= 1}
-                className="btn-secondary !px-3 !py-2"
-              >
-                Previous
-            </button>
-            <button
-                type="button"
-                onClick={() => setPage((current) => Math.min(pagination.totalPages, current + 1))}
-                disabled={
-                  leaveRequestsLoading || page >= pagination.totalPages || pagination.total === 0
-                }
-                className="btn-secondary !px-3 !py-2"
-              >
-                Next
-            </button>
-          </div>
+          <LeaveRequestPagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            pageSize={pageSize}
+            total={pagination.total}
+            disabled={leaveRequestsLoading}
+            onPageSizeChange={(value) => {
+              setPageSize(value);
+              setPage(1);
+            }}
+            onPageChange={setPage}
+          />
         </div>
       </SectionCard>
       {selectedRequestId ? (
