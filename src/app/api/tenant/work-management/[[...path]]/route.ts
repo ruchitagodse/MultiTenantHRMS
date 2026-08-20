@@ -77,6 +77,7 @@ const parseEmptyFilterList = (value: string | null) =>
 
 const parseQuickFilter = (value: string | null) =>
   value === 'active' ||
+  value === 'hold' ||
   value === 'overdue' ||
   value === 'today' ||
   value === 'awaiting_review' ||

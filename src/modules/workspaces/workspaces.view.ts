@@ -57,6 +57,7 @@ const clientSummary = (
     id: client.id,
     clientCode: client.clientCode,
     displayName: client.displayName,
+    clientType: client.clientType,
     legalName: client.legalName,
     industry: client.industry,
     website: client.website,
@@ -123,6 +124,7 @@ type ProjectListSummarySource = ProjectSummarySource & {
   members: Array<{
     id: string;
     canManageCategories: boolean;
+    isDefaultMember: boolean;
     note: string | null;
     employee: {
       id: string;
@@ -157,6 +159,7 @@ const projectListSummary = (project: ProjectListSummarySource): WorkspaceProject
     .map((item) => ({
       id: item.id,
       canManageCategories: item.canManageCategories,
+      isDefaultMember: item.isDefaultMember,
       note: item.note,
       employee: {
         id: item.employee.id,
@@ -170,6 +173,7 @@ const projectListSummary = (project: ProjectListSummarySource): WorkspaceProject
 type WorkspaceProjectMemberSource = {
   id: string;
   canManageCategories: boolean;
+  isDefaultMember: boolean;
   note: string | null;
   createdAt: Date;
   updatedAt: Date;
@@ -190,6 +194,7 @@ type WorkspaceProjectMemberSource = {
 const member = (item: WorkspaceProjectMemberSource): WorkspaceProjectMember => ({
   id: item.id,
   canManageCategories: item.canManageCategories,
+  isDefaultMember: item.isDefaultMember,
   employee: {
     id: item.employee.id,
     displayName: item.employee.displayName,
@@ -509,6 +514,7 @@ export const getWorkspaceClientPageView = async (
       id: client.id,
       clientCode: client.clientCode,
       displayName: client.displayName,
+      clientType: client.clientType,
       legalName: client.legalName,
       industry: client.industry,
       website: client.website,
@@ -620,6 +626,7 @@ const category = (
   return {
     id: item.id,
     name: item.name,
+    categoryType: item.categoryType,
     description: item.description,
     archivedAt: item.archivedAt?.toISOString() ?? null,
     taskCount: tasks.length,
@@ -648,7 +655,7 @@ const projectTasks = (row: Awaited<ReturnType<typeof getWorkspaceProject>>): Wor
         estimatedMinutes: task.estimatedMinutes,
         completedAt: task.completedAt?.toISOString() ?? null,
         updatedAt: task.updatedAt.toISOString(),
-        category: { id: workCategory.id, name: workCategory.name },
+        category: { id: workCategory.id, name: workCategory.name, categoryType: workCategory.categoryType },
         assignee: {
           employeeId: task.assigneeEmployee?.id ?? '',
           displayName: task.assigneeEmployee?.displayName ?? 'Unassigned',
@@ -702,6 +709,8 @@ const projectTaskScope = (
         assignee_employee_id,
         status,
         task_type,
+        due_date,
+        estimated_minutes,
         updated_at
       FROM workspace_tasks
       WHERE tenant_id = ${tenantId}
@@ -721,10 +730,12 @@ const projectTaskScope = (
   `;
 };
 
-type ProjectTaskView = 'assigned' | 'completed' | 'all' | 'bucket';
+type ProjectTaskView = 'assigned' | 'completed' | 'all' | 'bucket' | 'archived';
 
 const projectTaskViewWhere = (view: ProjectTaskView) =>
-  view === 'bucket'
+  view === 'archived'
+  ? { archivedAt: { not: null } }
+  : view === 'bucket'
     ? { taskType: WorkTaskType.bucket }
     : view === 'completed'
     ? { taskType: WorkTaskType.normal, status: 'completed' as const }
@@ -746,7 +757,7 @@ const buildProjectTaskWhere = (
   const where: Prisma.WorkTaskWhereInput = {
     tenantId,
     workspaceProjectId: projectId,
-    archivedAt: null,
+    ...(view === 'archived' ? {} : { archivedAt: null }),
     ...projectTaskViewWhere(view)
   };
 
@@ -831,6 +842,10 @@ const getWorkspaceProjectTaskSummary = async (
       active_tasks: bigint | number | string;
       completed_tasks: bigint | number | string;
       bucket_tasks: bigint | number | string;
+      on_hold_tasks: bigint | number | string;
+      overdue_tasks: bigint | number | string;
+      unassigned_tasks: bigint | number | string;
+      total_estimated_minutes: bigint | number | string;
       total_minutes: bigint | number | string;
     }>
   >(Prisma.sql`
@@ -842,6 +857,10 @@ const getWorkspaceProjectTaskSummary = async (
       )::bigint AS active_tasks,
       COUNT(*) FILTER (WHERE project_tasks.status = 'completed')::bigint AS completed_tasks,
       COUNT(*) FILTER (WHERE project_tasks.task_type = 'bucket')::bigint AS bucket_tasks,
+      COUNT(*) FILTER (WHERE project_tasks.status = 'on_hold')::bigint AS on_hold_tasks,
+      COUNT(*) FILTER (WHERE project_tasks.due_date < CURRENT_TIMESTAMP AND project_tasks.status NOT IN ('completed', 'cancelled'))::bigint AS overdue_tasks,
+      COUNT(*) FILTER (WHERE project_tasks.assignee_employee_id IS NULL)::bigint AS unassigned_tasks,
+      COALESCE(SUM(COALESCE(project_tasks.estimated_minutes, 0)), 0)::bigint AS total_estimated_minutes,
       COALESCE(SUM(COALESCE(tm.minutes_spent, 0)), 0)::bigint AS total_minutes
     FROM project_tasks
     LEFT JOIN task_minutes tm ON tm.task_id = project_tasks.id
@@ -853,6 +872,10 @@ const getWorkspaceProjectTaskSummary = async (
     activeTasks: toNumber(row?.active_tasks),
     completedTasks: toNumber(row?.completed_tasks),
     bucketTasks: toNumber(row?.bucket_tasks),
+    onHoldTasks: toNumber(row?.on_hold_tasks),
+    overdueTasks: toNumber(row?.overdue_tasks),
+    unassignedTasks: toNumber(row?.unassigned_tasks),
+    totalEstimatedMinutes: toNumber(row?.total_estimated_minutes),
     totalTimeLoggedMinutes: toNumber(row?.total_minutes)
   };
 };
@@ -867,6 +890,7 @@ const getWorkspaceProjectCategoryRows = async (
     Array<{
       id: string;
       name: string;
+      category_type: 'presales' | 'work';
       description: string | null;
       task_count: bigint | number | string;
       completed_task_count: bigint | number | string;
@@ -880,6 +904,7 @@ const getWorkspaceProjectCategoryRows = async (
     SELECT
       c.id,
       c.name,
+      c.category_type,
       c.description,
       c.archived_at,
       COUNT(project_tasks.id)::bigint AS task_count,
@@ -896,13 +921,14 @@ const getWorkspaceProjectCategoryRows = async (
     WHERE c.tenant_id = ${tenantId}
       AND c.workspace_project_id = ${projectId}
       AND (${includeArchived} OR c.archived_at IS NULL)
-    GROUP BY c.id, c.name, c.description, c.archived_at
+    GROUP BY c.id, c.name, c.category_type, c.description, c.archived_at
     ORDER BY c.name ASC
   `);
 
   return rows.map((categoryRow) => ({
     id: categoryRow.id,
     name: categoryRow.name,
+    categoryType: categoryRow.category_type,
     description: categoryRow.description,
     archivedAt: categoryRow.archived_at
       ? new Date(categoryRow.archived_at).toISOString()

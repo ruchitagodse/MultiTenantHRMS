@@ -10,7 +10,7 @@ import { WorkspaceTabs } from '@/components/workspaces/workspace-tabs';
 import { WorkspaceClientDrawerActions } from '@/components/workspaces/workspace-client-drawer-actions';
 import type { WorkspaceClientListOptions, WorkspaceClientSummary, WorkspaceClientsResponse } from '@/modules/workspaces';
 
-type ClientFilters = Required<Pick<WorkspaceClientListOptions, 'search' | 'status' | 'sort' | 'pageSize'>>;
+type ClientFilters = Required<Pick<WorkspaceClientListOptions, 'search' | 'status' | 'clientType' | 'sort' | 'pageSize'>>;
 
 const statusClassName = (status: WorkspaceClientSummary['status']) => {
   switch (status) {
@@ -27,6 +27,7 @@ const buildHref = (filters: ClientFilters, page: number) => {
   const params = new URLSearchParams();
   if (filters.search) params.set('search', filters.search);
   if (filters.status !== 'all') params.set('status', filters.status);
+  if (filters.clientType !== 'all') params.set('clientType', filters.clientType);
   if (filters.sort !== 'name_asc') params.set('sort', filters.sort);
   if (filters.pageSize !== 25) params.set('pageSize', String(filters.pageSize));
   if (page !== 1) params.set('page', String(page));
@@ -56,6 +57,7 @@ export function WorkspaceClients({ response, filters, initialAddOpen = false, ca
     navigate(buildHref({
       search: value('search', '').trim(),
       status: value('status', 'all') as ClientFilters['status'],
+      clientType: value('clientType', 'all') as ClientFilters['clientType'],
       sort: value('sort', 'name_asc') as ClientFilters['sort'],
       pageSize: Number(value('pageSize', '25'))
     }, 1));
@@ -70,6 +72,7 @@ export function WorkspaceClients({ response, filters, initialAddOpen = false, ca
         <form onSubmit={applyFilters} className="filter-bar mb-6" aria-busy={isPending}>
           <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Search clients<input name="search" defaultValue={filters.search} placeholder="Name, code, industry, or legal name" className="control-input normal-case tracking-normal font-medium" disabled={isPending} /></label>
           <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Status<select name="status" defaultValue={filters.status} className="control-input normal-case tracking-normal font-medium" disabled={isPending}><option value="all">All statuses</option><option value="active">Active</option><option value="prospect">Prospect</option><option value="inactive">Inactive</option><option value="archived">Archived</option></select></label>
+          <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Client type<select name="clientType" defaultValue={filters.clientType} className="control-input normal-case tracking-normal font-medium" disabled={isPending}><option value="all">All types</option><option value="prospect">Prospect</option><option value="customer">Customer</option></select></label>
           <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Sort by<select name="sort" defaultValue={filters.sort} className="control-input normal-case tracking-normal font-medium" disabled={isPending}><option value="name_asc">Name: A to Z</option><option value="name_desc">Name: Z to A</option><option value="updated_desc">Recently updated</option><option value="updated_asc">Least recently updated</option></select></label>
           <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Rows per page<select name="pageSize" defaultValue={String(filters.pageSize)} className="control-input normal-case tracking-normal font-medium" disabled={isPending}><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
           <div className="flex items-end justify-end gap-3 lg:col-span-4"><button type="submit" disabled={isPending} className="btn-primary">{isPending ? 'Applying…' : 'Apply filters'}</button><Link href="/app/workspaces/clients" aria-disabled={isPending} tabIndex={isPending ? -1 : undefined} onClick={(event) => { if (isPending) event.preventDefault(); }} className="btn-secondary aria-disabled:pointer-events-none aria-disabled:opacity-50">Reset</Link></div>
@@ -80,7 +83,7 @@ export function WorkspaceClients({ response, filters, initialAddOpen = false, ca
             <TableLoading pending={isPending} />
             <table className={isPending ? 'w-full min-w-[980px] text-left text-sm opacity-50' : 'w-full min-w-[980px] text-left text-sm'}>
               <thead className="sticky top-0 z-10 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500"><tr><th scope="col" className="w-16 px-5 py-3 font-semibold">#</th><th scope="col" className="px-5 py-3 font-semibold">Client</th><th scope="col" className="px-5 py-3 font-semibold">Industry</th><th scope="col" className="px-5 py-3 font-semibold">Primary contact</th><th scope="col" className="px-5 py-3 font-semibold">Projects</th><th scope="col" className="px-5 py-3 font-semibold">Status</th><th scope="col" className="px-5 py-3 text-right font-semibold">Action</th></tr></thead>
-              <tbody>{clients.map((client, index) => <tr key={client.id} className="border-t border-[color:var(--border)]"><td className="px-5 py-4 text-slate-500">{firstRecord + index}</td><td className="px-5 py-4"><p className="font-semibold text-slate-900">{client.displayName}</p><p className="mt-1 text-xs font-medium text-slate-500">{client.clientCode}</p></td><td className="px-5 py-4 text-slate-600">{client.industry ?? 'Not set'}</td><td className="px-5 py-4">{client.primaryContact ? <div><p className="font-medium text-slate-800">{client.primaryContact.name}</p><p className="mt-1 text-xs text-slate-500">{client.primaryContact.email ?? client.primaryContact.phone ?? 'No contact details'}</p></div> : <span className="text-slate-500">Not added</span>}</td><td className="px-5 py-4 text-slate-700"><span className="font-medium">{client.projectCount}</span><span className="text-slate-500"> total · {client.activeProjectCount} active</span></td><td className="px-5 py-4"><span className={statusClassName(client.status)}>{statusLabel(client.status)}</span></td><td className="px-5 py-4 text-right"><WorkspaceClientDrawerActions client={client} canEdit={canEdit} /></td></tr>)}</tbody>
+              <tbody>{clients.map((client, index) => <tr key={client.id} className="border-t border-[color:var(--border)]"><td className="px-5 py-4 text-slate-500">{firstRecord + index}</td><td className="px-5 py-4"><p className="font-semibold text-slate-900">{client.displayName}</p><p className="mt-1 text-xs font-medium text-slate-500">{client.clientCode}</p></td><td className="px-5 py-4 text-slate-600">{client.industry ?? 'Not set'}</td><td className="px-5 py-4">{client.primaryContact ? <div><p className="font-medium text-slate-800">{client.primaryContact.name}</p><p className="mt-1 text-xs text-slate-500">{client.primaryContact.email ?? client.primaryContact.phone ?? 'No contact details'}</p></div> : <span className="text-slate-500">Not added</span>}</td><td className="px-5 py-4 text-slate-700"><span className="font-medium">{client.projectCount}</span><span className="text-slate-500"> total · {client.activeProjectCount} active</span></td><td className="px-5 py-4"><span className="status-pill-brand">{client.clientType === 'customer' ? 'Customer' : 'Prospect'}</span><span className={`${statusClassName(client.status)} ml-2`}>{statusLabel(client.status)}</span></td><td className="px-5 py-4 text-right"><WorkspaceClientDrawerActions client={client} canEdit={canEdit} /></td></tr>)}</tbody>
             </table>
           </div>
         ) : (

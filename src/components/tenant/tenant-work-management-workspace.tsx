@@ -139,10 +139,12 @@ type TenantWorkspacePayload = {
   employees: AssignableEmployee[];
   assignableEmployees: AssignableEmployee[];
   taskMeta: { page: number; pageSize: number; total: number; totalPages: number };
+  holdTaskCount: number;
   workspaceProjects: Array<{
     id: string;
     projectCode: string;
     name: string;
+    managerEmployeeId: string;
     client: {
       id: string;
       clientCode: string;
@@ -383,9 +385,36 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const [taskDetailPending, setTaskDetailPending] = useState(false);
   const [deleteTimeLogTarget, setDeleteTimeLogTarget] = useState<{ taskId: string; timeLogId: string } | null>(null);
   const [reassignTask, setReassignTask] = useState<TaskSummary | null>(null);
+  const reassignableEmployees = useMemo(() => {
+    if (!reassignTask?.workspaceProjectId) {
+      return workspace.assignableEmployees;
+    }
+
+    const project = workspace.workspaceProjects.find(
+      (item) => item.id === reassignTask.workspaceProjectId
+    );
+    if (!project) {
+      return [];
+    }
+
+    const projectMemberIds = new Set(
+      project.members?.map((member) => member.employeeId).filter(Boolean) ?? []
+    );
+    projectMemberIds.add(project.managerEmployeeId);
+    return workspace.assignableEmployees.filter((employee) => projectMemberIds.has(employee.id));
+  }, [reassignTask, workspace.assignableEmployees, workspace.workspaceProjects]);
   const [timeLogTask, setTimeLogTask] = useState<TaskSummary | null>(null);
   const [editingTimeLogId, setEditingTimeLogId] = useState<string | null>(null);
+  const [viewingTimeLog, setViewingTimeLog] = useState<TaskDetail['timeLogs'][number] | null>(null);
   const [reassignEmployeeId, setReassignEmployeeId] = useState('');
+  const [reassignStatus, setReassignStatus] = useState('');
+  const [reassignReason, setReassignReason] = useState('');
+  const [holdModalOpen, setHoldModalOpen] = useState(false);
+  const [holdReason, setHoldReason] = useState('');
+  const [holdLogDate, setHoldLogDate] = useState(new Date().toISOString().slice(0, 10));
+  const [holdMinutes, setHoldMinutes] = useState('60');
+  const [holdNotes, setHoldNotes] = useState('');
+  const [holdFeedback, setHoldFeedback] = useState<FeedbackState>(null);
   const [timeLogForm, setTimeLogForm] = useState({
     logDate: new Date().toISOString().slice(0, 10),
     minutesSpent: '60',
@@ -694,6 +723,8 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const openReassignModal = (task: TaskSummary) => {
     setReassignTask(task);
     setReassignEmployeeId(task.assignee.employeeId);
+    setReassignStatus(task.status);
+    setReassignReason('');
     setReassignFeedback(null);
     setReassignModalOpen(true);
   };
@@ -732,7 +763,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
       await requestJson(`/api/tenant/work-management/tasks/${reassignTask.id}/reassign`, {
         method: 'POST',
         body: JSON.stringify({
-          assigneeEmployeeId: reassignEmployeeId
+          assigneeEmployeeId: reassignEmployeeId,
+          status: reassignStatus || undefined,
+          reason: reassignStatus === 'on_hold' ? reassignReason : undefined
         })
       });
       await loadWorkspace();
@@ -754,6 +787,42 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         tone: 'error',
         message: submitError instanceof Error ? submitError.message : 'Unable to reassign task'
       });
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const applyQuickFilter = (quickFilter: 'hold' | null) => {
+    const params = new URLSearchParams(window.location.search);
+    if (quickFilter) params.set('quickFilter', quickFilter);
+    else params.delete('quickFilter');
+    params.delete('page');
+    window.history.replaceState(null, '', params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname);
+    void loadWorkspace();
+  };
+
+  const submitHoldStatus = async (status: 'on_hold' | 'in_progress') => {
+    if (!taskDetail) return;
+    if (status === 'on_hold' && (!holdReason.trim() || !holdLogDate || !holdMinutes || Number(holdMinutes) < 1)) {
+      setHoldFeedback({ tone: 'error', message: 'Work date, time spent, and pause reason are required.' });
+      return;
+    }
+    setPending(true);
+    setHoldFeedback(null);
+    try {
+      await requestJson(`/api/tenant/work-management/tasks/${taskDetail.id}/status`, {
+        method: 'POST',
+        body: JSON.stringify({ status, reason: status === 'on_hold' ? holdReason.trim() : null, ...(status === 'on_hold' ? { logDate: holdLogDate, minutesSpent: Number(holdMinutes), notes: holdNotes.trim() || null } : {}) })
+      });
+      await loadWorkspace();
+      await loadTaskDetail(taskDetail.id);
+      setHoldModalOpen(false);
+      setHoldReason('');
+      setHoldLogDate(new Date().toISOString().slice(0, 10));
+      setHoldMinutes('60');
+      setHoldNotes('');
+    } catch (caught) {
+      setHoldFeedback({ tone: 'error', message: caught instanceof Error ? caught.message : 'Unable to update task status' });
     } finally {
       setPending(false);
     }
@@ -897,6 +966,10 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
           <div className="surface-card p-5 md:p-6">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <>
+                <button type="button" onClick={() => { applyQuickFilter('hold'); }} className="text-left rounded-[var(--radius-lg)] border border-amber-200 bg-amber-50 px-6 py-5">
+                  <p className="text-sm font-semibold text-amber-800">Hold</p>
+                  <p className="mt-4 text-3xl font-bold text-amber-950">{workspace.holdTaskCount}</p>
+                </button>
                 <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
                   <p className="text-sm font-semibold text-slate-700">Open</p>
                   <p className="mt-4 text-3xl font-bold text-slate-950">{taskStats.allOpen}</p>
@@ -1140,7 +1213,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
       {reassignModalOpen && reassignTask ? (
         <Modal
           title="Reassign task"
-          description="Reassign this task to any active employee."
+          description={reassignTask.workspaceProjectId ? 'Reassign this task to an active member of its project.' : 'Reassign this task to any active employee.'}
           pending={pending}
           onClose={closeReassignModal}
         >
@@ -1165,13 +1238,15 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                 }}
               >
                 <option value="">Choose assignee</option>
-                {workspace.assignableEmployees.map((employee) => (
+                {reassignableEmployees.map((employee) => (
                   <option key={employee.id} value={employee.id}>
                     {employee.displayName}
                   </option>
                 ))}
               </select>
             </label>
+            <label className="space-y-2 text-sm font-medium"><FormLabel required>Status</FormLabel><select className="input-field" value={reassignStatus} onChange={(event) => setReassignStatus(event.target.value)}><option value="pending">To-Do</option><option value="in_progress">In Progress</option><option value="on_hold">On Hold</option><option value="completed">Completed</option></select></label>
+            {reassignStatus === 'on_hold' ? <label className="space-y-2 text-sm font-medium"><FormLabel required>Pause reason</FormLabel><textarea className="input-field min-h-24" value={reassignReason} onChange={(event) => setReassignReason(event.target.value)} required /></label> : null}
             <div className="flex justify-end">
               <button type="button" className="btn-primary" onClick={() => { void submitReassign(); }} disabled={pending}>
                 {pending ? 'Saving...' : 'Reassign Task'}
@@ -1180,6 +1255,17 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
           </div>
         </Modal>
       ) : null}
+
+      {holdModalOpen && taskDetail ? <Modal title="Pause task" description="Paused tasks remain available in the Hold filter." pending={pending} onClose={() => { setHoldModalOpen(false); setHoldFeedback(null); }}>
+        <div className="space-y-4">
+          {holdFeedback ? <p className={holdFeedback.tone === 'success' ? 'feedback-success' : 'feedback-error'} role="alert">{holdFeedback.message}</p> : null}
+          <label className="space-y-2 text-sm font-medium"><FormLabel required>Work date</FormLabel><FormattedDateInput className="input-field" value={holdLogDate} onChange={(event) => setHoldLogDate(event.target.value)} /></label>
+          <label className="space-y-2 text-sm font-medium"><FormLabel required>Time spent (minutes)</FormLabel><input type="number" min="1" max="1440" className="input-field" value={holdMinutes} onChange={(event) => setHoldMinutes(event.target.value)} /></label>
+          <label className="space-y-2 text-sm font-medium"><FormLabel required>Reason for pausing</FormLabel><textarea className="input-field min-h-28" value={holdReason} onChange={(event) => setHoldReason(event.target.value)} required autoFocus maxLength={2000} /><p className="text-right text-xs text-slate-500">{2000 - holdReason.length} characters remaining</p></label>
+          <label className="space-y-2 text-sm font-medium"><FormLabel>Work log notes</FormLabel><textarea className="input-field min-h-20" value={holdNotes} onChange={(event) => setHoldNotes(event.target.value)} maxLength={2000} /><p className="text-right text-xs text-slate-500">{2000 - holdNotes.length} characters remaining</p></label>
+          <div className="flex justify-end gap-3"><button type="button" className="btn-secondary" onClick={() => setHoldModalOpen(false)} disabled={pending}>Cancel</button><button type="button" className="btn-primary" onClick={() => { void submitHoldStatus('on_hold'); }} disabled={pending || !holdLogDate || !holdMinutes || Number(holdMinutes) < 1 || !holdReason.trim()}>{pending ? 'Pausing...' : 'Pause Task'}</button></div>
+        </div>
+      </Modal> : null}
 
       {timeLogModalOpen && timeLogTask ? (
         <Modal
@@ -1235,9 +1321,12 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                   onChange={(event) => {
                     setTimeLogForm((current) => ({ ...current, notes: event.target.value }));
                   }}
+                  maxLength={2000}
                 />
+                <p className="text-right text-xs text-slate-500">{2000 - timeLogForm.notes.length} characters remaining</p>
               </label>
             </div>
+            {taskDetail?.permissions.canUpdateStatus ? <div className="flex flex-wrap gap-3"><button type="button" className="btn-secondary" onClick={() => { setHoldFeedback(null); setHoldReason(''); setHoldModalOpen(true); }} disabled={pending || taskDetail?.status === 'on_hold'}>Pause Task</button>{taskDetail?.status === 'on_hold' ? <button type="button" className="btn-primary" onClick={() => { void submitHoldStatus('in_progress'); }} disabled={pending}>Resume Work</button> : null}</div> : null}
             <div className="flex justify-end gap-3">
               <button
                 type="button"
@@ -1334,7 +1423,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                             Logged on {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
                           </p>
                         </div>
-                        {entry.permissions?.canEdit || entry.permissions?.canDelete ? (
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" className="btn-secondary !px-3 !py-2" onClick={() => setViewingTimeLog(entry)} disabled={pending}>View</button>
+                          {entry.permissions?.canEdit || entry.permissions?.canDelete ? (
                           <div className="flex flex-wrap gap-2">
                             {entry.permissions?.canEdit ? (
                               <button
@@ -1361,7 +1452,8 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                               </button>
                             ) : null}
                           </div>
-                        ) : null}
+                          ) : null}
+                        </div>
                       </div>
                       <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                         {entry.employee.displayName} • {entry.notes || 'No notes'}
@@ -1396,6 +1488,26 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
             </div>
           </div>
         </Drawer>
+      ) : null}
+      {viewingTimeLog ? (
+        <Modal
+          title="Time log details"
+          description="Full details for this work-log entry."
+          pending={pending}
+          onClose={() => setViewingTimeLog(null)}
+        >
+          <div className="space-y-4 text-sm">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><p className="section-label">Work date</p><p className="mt-1 font-semibold text-slate-900">{formatDateTimeValue(viewingTimeLog.logDate, dateDisplaySettings)}</p></div>
+              <div><p className="section-label">Time spent</p><p className="mt-1 font-semibold text-slate-900">{formatMinutes(viewingTimeLog.minutesSpent)}</p></div>
+              <div><p className="section-label">Employee</p><p className="mt-1 font-semibold text-slate-900">{viewingTimeLog.employee.displayName}</p></div>
+              <div><p className="section-label">Created</p><p className="mt-1 font-semibold text-slate-900">{formatDateTimeValue(viewingTimeLog.createdAt, dateDisplaySettings)}</p></div>
+            </div>
+            <div><p className="section-label">Notes</p><p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{viewingTimeLog.notes || 'No notes added.'}</p></div>
+            <div><p className="section-label">Last updated</p><p className="mt-1 text-slate-700">{formatDateTimeValue(viewingTimeLog.updatedAt, dateDisplaySettings)}</p></div>
+            <div className="flex justify-end"><button type="button" className="btn-secondary" onClick={() => setViewingTimeLog(null)}>Close</button></div>
+          </div>
+        </Modal>
       ) : null}
       <ConfirmModal
         open={Boolean(deleteTimeLogTarget)}

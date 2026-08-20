@@ -1,6 +1,8 @@
 import {
 /* eslint-disable @typescript-eslint/no-non-null-assertion, @typescript-eslint/no-unused-vars -- employee presence is asserted by the scoped helpers; retained project guard establishes authorization. */
+  WorkCategoryType,
   WorkspaceClientStatus,
+  WorkspaceClientType,
   WorkspaceProjectPriority,
   WorkspaceProjectStatus
 } from '@prisma/client';
@@ -12,9 +14,9 @@ import { writeAuditEvent } from '@/shared/audit/audit-writer';
 import type { WorkspaceClientListOptions } from './workspace.contracts';
 
 const nullableText = (max: number) => z.string().trim().max(max).optional().nullable();
-const clientInput = z.object({ clientCode: z.string().trim().min(2).max(30), displayName: z.string().trim().min(2).max(160), legalName: nullableText(200), description: nullableText(2000), industry: nullableText(120), website: nullableText(500), primaryEmail: z.string().trim().email().optional().nullable(), primaryPhone: nullableText(40), status: z.nativeEnum(WorkspaceClientStatus).optional() });
-const projectInput = z.object({ clientId: z.string().min(1), projectCode: z.string().trim().min(2).max(40), name: z.string().trim().min(2).max(180), description: nullableText(5000), projectType: nullableText(100), deliveryModel: nullableText(100), status: z.nativeEnum(WorkspaceProjectStatus).optional(), priority: z.nativeEnum(WorkspaceProjectPriority).optional().nullable(), startDate: z.string().optional().nullable(), targetDate: z.string().optional().nullable(), managerEmployeeId: z.string().optional() });
-const memberInput = z.object({ employeeId: z.string().min(1), note: nullableText(1000), canManageCategories: z.boolean().optional() });
+const clientInput = z.object({ clientCode: z.string().trim().min(2).max(30), displayName: z.string().trim().min(2).max(160), clientType: z.nativeEnum(WorkspaceClientType).default(WorkspaceClientType.customer), legalName: nullableText(200), description: nullableText(2000), industry: nullableText(120), website: nullableText(500), primaryEmail: z.string().trim().email().optional().nullable(), primaryPhone: nullableText(40), status: z.nativeEnum(WorkspaceClientStatus).optional() });
+const projectInput = z.object({ clientId: z.string().min(1), projectCode: z.string().trim().min(2).max(40), name: z.string().trim().min(2).max(180), description: nullableText(5000), projectType: nullableText(100), deliveryModel: nullableText(100), status: z.nativeEnum(WorkspaceProjectStatus).optional(), priority: z.nativeEnum(WorkspaceProjectPriority).optional().nullable(), startDate: z.string().optional().nullable(), targetDate: z.string().optional().nullable(), managerEmployeeId: z.string().optional(), defaultMemberEmployeeIds: z.array(z.string().min(1)).max(100).optional().default([]) });
+const memberInput = z.object({ employeeId: z.string().min(1), note: nullableText(1000), canManageCategories: z.boolean().optional(), isDefaultMember: z.boolean().optional() });
 const contactInput = z.object({ name: z.string().trim().min(2).max(160), designation: nullableText(120), email: z.string().trim().email().optional().nullable(), phone: nullableText(40), note: nullableText(1000), isPrimary: z.boolean().optional(), isActive: z.boolean().optional() });
 
 const actor = (ctx: TenantScopedSession) => ({ userId: ctx.userId, membershipId: ctx.membershipId, role: ctx.role });
@@ -202,6 +204,7 @@ const projectListInclude = {
     select: {
       id: true,
       canManageCategories: true,
+      isDefaultMember: true,
       note: true,
       employee: { select: { id: true, displayName: true, email: true, profilePhotoUrl: true } }
     }
@@ -242,6 +245,7 @@ const normalizeClientListOptions = (options: WorkspaceClientListOptions = {}) =>
     pageSize,
     search: options.search?.trim() ?? '',
     status: options.status ?? 'all',
+    clientType: options.clientType ?? 'all',
     sort: options.sort ?? 'name_asc'
   };
 };
@@ -250,7 +254,7 @@ export const listWorkspaceClientPage = async (
   ctx: TenantScopedSession,
   options: WorkspaceClientListOptions = {}
 ) => {
-  const { page, pageSize, search, status, sort } = normalizeClientListOptions(options);
+  const { page, pageSize, search, status, clientType, sort } = normalizeClientListOptions(options);
   const employee = await getEmployeeContext(ctx);
   const accessibleProjects = ctx.role === 'tenant_admin'
     ? {}
@@ -265,6 +269,7 @@ export const listWorkspaceClientPage = async (
     tenantId: ctx.tenantId,
     ...(ctx.role === 'tenant_admin' ? {} : { projects: { some: accessibleProjects } }),
     ...(status === 'all' ? {} : { status }),
+    ...(clientType === 'all' ? {} : { clientType }),
     ...(search
       ? {
           OR: [
@@ -291,6 +296,7 @@ export const listWorkspaceClientPage = async (
         id: true,
         clientCode: true,
         displayName: true,
+        clientType: true,
         legalName: true,
         industry: true,
         website: true,
@@ -428,11 +434,37 @@ export const listWorkspaceProjectCreationClients = async (ctx: TenantScopedSessi
 };
 
 export const createWorkspaceProject = async (input: unknown, ctx: TenantScopedSession) => {
-  const data = projectInput.parse(input); const employee = await getEmployeeContext(ctx); if (ctx.role !== 'tenant_admin' && !employee?.directReports.length) throw new ForbiddenError('Reporting manager capability required');
-  const managerEmployeeId = ctx.role === 'tenant_admin' ? data.managerEmployeeId : employee!.id; if (!managerEmployeeId) throw new ValidationError('managerEmployeeId is required');
-  const [client, manager] = await Promise.all([prisma.workspaceClient.findFirst({ where: { id: data.clientId, tenantId: ctx.tenantId, status: { not: 'archived' } } }), prisma.employee.findFirst({ where: { id: managerEmployeeId, tenantId: ctx.tenantId, employmentStatus: 'active', membershipId: { not: null } } })]); if (!client) throw new NotFoundError('Active Workspace client'); if (!manager) throw new NotFoundError('Active project manager with login access');
-  const startDate = parseDate(data.startDate, 'startDate'); const targetDate = parseDate(data.targetDate, 'targetDate'); if (startDate && targetDate && targetDate < startDate) throw new ValidationError('targetDate cannot be earlier than startDate');
-  try { return await prisma.$transaction(async (tx) => { const row = await tx.workspaceProject.create({ data: { tenantId: ctx.tenantId, clientId: data.clientId, projectCode: data.projectCode.toUpperCase(), name: data.name, description: data.description, projectType: data.projectType, deliveryModel: data.deliveryModel, status: data.status, priority: data.priority, startDate, targetDate, managerEmployeeId, createdByMembershipId: ctx.membershipId } }); await tx.workspaceProjectMember.create({ data: { tenantId: ctx.tenantId, projectId: row.id, employeeId: managerEmployeeId, addedByMembershipId: ctx.membershipId, note: 'Project manager' } }); await writeAuditEvent(tx, { tenantId: ctx.tenantId, module: 'workspaces', action: 'workspace.project.created', entityType: 'workspace_project', entityId: row.id, summary: `${row.name} was created`, actor: actor(ctx), afterData: row }); return row; }); } catch (error) { if ((error as { code?: string }).code === 'P2002') throw new ConflictError('Workspace project code already exists'); throw error; }
+  const data = projectInput.parse(input);
+  const employee = await getEmployeeContext(ctx);
+  if (ctx.role !== 'tenant_admin' && !employee?.directReports.length) throw new ForbiddenError('Reporting manager capability required');
+  const managerEmployeeId = ctx.role === 'tenant_admin' ? data.managerEmployeeId : employee!.id;
+  if (!managerEmployeeId) throw new ValidationError('managerEmployeeId is required');
+  const defaultMemberEmployeeIds = [...new Set(data.defaultMemberEmployeeIds)];
+  const [client, manager, defaultMembers] = await Promise.all([
+    prisma.workspaceClient.findFirst({ where: { id: data.clientId, tenantId: ctx.tenantId, status: { not: 'archived' } } }),
+    prisma.employee.findFirst({ where: { id: managerEmployeeId, tenantId: ctx.tenantId, employmentStatus: 'active', membershipId: { not: null } } }),
+    defaultMemberEmployeeIds.length
+      ? prisma.employee.findMany({ where: { id: { in: defaultMemberEmployeeIds }, tenantId: ctx.tenantId, employmentStatus: 'active' }, select: { id: true } })
+      : Promise.resolve([])
+  ]);
+  if (!client) throw new NotFoundError('Active Workspace client');
+  if (!manager) throw new NotFoundError('Active project manager with login access');
+  if (defaultMembers.length !== defaultMemberEmployeeIds.length) throw new NotFoundError('Active default project member');
+  const startDate = parseDate(data.startDate, 'startDate');
+  const targetDate = parseDate(data.targetDate, 'targetDate');
+  if (startDate && targetDate && targetDate < startDate) throw new ValidationError('targetDate cannot be earlier than startDate');
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const row = await tx.workspaceProject.create({ data: { tenantId: ctx.tenantId, clientId: data.clientId, projectCode: data.projectCode.toUpperCase(), name: data.name, description: data.description, projectType: data.projectType, deliveryModel: data.deliveryModel, status: data.status, priority: data.priority, startDate, targetDate, managerEmployeeId, createdByMembershipId: ctx.membershipId } });
+      await tx.workspaceProjectMember.create({ data: { tenantId: ctx.tenantId, projectId: row.id, employeeId: managerEmployeeId, isDefaultMember: defaultMemberEmployeeIds.includes(managerEmployeeId), addedByMembershipId: ctx.membershipId, note: 'Project manager' } });
+      const additionalDefaultIds = defaultMemberEmployeeIds.filter((employeeId) => employeeId !== managerEmployeeId);
+      if (additionalDefaultIds.length) {
+        await tx.workspaceProjectMember.createMany({ data: additionalDefaultIds.map((employeeId) => ({ tenantId: ctx.tenantId, projectId: row.id, employeeId, isDefaultMember: true, addedByMembershipId: ctx.membershipId })) });
+      }
+      await writeAuditEvent(tx, { tenantId: ctx.tenantId, module: 'workspaces', action: 'workspace.project.created', entityType: 'workspace_project', entityId: row.id, summary: `${row.name} was created`, actor: actor(ctx), afterData: row });
+      return row;
+    });
+  } catch (error) { if ((error as { code?: string }).code === 'P2002') throw new ConflictError('Workspace project code already exists'); throw error; }
 };
 
 export const updateWorkspaceProject = async (id: string, input: unknown, ctx: TenantScopedSession) => {
@@ -476,12 +508,12 @@ export const updateWorkspaceProject = async (id: string, input: unknown, ctx: Te
   });
 };
 
-export const addWorkspaceProjectMember = async (projectId: string, input: unknown, ctx: TenantScopedSession) => { const project = await getManagedProject(projectId, ctx, true); const data = memberInput.parse(input); const employee = await prisma.employee.findFirst({ where: { id: data.employeeId, tenantId: ctx.tenantId, employmentStatus: 'active' } }); if (!employee) throw new NotFoundError('Active employee'); return prisma.workspaceProjectMember.upsert({ where: { tenantId_projectId_employeeId: { tenantId: ctx.tenantId, projectId, employeeId: data.employeeId } }, create: { tenantId: ctx.tenantId, projectId, employeeId: data.employeeId, canManageCategories: employee.id === project.managerEmployeeId ? false : data.canManageCategories === true, note: data.note, addedByMembershipId: ctx.membershipId }, update: { canManageCategories: employee.id === project.managerEmployeeId ? false : data.canManageCategories === true, note: data.note, removedAt: null, removedByMembershipId: null, addedByMembershipId: ctx.membershipId } }); };
-export const updateWorkspaceProjectMember = async (projectId: string, memberId: string, input: unknown, ctx: TenantScopedSession) => { const project = await getManagedProject(projectId, ctx, true); const data = memberInput.pick({ note: true, canManageCategories: true }).partial().parse(input); const member = await prisma.workspaceProjectMember.findFirst({ where: { id: memberId, projectId, tenantId: ctx.tenantId, removedAt: null } }); if (!member) throw new NotFoundError('Project member'); return prisma.workspaceProjectMember.update({ where: { id: memberId }, data: { ...data, ...(member.employeeId === project.managerEmployeeId ? { canManageCategories: false } : {}) } }); };
+export const addWorkspaceProjectMember = async (projectId: string, input: unknown, ctx: TenantScopedSession) => { const project = await getManagedProject(projectId, ctx, true); const data = memberInput.parse(input); const employee = await prisma.employee.findFirst({ where: { id: data.employeeId, tenantId: ctx.tenantId, employmentStatus: 'active' } }); if (!employee) throw new NotFoundError('Active employee'); return prisma.workspaceProjectMember.upsert({ where: { tenantId_projectId_employeeId: { tenantId: ctx.tenantId, projectId, employeeId: data.employeeId } }, create: { tenantId: ctx.tenantId, projectId, employeeId: data.employeeId, canManageCategories: employee.id === project.managerEmployeeId ? false : data.canManageCategories === true, isDefaultMember: data.isDefaultMember === true, note: data.note, addedByMembershipId: ctx.membershipId }, update: { canManageCategories: employee.id === project.managerEmployeeId ? false : data.canManageCategories === true, isDefaultMember: data.isDefaultMember === true, note: data.note, removedAt: null, removedByMembershipId: null, addedByMembershipId: ctx.membershipId } }); };
+export const updateWorkspaceProjectMember = async (projectId: string, memberId: string, input: unknown, ctx: TenantScopedSession) => { const project = await getManagedProject(projectId, ctx, true); const data = memberInput.pick({ note: true, canManageCategories: true, isDefaultMember: true }).partial().parse(input); const member = await prisma.workspaceProjectMember.findFirst({ where: { id: memberId, projectId, tenantId: ctx.tenantId, removedAt: null } }); if (!member) throw new NotFoundError('Project member'); return prisma.workspaceProjectMember.update({ where: { id: memberId }, data: { ...data, ...(member.employeeId === project.managerEmployeeId ? { canManageCategories: false } : {}) } }); };
 export const removeWorkspaceProjectMember = async (projectId: string, memberId: string, ctx: TenantScopedSession) => { const project = await getManagedProject(projectId, ctx, true); const member = await prisma.workspaceProjectMember.findFirst({ where: { id: memberId, projectId, tenantId: ctx.tenantId, removedAt: null } }); if (!member) throw new NotFoundError('Project member'); if (member.employeeId === project.managerEmployeeId) throw new ConflictError('Project manager cannot be removed'); return prisma.workspaceProjectMember.update({ where: { id: memberId }, data: { removedAt: new Date(), removedByMembershipId: ctx.membershipId } }); };
 
 
-const categoryInput = z.object({ name: z.string().trim().min(2).max(180), description: nullableText(5000), shareWithDirectReports: z.boolean().optional() });
+const categoryInput = z.object({ name: z.string().trim().min(2).max(180), categoryType: z.nativeEnum(WorkCategoryType).default(WorkCategoryType.work), description: nullableText(5000), shareWithDirectReports: z.boolean().optional() });
 const copyCategoriesInput = z.object({ sourceProjectId: z.string().min(1), categoryIds: z.array(z.string().min(1)).min(1).max(100) });
 
 export const copyWorkspaceProjectCategories = async (projectId: string, input: unknown, ctx: TenantScopedSession) => {
@@ -501,7 +533,7 @@ export const copyWorkspaceProjectCategories = async (projectId: string, input: u
         id: { in: data.categoryIds },
         archivedAt: null
       },
-      select: { id: true, name: true, description: true, shareWithDirectReports: true },
+      select: { id: true, name: true, categoryType: true, description: true, shareWithDirectReports: true },
       orderBy: { name: 'asc' }
     });
     const existingCategories = await tx.workCategory.findMany({
@@ -526,6 +558,7 @@ export const copyWorkspaceProjectCategories = async (projectId: string, input: u
           tenantId: ctx.tenantId,
           workspaceProjectId: projectId,
           name: category.name,
+          categoryType: category.categoryType,
           description: category.description,
           shareWithDirectReports: category.shareWithDirectReports,
           createdByMembershipId: ctx.membershipId,
@@ -542,7 +575,7 @@ export const createWorkspaceProjectCategory = async (projectId: string, input: u
   const canManageCategories = await getProjectCategoryManagerAccess(projectId, ctx); if (!canManageCategories) throw new ForbiddenError('Category management permission is required'); const project = await getManagedProject(projectId, ctx); const data = categoryInput.parse(input); const employee = await getEmployeeContext(ctx);
   const duplicate = await prisma.workCategory.findFirst({ where: { tenantId: ctx.tenantId, workspaceProjectId: project.id, name: { equals: data.name, mode: 'insensitive' } } });
   if (duplicate) throw new ConflictError('Category name already exists');
-  return prisma.workCategory.create({ data: { tenantId: ctx.tenantId, name: data.name, description: data.description ?? null, shareWithDirectReports: data.shareWithDirectReports ?? false, createdByMembershipId: ctx.membershipId, createdByEmployeeId: employee?.id ?? project.managerEmployeeId, workspaceProjectId: project.id } as never });
+  return prisma.workCategory.create({ data: { tenantId: ctx.tenantId, name: data.name, categoryType: data.categoryType, description: data.description ?? null, shareWithDirectReports: data.shareWithDirectReports ?? false, createdByMembershipId: ctx.membershipId, createdByEmployeeId: employee?.id ?? project.managerEmployeeId, workspaceProjectId: project.id } as never });
 };
 
 export const updateWorkspaceProjectCategory = async (projectId: string, categoryId: string, input: unknown, ctx: TenantScopedSession) => {

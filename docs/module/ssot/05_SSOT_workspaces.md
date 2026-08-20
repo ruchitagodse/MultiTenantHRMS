@@ -34,6 +34,8 @@ ESS (`/ess/workspaces`) is operational:
 - an ESS-created project assigns that manager as project manager and member
 - a manager may mutate only projects they manage
 - ordinary members have read-only project, member, and category access
+- a project manager may grant an active project member category-management permission; that delegated member may create, edit, archive, and copy categories for the project, but cannot mutate the project or its membership unless they are also the project manager
+- a project manager may configure one or more active project members as default task members; when a new task has no explicit assignee, the earliest configured default member with login access is assigned
 - ESS clients are read-only and visible only through accessible projects
 - an employee with no membership has no Workspaces navigation; a manager retains access to create a project
 - Work Management is a child of the Workspaces navigation; tenant users see all tenant work, while ESS users see only allocated work items
@@ -44,7 +46,7 @@ Every rule is enforced in the service layer. Panel or hidden-button state is nev
 
 ### Workspace Client
 
-Fields: tenant, unique tenant client code, display/legal name, description, industry, website, primary email/phone, status (`prospect`, `active`, `inactive`, `archived`), creator, timestamps, archive timestamp. Client children include contacts.
+Fields: tenant, unique tenant client code, display/legal name, client type (`prospect`, `customer`), description, industry, website, primary email/phone, status (`prospect`, `active`, `inactive`, `archived`), creator, timestamps, archive timestamp. Client children include contacts.
 
 ### Project
 
@@ -56,7 +58,7 @@ An active tenant employee plus optional note. No allocation, role, availability,
 
 ### Project category
 
-Fields: project, name, description, creator, timestamps, and archive timestamp. Every new category belongs to exactly one project.
+Fields: project, name, category type (`presales`, `work`), description, creator, timestamps, and archive timestamp. Every new category belongs to exactly one project. Tasks inherit the category type through their category relationship.
 
 ## 5. Work item integration contract
 
@@ -89,6 +91,8 @@ Tenant and ESS route families call the same service layer:
 - archived clients cannot receive new projects
 - removed project members retain history
 - project manager must be an active employee and active member of the project
+- default project members must be active members of the project; removed members cannot receive new default assignments
 - ordinary ESS employees cannot create or mutate projects
+- delegated category managers may mutate only project categories within projects where the permission is active
 - managers cannot manage other managers' projects merely because they have direct reports
 - Workspaces never stores task totals or time totals as canonical fields

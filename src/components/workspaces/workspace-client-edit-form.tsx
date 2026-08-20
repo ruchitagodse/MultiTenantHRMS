@@ -11,6 +11,7 @@ const inputClass = 'mt-2 w-full rounded-xl border border-slate-200 bg-white px-4
 type FormValues = {
   clientCode: string;
   displayName: string;
+  clientType: 'prospect' | 'customer';
   legalName: string;
   industry: string;
   primaryEmail: string;
@@ -22,6 +23,7 @@ type FormValues = {
 const toFormValues = (client: WorkspaceClientDetailResponse['data']): FormValues => ({
   clientCode: client.clientCode,
   displayName: client.displayName,
+  clientType: client.clientType,
   legalName: client.legalName ?? '',
   industry: client.industry ?? '',
   primaryEmail: client.primaryEmail ?? '',
@@ -118,6 +120,7 @@ export function EditWorkspaceClientForm({ client }: { client: WorkspaceClientDet
         <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
           <label><FormLabel required>Client name</FormLabel><input value={values.displayName} onChange={(event) => update('displayName', event.target.value)} required disabled={pending} className={inputClass} /></label>
           <label><FormLabel required>Client code</FormLabel><input value={values.clientCode} onChange={(event) => update('clientCode', event.target.value)} required disabled={pending} className={inputClass} /></label>
+          <label><FormLabel required>Client type</FormLabel><select value={values.clientType} onChange={(event) => update('clientType', event.target.value as FormValues['clientType'])} required disabled={pending} className={inputClass}><option value="prospect">Prospect</option><option value="customer">Customer</option></select></label>
           <label><FormLabel>Legal name</FormLabel><input value={values.legalName} onChange={(event) => update('legalName', event.target.value)} disabled={pending} className={inputClass} /></label>
           <label><FormLabel>Industry</FormLabel><input value={values.industry} onChange={(event) => update('industry', event.target.value)} disabled={pending} className={inputClass} /></label>
           <label><FormLabel>Primary email</FormLabel><input value={values.primaryEmail} onChange={(event) => update('primaryEmail', event.target.value)} type="email" disabled={pending} className={inputClass} /></label>

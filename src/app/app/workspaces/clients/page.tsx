@@ -14,6 +14,8 @@ const parseStatus = (value: string | undefined): NonNullable<WorkspaceClientList
     ? value
     : 'all';
 
+const parseClientType = (value: string | undefined): NonNullable<WorkspaceClientListOptions['clientType']> => value === 'prospect' || value === 'customer' ? value : 'all';
+
 const parseSort = (value: string | undefined): NonNullable<WorkspaceClientListOptions['sort']> =>
   value === 'name_desc' || value === 'updated_desc' || value === 'updated_asc' ? value : 'name_asc';
 
@@ -28,6 +30,7 @@ export default async function WorkspaceClientsPage({
   const filters = {
     search: value('search')?.trim() ?? '',
     status: parseStatus(value('status')),
+    clientType: parseClientType(value('clientType')),
     sort: parseSort(value('sort')),
     pageSize: parsePositiveInteger(value('pageSize'), 25)
   };

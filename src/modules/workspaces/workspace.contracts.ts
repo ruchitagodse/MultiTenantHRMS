@@ -1,4 +1,5 @@
 export type WorkspaceClientStatus = 'prospect' | 'active' | 'inactive' | 'archived';
+export type WorkspaceClientType = 'prospect' | 'customer';
 export type WorkspaceProjectStatus =
   | 'draft'
   | 'planned'
@@ -19,6 +20,7 @@ export type WorkspaceClientSummary = {
   id: string;
   clientCode: string;
   displayName: string;
+  clientType: WorkspaceClientType;
   legalName: string | null;
   industry: string | null;
   website: string | null;
@@ -35,6 +37,7 @@ export type WorkspaceClientListOptions = {
   pageSize?: number;
   search?: string;
   status?: WorkspaceClientStatus | 'all';
+  clientType?: WorkspaceClientType | 'all';
   sort?: 'name_asc' | 'name_desc' | 'updated_desc' | 'updated_asc';
 };
 
@@ -73,6 +76,7 @@ export type WorkspaceProjectListSummary = WorkspaceProjectSummary & {
       profilePhotoUrl: string | null;
     };
     canManageCategories: boolean;
+    isDefaultMember: boolean;
     note: string | null;
   }>;
 };
@@ -88,6 +92,7 @@ export type WorkspaceProjectMember = {
   id: string;
   employee: { id: string; displayName: string; email: string; jobTitle: string | null };
   canManageCategories: boolean;
+  isDefaultMember: boolean;
   note: string | null;
   addedBy: WorkspacePersonReference;
   createdAt: string;
@@ -153,6 +158,10 @@ export type WorkspaceProjectPageResponse = {
       activeTasks: number;
       completedTasks: number;
       bucketTasks: number;
+      onHoldTasks: number;
+      overdueTasks: number;
+      unassignedTasks: number;
+      totalEstimatedMinutes: number;
       totalTimeLoggedMinutes: number;
       categoryCount: number;
     };
@@ -180,7 +189,7 @@ export type WorkspaceProjectMemberTaskSummary = {
   estimatedMinutes: number | null;
   completedAt: string | null;
   updatedAt: string;
-  category: { id: string; name: string };
+  category: { id: string; name: string; categoryType?: 'presales' | 'work' };
   assignee: { employeeId: string; displayName: string; email: string };
   totalTimeLoggedMinutes: number;
 };
@@ -266,7 +275,7 @@ export type WorkspaceProjectTask = {
   estimatedMinutes: number | null;
   completedAt: string | null;
   updatedAt: string;
-  category: { id: string; name: string };
+  category: { id: string; name: string; categoryType?: 'presales' | 'work' };
   assignee: { employeeId: string; displayName: string; email: string };
   totalTimeLoggedMinutes: number;
 };
@@ -274,6 +283,7 @@ export type WorkspaceProjectTask = {
 export type WorkspaceProjectCategory = {
   id: string;
   name: string;
+  categoryType: 'presales' | 'work';
   description: string | null;
   archivedAt: string | null;
   taskCount: number;

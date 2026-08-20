@@ -15,7 +15,7 @@ import type {
 } from '@/modules/workspaces';
 
 type Option = { id: string; label: string };
-type TaskView = 'assigned' | 'completed' | 'all' | 'bucket';
+type TaskView = 'assigned' | 'completed' | 'all' | 'bucket' | 'archived';
 type ProjectTaskRecord = WorkspaceProjectTask & { startDate?: string | null };
 
 type TaskDetail = {
@@ -294,6 +294,10 @@ export function WorkspaceProjectTasks({
   const [pending, setPending] = useState(false);
   const [listError, setListError] = useState<string | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [bulkAssigneeId, setBulkAssigneeId] = useState('');
+  const [archiveTarget, setArchiveTarget] = useState<ProjectTaskRecord | null>(null);
+  const [archiveReason, setArchiveReason] = useState('');
 
   const taskCreationDisabledReason =
     categories.length === 0
@@ -301,6 +305,88 @@ export function WorkspaceProjectTasks({
       : employees.length === 0
         ? 'Add an active project team member before creating a task.'
         : null;
+
+  const toggleTaskSelection = (taskId: string) => {
+    setSelectedTaskIds((current) => current.includes(taskId)
+      ? current.filter((id) => id !== taskId)
+      : [...current, taskId]);
+  };
+
+  const runBulkAction = async (action: 'in_progress' | 'cancel' | 'archive' | 'assign') => {
+    if (selectedTaskIds.length === 0) return;
+    if (action === 'assign' && !bulkAssigneeId) return;
+    const reason = action === 'cancel' ? window.prompt('Reason for cancelling these tasks (optional):') ?? '' : '';
+    setPending(true);
+    setListError(null);
+    try {
+      for (const taskId of selectedTaskIds) {
+        if (action === 'archive') {
+          await requestJson(`${taskApiBase}/tasks/${taskId}`, { method: 'DELETE', body: JSON.stringify({ reason: 'Bulk archived by project manager' }) });
+        } else if (action === 'assign') {
+          await requestJson(`${taskApiBase}/tasks/${taskId}/reassign`, { method: 'POST', body: JSON.stringify({ assigneeEmployeeId: bulkAssigneeId }) });
+        } else {
+          await requestJson(`${taskApiBase}/tasks/${taskId}/status`, { method: 'POST', body: JSON.stringify({ status: action === 'cancel' ? 'cancelled' : 'in_progress', reason: reason || null }) });
+        }
+      }
+      setSelectedTaskIds([]);
+      setBulkAssigneeId('');
+      await loadTaskPage(view, page, pageSize, true);
+    } catch (error) {
+      setListError(error instanceof Error ? error.message : 'Unable to complete bulk task action');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const cancelTask = async (task: ProjectTaskRecord) => {
+    const reason = window.prompt('Reason for cancelling this task (optional):');
+    if (reason === null) return;
+    setPending(true);
+    setListError(null);
+    try {
+      await requestJson(`${taskApiBase}/tasks/${task.id}/status`, { method: 'POST', body: JSON.stringify({ status: 'cancelled', reason: reason.trim() || null }) });
+      await loadTaskPage(view, page, pageSize, true);
+    } catch (error) {
+      setListError(error instanceof Error ? error.message : 'Unable to cancel task');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const archiveTask = async (task: ProjectTaskRecord) => {
+    setArchiveTarget(task);
+    setArchiveReason('');
+  };
+
+  const submitArchive = async () => {
+    if (!archiveTarget) return;
+    setPending(true);
+    setListError(null);
+    try {
+      await requestJson(`${taskApiBase}/tasks/${archiveTarget.id}`, { method: 'DELETE', body: JSON.stringify({ reason: archiveReason.trim() || null }) });
+      setArchiveTarget(null);
+      setArchiveReason('');
+      await loadTaskPage(view, page, pageSize, true);
+    } catch (error) {
+      setListError(error instanceof Error ? error.message : 'Unable to archive task');
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const restoreTask = async (task: ProjectTaskRecord) => {
+    if (!window.confirm(`Restore "${task.title}"?`)) return;
+    setPending(true);
+    setListError(null);
+    try {
+      await requestJson(`${taskApiBase}/tasks/${task.id}`, { method: 'DELETE', body: JSON.stringify({ restore: true }) });
+      await loadTaskPage(view, page, pageSize, true);
+    } catch (error) {
+      setListError(error instanceof Error ? error.message : 'Unable to restore task');
+    } finally {
+      setPending(false);
+    }
+  };
 
   const listRequestIdRef = useRef(0);
   const detailRequestIdRef = useRef(0);
@@ -626,9 +712,24 @@ export function WorkspaceProjectTasks({
   const completedTasksLabel = `Completed (${String(summary.completedTasks)})`;
   const allTasksLabel = `All (${String(summary.totalTasks)})`;
   const bucketTasksLabel = `Bucket (${String(summary.bucketTasks)})`;
+  const archivedTasksLabel = 'Archived';
 
   return (
     <div className="space-y-5">
+      {archiveTarget ? (
+        <>
+          <button type="button" className="app-drawer-backdrop" aria-label="Close archive task dialog" onClick={pending ? undefined : () => setArchiveTarget(null)} />
+          <aside className="app-drawer-panel max-w-xl" role="dialog" aria-modal="true" aria-label="Archive task">
+            <div className="flex items-start justify-between gap-4">
+              <div><p className="section-label">Project tasks</p><h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">Archive task?</h2><p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">The task will leave the active project views. You can restore it from the Archived tab.</p></div>
+              <button type="button" className="btn-secondary !rounded-xl !px-4 !py-2.5" disabled={pending} onClick={() => setArchiveTarget(null)}>Close</button>
+            </div>
+            <div className="mt-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span className="font-semibold">Task:</span> {archiveTarget.title}</div>
+            <label className="mt-5 grid gap-2 text-sm text-[color:var(--text-muted)]"><span>Archive reason <span className="text-xs">(optional)</span></span><textarea className="control-textarea" maxLength={500} value={archiveReason} onChange={(event) => setArchiveReason(event.target.value)} placeholder="Why is this task being archived?" /></label>
+            <div className="mt-6 flex justify-end gap-3 border-t border-[color:var(--border)] pt-5"><button type="button" className="btn-secondary" disabled={pending} onClick={() => setArchiveTarget(null)}>Cancel</button><button type="button" className="btn-primary !bg-rose-600 hover:!bg-rose-700" disabled={pending} onClick={() => { void submitArchive(); }}>{pending ? 'Archiving...' : 'Archive task'}</button></div>
+          </aside>
+        </>
+      ) : null}
       <WorkspaceProjectFilterControls
         currentEmployeeId={employeeId}
         currentEndDate={endDate}
@@ -649,7 +750,8 @@ export function WorkspaceProjectTasks({
             ['assigned', openTasksLabel],
             ['completed', completedTasksLabel],
             ['all', allTasksLabel],
-            ['bucket', bucketTasksLabel]
+            ['bucket', bucketTasksLabel],
+            ['archived', archivedTasksLabel]
           ] as const).map(([key, text]) => (
             <button
               key={key}
@@ -673,6 +775,20 @@ export function WorkspaceProjectTasks({
             </button>
           ))}
         </div>
+        {selectedTaskIds.length > 0 ? (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-100 bg-blue-50 px-3 py-2">
+            <span className="text-sm font-semibold text-blue-900">{selectedTaskIds.length} selected</span>
+            <select className="control-input !w-auto !py-2" value={bulkAssigneeId} onChange={(event) => setBulkAssigneeId(event.target.value)} disabled={pending}>
+              <option value="">Assign to...</option>
+              {employees.map((employee) => <option key={employee.id} value={employee.id}>{employee.label}</option>)}
+            </select>
+            <button type="button" className="btn-secondary !px-3 !py-2" disabled={pending || !bulkAssigneeId} onClick={() => { void runBulkAction('assign'); }}>Assign</button>
+            <button type="button" className="btn-secondary !px-3 !py-2" disabled={pending} onClick={() => { void runBulkAction('in_progress'); }}>Start</button>
+            <button type="button" className="btn-secondary !px-3 !py-2 text-rose-700" disabled={pending} onClick={() => { void runBulkAction('cancel'); }}>Cancel</button>
+            <button type="button" className="btn-secondary !px-3 !py-2 text-rose-700" disabled={pending} onClick={() => { void runBulkAction('archive'); }}>Archive</button>
+            <button type="button" className="text-sm font-semibold text-slate-600 underline" disabled={pending} onClick={() => setSelectedTaskIds([])}>Clear</button>
+          </div>
+        ) : null}
         {canManage ? (
           <button
             type="button"
@@ -707,10 +823,21 @@ export function WorkspaceProjectTasks({
         </p>
       ) : null}
 
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {[
+          ['Estimated', formatMinutes(summary.totalEstimatedMinutes)],
+          ['Logged', formatMinutes(summary.totalTimeLoggedMinutes)],
+          ['On hold', String(summary.onHoldTasks)],
+          ['Overdue', String(summary.overdueTasks)],
+          ['Unassigned', String(summary.unassignedTasks)]
+        ].map(([label, value]) => <div key={label} className="rounded-xl border border-slate-200 bg-white px-4 py-3"><p className="section-label">{label}</p><p className="mt-1 text-lg font-semibold text-slate-900">{value}</p></div>)}
+      </div>
+
       <div className="table-shell relative">
         <table className="w-full min-w-[1250px] text-left text-sm">
           <thead className="sticky top-0 z-10 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
             <tr>
+              <th className="px-3 py-3 font-semibold"><input type="checkbox" aria-label="Select all visible tasks" checked={taskRows.length > 0 && taskRows.every((task) => selectedTaskIds.includes(task.id))} onChange={(event) => setSelectedTaskIds(event.target.checked ? taskRows.map((task) => task.id) : [])} /></th>
               <th className="px-5 py-3 font-semibold">Task</th>
               <th className="px-5 py-3 font-semibold">Category</th>
               <th className="px-5 py-3 font-semibold">Assignee</th>
@@ -725,7 +852,7 @@ export function WorkspaceProjectTasks({
           <tbody>
             {controlsDisabled ? (
               <tr>
-                <td colSpan={9} className="px-5 py-16">
+                <td colSpan={10} className="px-5 py-16">
                   <div className="flex min-h-44 flex-col items-center justify-center gap-4 rounded-2xl border border-dashed border-blue-200 bg-blue-50/70 px-6 py-10 text-center text-blue-700">
                     <Spinner className="h-6 w-6 text-blue-600" />
                     <div>
@@ -739,7 +866,7 @@ export function WorkspaceProjectTasks({
               </tr>
             ) : taskRows.length === 0 ? (
               <tr>
-                <td colSpan={9} className="px-5 py-10 text-center text-sm text-slate-500">
+                <td colSpan={10} className="px-5 py-10 text-center text-sm text-slate-500">
                   No {view === 'all' ? '' : `${view} `}tasks found for this project.
                 </td>
               </tr>
@@ -752,6 +879,7 @@ export function WorkspaceProjectTasks({
                     selectedTaskId === task.id ? 'bg-[color:var(--brand-soft)]' : ''
                   ].join(' ')}
                 >
+                  <td className="px-3 py-4"><input type="checkbox" aria-label={`Select ${task.title}`} checked={selectedTaskIds.includes(task.id)} onChange={() => toggleTaskSelection(task.id)} /></td>
                   <td className="max-w-80 px-5 py-4">
                     <p className="font-semibold text-slate-900">{task.title}</p>
                     {task.description ? (
@@ -796,16 +924,10 @@ export function WorkspaceProjectTasks({
                         View details
                       </button>
                       {canManage ? (
-                        <button
-                          type="button"
-                          className="text-sm font-semibold text-slate-700 hover:text-slate-900 hover:underline"
-                          onClick={() => {
-                            setListError(null);
-                            setEditingTask(task);
-                          }}
-                        >
-                          Edit task
-                        </button>
+                        <>
+                          <button type="button" className="text-sm font-semibold text-slate-700 hover:text-slate-900 hover:underline" onClick={() => { setListError(null); setEditingTask(task); }}>Edit task</button>
+                          {view === 'archived' ? <button type="button" className="text-sm font-semibold text-emerald-700 hover:text-emerald-900 hover:underline" disabled={pending} onClick={() => { void restoreTask(task); }}>Restore</button> : <><button type="button" className="text-sm font-semibold text-rose-700 hover:text-rose-900 hover:underline" disabled={pending} onClick={() => { void cancelTask(task); }}>Cancel</button><button type="button" className="text-sm font-semibold text-rose-700 hover:text-rose-900 hover:underline" disabled={pending} onClick={() => { void archiveTask(task); }}>Archive</button></>}
+                        </>
                       ) : null}
                     </div>
                   </td>

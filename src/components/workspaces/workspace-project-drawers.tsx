@@ -239,6 +239,7 @@ export function CategoryDrawerButton({ projectId, apiBase, category }: { project
     try {
       await send(`${apiBase}/projects/${projectId}/categories${category ? `/${category.id}` : ''}`, category ? 'PATCH' : 'POST', {
         name: form.get('name'),
+        categoryType: form.get('categoryType'),
         description: form.get('description') || null
       });
       drawer.close();
@@ -263,8 +264,9 @@ export function CategoryDrawerButton({ projectId, apiBase, category }: { project
                 <span>Name</span>
                 <span className="text-rose-500">*</span>
               </span>
-              <input name="name" required defaultValue={category?.name ?? ''} className="control-input" autoFocus />
-            </label>
+            <input name="name" required defaultValue={category?.name ?? ''} className="control-input" autoFocus />
+          </label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">Category type<select name="categoryType" defaultValue={category?.categoryType ?? 'work'} className="control-input"><option value="presales">Presales</option><option value="work">Work</option></select></label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Description or note
               <textarea name="description" defaultValue={category?.description ?? ''} className="control-textarea" rows={5} />
@@ -333,7 +335,8 @@ export function AddMemberDrawerButton({ projectId, apiBase, employees }: { proje
       await send(`${apiBase}/projects/${projectId}/members`, 'POST', {
         employeeId: form.get('employeeId'),
         note: form.get('note') || null,
-        canManageCategories: form.get('canManageCategories') === 'on'
+        canManageCategories: form.get('canManageCategories') === 'on',
+        isDefaultMember: form.get('isDefaultMember') === 'on'
       });
       drawer.close();
       router.refresh();
@@ -367,6 +370,7 @@ export function AddMemberDrawerButton({ projectId, apiBase, employees }: { proje
               <input name="canManageCategories" type="checkbox" className="h-4 w-4" />
               <span>Can manage project categories</span>
             </label>
+            <label className="flex items-center gap-3 text-sm text-slate-700"><input name="isDefaultMember" type="checkbox" className="h-4 w-4" /><span>Use as default task member</span></label>
             {error ? <p className="feedback-error" role="alert">{error}</p> : null}
             <FormActions pending={pending} submitLabel="Add member" onCancel={drawer.close} />
           </form>
@@ -390,7 +394,8 @@ export function EditMemberNoteDrawerButton({ projectId, apiBase, member, isProje
     try {
       await send(`${apiBase}/projects/${projectId}/members/${member.id}`, 'PATCH', {
         note: form.get('note') || null,
-        canManageCategories: form.get('canManageCategories') === 'on'
+        canManageCategories: form.get('canManageCategories') === 'on',
+        isDefaultMember: form.get('isDefaultMember') === 'on'
       });
       drawer.close();
       router.refresh();
@@ -415,6 +420,7 @@ export function EditMemberNoteDrawerButton({ projectId, apiBase, member, isProje
               <input name="canManageCategories" type="checkbox" className="h-4 w-4" defaultChecked={isProjectManager || member.canManageCategories} disabled={isProjectManager} />
               <span>Can manage project categories</span>
             </label>
+            <label className="flex items-center gap-3 text-sm text-slate-700"><input name="isDefaultMember" type="checkbox" className="h-4 w-4" defaultChecked={member.isDefaultMember} /><span>Use as default task member</span></label>
             {error ? <p className="feedback-error" role="alert">{error}</p> : null}
             <FormActions pending={pending} submitLabel="Save note" onCancel={drawer.close} />
           </form>

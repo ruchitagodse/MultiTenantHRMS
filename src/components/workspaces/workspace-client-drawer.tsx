@@ -61,6 +61,7 @@ export function AddWorkspaceClientDrawerButton({
         body: JSON.stringify({
           clientCode: form.get('clientCode'),
           displayName: form.get('displayName'),
+          clientType: form.get('clientType'),
           legalName: form.get('legalName') || null,
           industry: form.get('industry') || null,
           primaryEmail: form.get('primaryEmail') || null,
@@ -87,6 +88,7 @@ export function AddWorkspaceClientDrawerButton({
         <form key={formKey} onSubmit={create} onChange={() => { setDirty(true); }} className="grid gap-5 sm:grid-cols-2">
           <label><FormLabel required>Client name</FormLabel><input name="displayName" required disabled={pending} className={inputClass} autoFocus /></label>
           <label><FormLabel required>Client code</FormLabel><input name="clientCode" required disabled={pending} className={inputClass} placeholder="ACME" /></label>
+          <label><FormLabel required>Client type</FormLabel><select name="clientType" required defaultValue="customer" disabled={pending} className={inputClass}><option value="prospect">Prospect</option><option value="customer">Customer</option></select></label>
           <label><FormLabel>Legal name</FormLabel><input name="legalName" disabled={pending} className={inputClass} /></label>
           <label><FormLabel>Industry</FormLabel><input name="industry" disabled={pending} className={inputClass} /></label>
           <label><FormLabel>Primary email</FormLabel><input name="primaryEmail" type="email" disabled={pending} className={inputClass} /></label>

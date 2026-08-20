@@ -42,12 +42,14 @@ const parsePageNumber = (value: string | null, fallback: number) => {
 };
 
 const parseTaskView = (value: string | null) =>
-  value === 'completed' || value === 'all' ? value : 'assigned';
+  value === 'completed' || value === 'all' || value === 'archived' ? value : 'assigned';
 
 const parseClientStatus = (value: string | null) =>
   value === 'prospect' || value === 'active' || value === 'inactive' || value === 'archived'
     ? value
     : 'all';
+
+const parseClientType = (value: string | null) => value === 'prospect' || value === 'customer' ? value : 'all';
 
 const parseClientSort = (value: string | null) =>
   value === 'name_desc' || value === 'updated_desc' || value === 'updated_asc' ? value : 'name_asc';
@@ -63,6 +65,7 @@ export async function GET(request: NextRequest, { params }: Params) {
         pageSize: parsePageNumber(request.nextUrl.searchParams.get('pageSize'), 25),
         search: request.nextUrl.searchParams.get('search') || undefined,
         status: parseClientStatus(request.nextUrl.searchParams.get('status')),
+        clientType: parseClientType(request.nextUrl.searchParams.get('clientType')),
         sort: parseClientSort(request.nextUrl.searchParams.get('sort'))
       }));
     }
