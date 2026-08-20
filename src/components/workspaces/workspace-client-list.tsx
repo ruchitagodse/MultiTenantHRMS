@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { TableLoading } from '@/components/ui/table-loading';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import { AddWorkspaceClientDrawerButton } from '@/components/workspaces/workspace-client-drawer';
+import { WorkspaceTabs } from '@/components/workspaces/workspace-tabs';
 import { WorkspaceClientDrawerActions } from '@/components/workspaces/workspace-client-drawer-actions';
 import type { WorkspaceClientListOptions, WorkspaceClientSummary, WorkspaceClientsResponse } from '@/modules/workspaces';
 
@@ -62,12 +63,7 @@ export function WorkspaceClients({ response, filters, initialAddOpen = false, ca
 
   return (
     <div className="space-y-6">
-      <nav aria-label="Workspace navigation" className="flex overflow-x-auto border-b border-slate-200 bg-[color:var(--surface-muted)] px-3">
-        <Link href="/app/workspaces" className="border-b-2 border-transparent px-4 py-5 text-sm font-semibold text-slate-500 transition hover:border-slate-300 hover:text-slate-900">Overview</Link>
-        <Link href="/app/workspaces/clients" aria-current="page" className="border-b-2 border-slate-900 px-4 py-5 text-sm font-semibold text-slate-950">Clients</Link>
-        <Link href="/app/workspaces/projects" className="border-b-2 border-transparent px-4 py-5 text-sm font-semibold text-slate-500 transition hover:border-slate-300 hover:text-slate-900">Projects</Link>
-      </nav>
-
+      <WorkspaceTabs active="clients" />
       <PageHeader label="Workspaces / Clients" title="Project clients" subtitle="Clients represented here purchase delivery services, not recruitment services." actions={canEdit ? <AddWorkspaceClientDrawerButton initialOpen={initialAddOpen} /> : undefined} />
 
       <SectionCard title="Clients" description={`${String(meta.total)} clients`}>

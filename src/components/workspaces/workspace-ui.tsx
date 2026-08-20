@@ -11,6 +11,7 @@ import type {
   WorkspaceProjectDetailResponse,
   WorkspaceProjectSummary
 } from '@/modules/workspaces';
+import { WorkspaceTabs } from '@/components/workspaces/workspace-tabs';
 
 const date = (value: string | null) => value ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value)) : 'Not set';
 const dateTime = (value: string) => new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }).format(new Date(value));
@@ -26,11 +27,6 @@ function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: 'su
 
 function ProjectStatus({ status }: { status: WorkspaceProjectSummary['status'] }) {
   return <Badge tone={status === 'active' ? 'success' : status === 'planned' ? 'brand' : status === 'on_hold' ? 'warning' : 'neutral'}>{words(status)}</Badge>;
-}
-
-function WorkspaceTabs({ active }: { active: 'dashboard' | 'clients' | 'projects' | 'activity' }) {
-  const tabs = [['dashboard', 'Overview', '/app/workspaces'], ['clients', 'Clients', '/app/workspaces/clients'], ['projects', 'Projects', '/app/workspaces/projects']] as const;
-  return <nav aria-label="Workspace navigation" className="flex overflow-x-auto border-b border-slate-200 bg-[color:var(--surface-muted)] px-3">{tabs.map(([key, label, href]) => <Link key={key} href={href} aria-current={active === key ? 'page' : undefined} className={`border-b-2 px-4 py-5 text-sm font-semibold transition ${active === key ? 'border-slate-900 text-slate-950' : 'border-transparent text-slate-500 hover:border-slate-300 hover:text-slate-900'}`}>{label}</Link>)}</nav>;
 }
 
 function ActivityList({ events }: { events: WorkspaceActivityEvent[] }) {

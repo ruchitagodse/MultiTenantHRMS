@@ -8,6 +8,7 @@ import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
 import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
 import { TableLoading } from '@/components/ui/table-loading';
+import { WorkspaceTabs } from '@/components/workspaces/workspace-tabs';
 
 const formatDate = (value: string | null) => value
   ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(value))
@@ -118,12 +119,7 @@ export function WorkspaceProjects({ response, memberOptions: availableMembers }:
 
   return (
     <div className="space-y-6">
-      <nav aria-label="Workspace navigation" className="flex overflow-x-auto border-b border-slate-200 bg-[color:var(--surface-muted)] px-3">
-        <Link href="/app/workspaces" className="border-b-2 border-transparent px-4 py-5 text-sm font-semibold text-slate-500 transition hover:border-slate-300 hover:text-slate-900">Overview</Link>
-        <Link href="/app/workspaces/clients" className="border-b-2 border-transparent px-4 py-5 text-sm font-semibold text-slate-500 transition hover:border-slate-300 hover:text-slate-900">Clients</Link>
-        <Link href="/app/workspaces/projects" aria-current="page" className="border-b-2 border-slate-900 px-4 py-5 text-sm font-semibold text-slate-950">Projects</Link>
-      </nav>
-
+      <WorkspaceTabs active="projects" />
       <PageHeader
         label="Workspaces / Projects"
         title="Delivery projects"

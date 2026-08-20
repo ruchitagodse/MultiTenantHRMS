@@ -1655,6 +1655,8 @@ export const getWorkManagementTeamData = async (ctx: WorkContext) => {
 };
 
 const tenantListTasksSchema = z.object({
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(10).max(100).default(25),
   search: z.string().trim().optional(),
   categoryIds: z.array(z.string().min(1)).default([]),
   projectIds: z.array(z.string().min(1)).default([]),
@@ -1814,7 +1816,9 @@ const listAllTasks = async (
   const tasks = await prisma.workTask.findMany({
     where: buildTenantTaskWhere(ctx.tenantId, input),
     include: workTaskInclude,
-    orderBy: [{ dueDate: 'asc' }, { updatedAt: 'desc' }]
+    orderBy: [{ dueDate: 'asc' }, { updatedAt: 'desc' }],
+    skip: (input.page - 1) * input.pageSize,
+    take: input.pageSize
   });
 
   return tasks.map((task) =>
@@ -1867,9 +1871,10 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
   assertTenantAdmin(ctx);
   const parsedInput = tenantListTasksSchema.parse(input);
 
-  const [categories, tasks, employees, filterEmployees, workspaceProjects] = await Promise.all([
+  const [categories, tasks, totalTasks, employees, filterEmployees, workspaceProjects] = await Promise.all([
     listAllCategories(ctx),
     listAllTasks(ctx, parsedInput),
+    prisma.workTask.count({ where: buildTenantTaskWhere(ctx.tenantId, parsedInput) }),
     getTenantAssignableEmployees(ctx),
     listTenantFilterEmployees(ctx, parsedInput),
     prisma.workspaceProject.findMany({
@@ -1905,6 +1910,7 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
     employees,
     filterEmployees,
     assignableEmployees: employees,
+    taskMeta: { page: parsedInput.page, pageSize: parsedInput.pageSize, total: totalTasks, totalPages: Math.max(1, Math.ceil(totalTasks / parsedInput.pageSize)) },
     workspaceProjects
   };
 };
