@@ -77,7 +77,10 @@ const completeTaskSchema = z.object({
 const reassignTaskSchema = z.object({
   assigneeEmployeeId: z.string().min(1),
   status: z.nativeEnum(WorkTaskStatus).optional(),
-  reason: z.string().trim().max(1000).optional().nullable()
+  reason: z.string().trim().max(1000).optional().nullable(),
+  logDate: z.string().trim().optional().nullable(),
+  minutesSpent: z.coerce.number().int().min(1).max(24 * 60).optional().nullable(),
+  notes: z.string().trim().max(2000).optional().nullable()
 });
 
 const submitTaskReviewSchema = z.object({
@@ -1741,6 +1744,7 @@ const tenantListTasksSchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   workLogDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  includeAllTasks: z.boolean().default(false),
   quickFilter: z.enum(['all', 'active', 'hold', 'overdue', 'today', 'awaiting_review', 'completed', 'time_logged_today']).default('all'),
   dueState: z.enum(['all', 'today', 'overdue', 'upcoming', 'none']).default('all')
 });
@@ -1893,8 +1897,12 @@ const listAllTasks = async (
     where: buildTenantTaskWhere(ctx.tenantId, input),
     include: workTaskInclude,
     orderBy: [{ dueDate: 'asc' }, { updatedAt: 'desc' }],
-    skip: (input.page - 1) * input.pageSize,
-    take: input.pageSize
+    ...(input.includeAllTasks
+      ? {}
+      : {
+          skip: (input.page - 1) * input.pageSize,
+          take: input.pageSize
+        })
   });
 
   return tasks.map((task) =>
@@ -2290,27 +2298,6 @@ export const createWorkTask = async (
     : parsedInput.assigneeEmployeeId
       ? await resolveAssignableEmployee(ctx, actorEmployee, parsedInput.assigneeEmployeeId)
       : null;
-  if (!assignee && !isBucket && !parsedInput.assigneeEmployeeId) {
-    const defaultMember = await prisma.workspaceProjectMember.findFirst({
-      where: {
-        tenantId: ctx.tenantId,
-        projectId: workspaceLinks.workspaceProjectId,
-        isDefaultMember: true,
-        removedAt: null,
-        employee: { employmentStatus: 'active', membershipId: { not: null } }
-      },
-      orderBy: { createdAt: 'asc' },
-      include: { employee: { select: { id: true, membershipId: true, displayName: true, email: true } } }
-    });
-    if (defaultMember?.employee.membershipId) {
-      assignee = {
-        id: defaultMember.employee.id,
-        membershipId: defaultMember.employee.membershipId,
-        displayName: defaultMember.employee.displayName,
-        email: defaultMember.employee.email
-      };
-    }
-  }
   if (assignee && workspaceLinks.workspaceProjectId && !await isWorkspaceProjectMember(ctx.tenantId, workspaceLinks.workspaceProjectId, assignee.id)) {
     assignee = null;
   }
@@ -2853,6 +2840,12 @@ export const reassignWorkTask = async (
   if (parsedInput.status === WorkTaskStatus.on_hold && !parsedInput.reason?.trim()) {
     throw new ValidationError('A reason is required when pausing a task');
   }
+  if (parsedInput.status === WorkTaskStatus.on_hold && (!parsedInput.logDate?.trim() || !parsedInput.minutesSpent)) {
+    throw new ValidationError('Work date and time spent are required when pausing a task');
+  }
+  if (parsedInput.status === WorkTaskStatus.on_hold && !actorEmployee) {
+    throw new ForbiddenError('An employee account is required to record pause time');
+  }
   const nextStatus = parsedInput.status ?? task.status;
   let assignee = await resolveAssignableEmployee(ctx, actorEmployee, parsedInput.assigneeEmployeeId);
   if (assignee && task.workspaceProjectId && !await isWorkspaceProjectMember(ctx.tenantId, task.workspaceProjectId, assignee.id)) {
@@ -2891,6 +2884,32 @@ export const reassignWorkTask = async (
       },
       include: workTaskInclude
     });
+
+    if (parsedInput.status === WorkTaskStatus.on_hold) {
+      const timeLog = await tx.workTimeLog.create({
+        data: {
+          tenantId: ctx.tenantId,
+          taskId: task.id,
+          employeeId: actorEmployee!.id,
+          membershipId: ctx.membershipId,
+          logDate: parseOptionalDate(parsedInput.logDate, 'Log date') ?? new Date(),
+          minutesSpent: parsedInput.minutesSpent!,
+          notes: parsedInput.notes?.trim() || null
+        }
+      });
+
+      await createActivityEvent({
+        tenantId: ctx.tenantId,
+        categoryId: nextTask.categoryId,
+        taskId: task.id,
+        actorMembershipId: ctx.membershipId,
+        actorEmployeeId: actorEmployee!.id,
+        entityType: 'time_log',
+        entityId: timeLog.id,
+        eventType: 'work_task_time_logged',
+        metadata: { minutesSpent: parsedInput.minutesSpent, notes: parsedInput.notes?.trim() || null }
+      }, tx);
+    }
 
     await createActivityEvent({
       tenantId: ctx.tenantId,

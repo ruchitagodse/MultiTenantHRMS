@@ -3683,7 +3683,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   clientId: project?.client.id ?? current.clientId,
                   workspaceProjectId,
                   categoryId: '',
-                  assigneeEmployeeId: project?.members.find((member) => member.isDefaultMember)?.employeeId ?? ''
+                  assigneeEmployeeId: ''
                 }));
               }}>
                 <option value="">Choose project</option>
@@ -3730,7 +3730,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 <option value="">{taskForm.workspaceProjectId ? 'Choose assignee' : 'Choose project first'}</option>
                 {availableTaskAssignees.map((member) => (
                   <option key={member.employee.id} value={member.employee.id}>
-                    {member.employee.displayName}{member.isDefaultMember ? ' (Default member)' : ''}
+                    {member.employee.displayName}
                   </option>
                 ))}
               </select>
