@@ -100,6 +100,7 @@ const parseTenantTaskFilters = (searchParams: URLSearchParams) => ({
   startDate: searchParams.get('startDate') ?? undefined,
   endDate: searchParams.get('endDate') ?? undefined,
   workLogDate: searchParams.get('workLogDate') ?? undefined,
+  includeAllTasks: searchParams.get('includeAllTasks') === 'true',
   quickFilter: parseQuickFilter(searchParams.get('quickFilter'))
 });
 

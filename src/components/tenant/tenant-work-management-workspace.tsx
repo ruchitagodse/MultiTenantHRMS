@@ -2,7 +2,7 @@
 
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   FormLabel,
   InfoPopover,
@@ -363,21 +363,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const [clientFilter, setClientFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
-  const [dateFilterType, setDateFilterType] = useState<'work_log' | 'work_date'>(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('startDate') ? 'work_date' : 'work_log');
-  const [dateFrom, setDateFrom] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      return params.get('workLogDate') ?? params.get('startDate') ?? new Date().toISOString().slice(0, 10);
-    }
-    return new Date().toISOString().slice(0, 10);
-  });
-  const [dateTo, setDateTo] = useState(() => {
-    if (typeof window !== 'undefined') {
-      const params = new URLSearchParams(window.location.search);
-      return params.get('endDate') ?? params.get('workLogDate') ?? new Date().toISOString().slice(0, 10);
-    }
-    return new Date().toISOString().slice(0, 10);
-  });
+  const [dateFilterType, setDateFilterType] = useState<'work_log' | 'work_date'>('work_log');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
   const [timeLogModalOpen, setTimeLogModalOpen] = useState(false);
@@ -409,6 +397,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const [reassignEmployeeId, setReassignEmployeeId] = useState('');
   const [reassignStatus, setReassignStatus] = useState('');
   const [reassignReason, setReassignReason] = useState('');
+  const [reassignHoldLogDate, setReassignHoldLogDate] = useState(new Date().toISOString().slice(0, 10));
+  const [reassignHoldMinutes, setReassignHoldMinutes] = useState('60');
+  const [reassignHoldNotes, setReassignHoldNotes] = useState('');
   const [holdModalOpen, setHoldModalOpen] = useState(false);
   const [holdReason, setHoldReason] = useState('');
   const [holdLogDate, setHoldLogDate] = useState(new Date().toISOString().slice(0, 10));
@@ -450,6 +441,33 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     }
   };
 
+  const loadComplianceWorkspace = useCallback(async (workLogDate?: string) => {
+    const params = new URLSearchParams(window.location.search);
+    if (workLogDate) {
+      params.set('workLogDate', workLogDate);
+    } else {
+      params.delete('workLogDate');
+    }
+    params.delete('page');
+    params.delete('includeAllTasks');
+
+    const requestParams = new URLSearchParams(params);
+    requestParams.set('includeAllTasks', 'true');
+    setPending(true);
+    try {
+      const payload = await requestJson<TenantWorkspacePayload>(
+        `/api/tenant/work-management/workspace?${requestParams.toString()}`
+      );
+      setPageError(null);
+      return payload;
+    } catch (loadError) {
+      setPageError(loadError instanceof Error ? loadError.message : 'Unable to load team activity');
+      throw loadError;
+    } finally {
+      setPending(false);
+    }
+  }, []);
+
   const loadTaskDetail = async (taskId: string) => {
     const requestId = ++taskRequestRef.current;
     setTaskDetailPending(true);
@@ -472,7 +490,14 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   };
 
   useEffect(() => {
-    const taskId = new URL(window.location.href).searchParams.get('taskId');
+    const params = new URLSearchParams(window.location.search);
+    const taskId = params.get('taskId');
+    const workLogDate = params.get('workLogDate');
+    const startDate = params.get('startDate');
+    const endDate = params.get('endDate');
+    setDateFilterType(startDate ? 'work_date' : 'work_log');
+    setDateFrom(workLogDate ?? startDate ?? '');
+    setDateTo(endDate ?? workLogDate ?? '');
     if (taskId) {
       void loadTaskDetail(taskId);
     }
@@ -725,6 +750,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setReassignEmployeeId(task.assignee.employeeId);
     setReassignStatus(task.status);
     setReassignReason('');
+    setReassignHoldLogDate(new Date().toISOString().slice(0, 10));
+    setReassignHoldMinutes('60');
+    setReassignHoldNotes('');
     setReassignFeedback(null);
     setReassignModalOpen(true);
   };
@@ -765,7 +793,14 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         body: JSON.stringify({
           assigneeEmployeeId: reassignEmployeeId,
           status: reassignStatus || undefined,
-          reason: reassignStatus === 'on_hold' ? reassignReason : undefined
+          reason: reassignStatus === 'on_hold' ? reassignReason : undefined,
+          ...(reassignStatus === 'on_hold'
+            ? {
+                logDate: reassignHoldLogDate,
+                minutesSpent: Number(reassignHoldMinutes),
+                notes: reassignHoldNotes.trim() || undefined
+              }
+            : {})
         })
       });
       await loadWorkspace();
@@ -958,7 +993,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         {activeView === 'compliance' ? (
           <TeamComplianceView
             workspace={workspace}
-            onLoadWorkspace={loadWorkspace}
+            onLoadComplianceWorkspace={loadComplianceWorkspace}
             isPending={pending}
             onLoadTaskDetail={loadTaskDetail}
           />
@@ -1246,9 +1281,14 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
               </select>
             </label>
             <label className="space-y-2 text-sm font-medium"><FormLabel required>Status</FormLabel><select className="input-field" value={reassignStatus} onChange={(event) => setReassignStatus(event.target.value)}><option value="pending">To-Do</option><option value="in_progress">In Progress</option><option value="on_hold">On Hold</option><option value="completed">Completed</option></select></label>
-            {reassignStatus === 'on_hold' ? <label className="space-y-2 text-sm font-medium"><FormLabel required>Pause reason</FormLabel><textarea className="input-field min-h-24" value={reassignReason} onChange={(event) => setReassignReason(event.target.value)} required /></label> : null}
+            {reassignStatus === 'on_hold' ? <>
+              <label className="space-y-2 text-sm font-medium"><FormLabel required>Pause reason</FormLabel><textarea className="input-field min-h-24" value={reassignReason} onChange={(event) => setReassignReason(event.target.value)} required /></label>
+              <label className="space-y-2 text-sm font-medium"><FormLabel required>Work date</FormLabel><FormattedDateInput className="input-field" value={reassignHoldLogDate} onChange={(event) => setReassignHoldLogDate(event.target.value)} /></label>
+              <label className="space-y-2 text-sm font-medium"><FormLabel required>Time spent (minutes)</FormLabel><input type="number" min="1" max="1440" className="input-field" value={reassignHoldMinutes} onChange={(event) => setReassignHoldMinutes(event.target.value)} /></label>
+              <label className="space-y-2 text-sm font-medium"><FormLabel>Work log notes</FormLabel><textarea className="input-field min-h-20" value={reassignHoldNotes} onChange={(event) => setReassignHoldNotes(event.target.value)} maxLength={2000} /></label>
+            </> : null}
             <div className="flex justify-end">
-              <button type="button" className="btn-primary" onClick={() => { void submitReassign(); }} disabled={pending}>
+              <button type="button" className="btn-primary" onClick={() => { void submitReassign(); }} disabled={pending || (reassignStatus === 'on_hold' && (!reassignReason.trim() || !reassignHoldLogDate || Number(reassignHoldMinutes) < 1))}>
                 {pending ? 'Saving...' : 'Reassign Task'}
               </button>
             </div>
@@ -1548,39 +1588,36 @@ const getTaskRibbonStyles = (task: { priority: string; status: string }) => {
 };
 
 function TeamComplianceView({
-  workspace,
-  onLoadWorkspace,
+  workspace: initialWorkspace,
+  onLoadComplianceWorkspace,
   isPending,
   onLoadTaskDetail
 }: {
   workspace: TenantWorkspacePayload;
-  onLoadWorkspace: () => Promise<void>;
+  onLoadComplianceWorkspace: (workLogDate?: string) => Promise<TenantWorkspacePayload>;
   isPending: boolean;
   onLoadTaskDetail: (taskId: string) => Promise<void>;
 }) {
-  // 1. Resolve latest log date
-  const latestLogDate = useMemo(() => {
-    let latest = '';
-    for (const task of workspace.tasks) {
-      for (const entry of task.workLogEntries) {
-        const d = entry.logDate.slice(0, 10);
-        if (d > latest) latest = d;
-      }
-    }
-    return latest || new Date().toISOString().slice(0, 10);
-  }, [workspace.tasks]);
-
-  const [selectedDate, setSelectedDate] = useState('');
+  const [workspace, setWorkspace] = useState(initialWorkspace);
+  const [selectedDate, setSelectedDate] = useState(() => {
+    return new Date().toISOString().slice(0, 10);
+  });
   const [selectedProjects, setSelectedProjects] = useState<string[]>(
     () => workspace.workspaceProjects.map((p) => p.id)
   );
   const [expandedEmployeeId, setExpandedEmployeeId] = useState<string | null>(null);
 
   useEffect(() => {
-    if (latestLogDate && !selectedDate) {
-      setSelectedDate(latestLogDate);
-    }
-  }, [latestLogDate, selectedDate]);
+    let active = true;
+    void onLoadComplianceWorkspace(selectedDate || undefined)
+      .then((payload) => {
+        if (active) setWorkspace(payload);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [onLoadComplianceWorkspace, selectedDate]);
 
   const shiftDate = (offsetDays: number) => {
     if (!selectedDate) return;
@@ -1589,12 +1626,10 @@ function TeamComplianceView({
     current.setUTCDate(current.getUTCDate() + offsetDays);
     const newDateStr = current.toISOString().slice(0, 10);
     setSelectedDate(newDateStr);
-    void onLoadWorkspace();
   };
 
   const selectDate = (dateStr: string) => {
     setSelectedDate(dateStr);
-    void onLoadWorkspace();
   };
 
   const visibleDates = useMemo(() => {
