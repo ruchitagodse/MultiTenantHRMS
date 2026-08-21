@@ -71,7 +71,13 @@ The tenant timezone is the source of truth for date-only comparisons and display
 
 - Every task remains tenant-scoped.
 - Tenant and employee context comes from the verified server session, never the request body.
-- Existing task visibility, assignment, status, review, archive, and time-log permissions remain unchanged.
+- An active project member may create a task in a project they actively belong to. Project task creation does not grant project-management, membership-management, or category-management rights.
+- When a task is created from a project context, any active member of that project may assign it to any active member of the same project; the creator does not need to be the project manager. Assignee options and server validation are limited to active members of that project, and employees outside the project cannot be assigned.
+- Project managers retain project-management access and may assign project tasks to active members of their managed projects.
+- Adding a project member also includes that employee's active line-manager chain as project members until the chain ends; these automatically included managers are not default task members.
+- Project-creation member selections add project members only; they do not create default task-assignment settings.
+- In ESS project creation, the logged-in line manager is an owner option, not a project-member checkbox option; selecting a direct report automatically adds the line manager through the reporting chain.
+- Existing task visibility, status, review, archive, and time-log permissions remain unchanged.
 - Date fields must not alter task visibility or mutation authorization.
 - Bucket status changes are available to permitted project members, project managers, and tenant administrators according to the bucket rules above.
 - Project managers retain edit and assignment access for bucket and team tasks within their managed projects.

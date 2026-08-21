@@ -31,11 +31,17 @@ ESS (`/ess/workspaces`) is operational:
 - a manager sees projects they manage or actively belong to
 - manager capability is derived from at least one active direct report
 - only a manager may create an ESS project
-- an ESS-created project assigns that manager as project manager and member
+- an ESS-created project may assign its creator or one of the creator's active direct reports as project manager; the selected manager is automatically a project member
 - a manager may mutate only projects they manage
 - ordinary members have read-only project, member, and category access
+- any active project member may create a task within a project they actively belong to; this does not grant project, membership, or category-management rights
+- any active project member may assign a new task to any other active member of that same project; the creator does not need to be the project manager. Employees outside the project are never valid assignee options
+- reassigning an existing task remains limited to the project manager, tenant admin, or the active line manager of the current assignee
+- when a member is added to a project, the system also adds that active employee's active line-manager chain as project members, continuing upward until no line manager remains; automatically added managers are not default task members
 - a project manager may grant an active project member category-management permission; that delegated member may create, edit, archive, and copy categories for the project, but cannot mutate the project or its membership unless they are also the project manager
-- a project manager may configure one or more active project members as default task members; when a new task has no explicit assignee, the earliest configured default member with login access is assigned
+- project-creation member checkboxes add selected active employees to the project; they do not configure default task assignees
+- in ESS project creation, the logged-in line manager is omitted from the project-member checkbox list because the selected project manager and each selected direct report bring their reporting chain into the project automatically
+- a project manager may configure one or more active project members as default task members later; when a new task has no explicit assignee, the earliest configured default member with login access is assigned
 - ESS clients are read-only and visible only through accessible projects
 - an employee with no membership has no Workspaces navigation; a manager retains access to create a project
 - Work Management is a child of the Workspaces navigation; tenant users see all tenant work, while ESS users see only allocated work items
@@ -62,7 +68,9 @@ Fields: project, name, category type (`presales`, `work`), description, creator,
 
 ## 5. Work item integration contract
 
-Work items link to `workspace_project_id` and use Workspace Category as their project activity classification. Work Management remains available as a linked operational surface: tenant users receive tenant-wide data, while ESS users receive only their allocated tasks (and managers' separate direct-report view).
+Assignment rule: any active project member may create a project task and assign it to any active member of that same project. The creator does not need to be the project manager, and employees outside the project are not valid assignees. Reassigning an existing task remains limited to the project manager, tenant admin, or the active line manager of the current assignee.
+
+Work items link to `workspace_project_id` and use Workspace Category as their project activity classification. Work Management remains available as a linked operational surface: tenant users receive tenant-wide data, while ESS users receive only their allocated tasks and accessible project work. Active project members may create project tasks and assign them only to active members of that project.
 
 New tasks must select a Workspace project and category. The category is the project activity classification. Existing legacy tasks may remain unlinked until migrated manually through task edit; task IDs, time logs, and event history are preserved.
 

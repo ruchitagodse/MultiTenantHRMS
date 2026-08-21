@@ -361,18 +361,27 @@ const resolveAssignableEmployee = async (
 const resolveProjectAssignableEmployee = async (
   ctx: WorkContext,
   projectId: string,
-  managerEmployeeId: string,
+  actorEmployeeId: string,
   assigneeEmployeeId: string
 ): Promise<AssignableEmployee | null> => {
   const project = await prisma.workspaceProject.findFirst({
     where: {
       id: projectId,
       tenantId: ctx.tenantId,
-      managerEmployeeId,
       archivedAt: null,
-      OR: [
-        { managerEmployeeId: assigneeEmployeeId },
-        { members: { some: { employeeId: assigneeEmployeeId, removedAt: null } } }
+      AND: [
+        {
+          OR: [
+            { managerEmployeeId: actorEmployeeId },
+            { members: { some: { employeeId: actorEmployeeId, removedAt: null } } }
+          ]
+        },
+        {
+          OR: [
+            { managerEmployeeId: assigneeEmployeeId },
+            { members: { some: { employeeId: assigneeEmployeeId, removedAt: null } } }
+          ]
+        }
       ]
     },
     select: { id: true }
@@ -989,6 +998,41 @@ const ensureCategoryManageAccess = async (categoryId: string, ctx: WorkContext) 
   return category;
 };
 
+const ensureProjectCategoryManagementAccess = async (
+  workspaceProjectId: string | null,
+  ctx: WorkContext,
+  actorEmployee: ActorEmployee | null
+) => {
+  if (ctx.role === 'tenant_admin') return;
+  if (!workspaceProjectId || !actorEmployee) {
+    throw new ForbiddenError('Project category management permission is required');
+  }
+
+  const project = await prisma.workspaceProject.findFirst({
+    where: {
+      id: workspaceProjectId,
+      tenantId: ctx.tenantId,
+      OR: [
+        { managerEmployeeId: actorEmployee.id },
+        {
+          members: {
+            some: {
+              employeeId: actorEmployee.id,
+              removedAt: null,
+              canManageCategories: true
+            }
+          }
+        }
+      ]
+    },
+    select: { id: true }
+  });
+
+  if (!project) {
+    throw new ForbiddenError('Project category management permission is required');
+  }
+};
+
 const ensureTaskRecord = async (taskId: string, tenantId: string) => {
   const task = await prisma.workTask.findFirst({
     where: {
@@ -1575,6 +1619,18 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext) => {
             displayName: true
           }
         },
+        members: {
+          where: {
+            removedAt: null,
+            employee: { employmentStatus: 'active', membershipId: { not: null } }
+          },
+          select: {
+            employeeId: true,
+            isDefaultMember: true,
+            employee: { select: { id: true, displayName: true, email: true } }
+          },
+          orderBy: { employee: { displayName: 'asc' } }
+        },
         workCategories: {
           where: { archivedAt: null },
           select: { id: true, name: true },
@@ -1998,6 +2054,7 @@ export const createWorkCategory = async (
     actorEmployee.directReports.length
   );
   const workspaceLinks = await resolveWorkspaceLinks(ctx.tenantId, { workspaceProjectId: parsedInput.workspaceProjectId });
+  await ensureProjectCategoryManagementAccess(workspaceLinks.workspaceProjectId, ctx, actorEmployee);
 
   const existing = await prisma.workCategory.findFirst({
     where: {
@@ -2052,6 +2109,7 @@ export const updateWorkCategory = async (
 ) => {
   const actorEmployee = await resolveContextActor(ctx);
   const category = await ensureCategoryManageAccess(categoryId, ctx);
+  await ensureProjectCategoryManagementAccess(category.workspaceProjectId, ctx, actorEmployee);
   const parsedInput = categorySchema.parse(input);
   const shareWithDirectReports = resolveCategoryShareWithDirectReports(
     parsedInput.shareWithDirectReports,
@@ -2116,6 +2174,7 @@ export const archiveWorkCategory = async (
 ) => {
   const actorEmployee = await resolveContextActor(ctx);
   const category = await ensureCategoryManageAccess(categoryId, ctx);
+  await ensureProjectCategoryManagementAccess(category.workspaceProjectId, ctx, actorEmployee);
   const parsedInput = archiveSchema.parse(input);
 
   const activeTaskCount = await prisma.workTask.count({
@@ -2221,9 +2280,16 @@ export const createWorkTask = async (
     throw new ValidationError('A workspace project is required for new tasks');
   }
 
-  let assignee = parsedInput.assigneeEmployeeId
-    ? await resolveAssignableEmployee(ctx, actorEmployee, parsedInput.assigneeEmployeeId)
-    : null;
+  let assignee = parsedInput.assigneeEmployeeId && actorEmployee
+    ? await resolveProjectAssignableEmployee(
+        ctx,
+        workspaceLinks.workspaceProjectId,
+        actorEmployee.id,
+        parsedInput.assigneeEmployeeId
+      )
+    : parsedInput.assigneeEmployeeId
+      ? await resolveAssignableEmployee(ctx, actorEmployee, parsedInput.assigneeEmployeeId)
+      : null;
   if (!assignee && !isBucket && !parsedInput.assigneeEmployeeId) {
     const defaultMember = await prisma.workspaceProjectMember.findFirst({
       where: {
@@ -2248,10 +2314,6 @@ export const createWorkTask = async (
   if (assignee && workspaceLinks.workspaceProjectId && !await isWorkspaceProjectMember(ctx.tenantId, workspaceLinks.workspaceProjectId, assignee.id)) {
     assignee = null;
   }
-  if (!assignee && !isBucket && parsedInput.assigneeEmployeeId && actorEmployee && workspaceLinks.workspaceProjectId) {
-    assignee = await resolveProjectAssignableEmployee(ctx, workspaceLinks.workspaceProjectId, actorEmployee.id, parsedInput.assigneeEmployeeId);
-  }
-
   if (!isBucket && !assignee) {
     throw new ForbiddenError('You can assign project tasks only to active members of this project');
   }

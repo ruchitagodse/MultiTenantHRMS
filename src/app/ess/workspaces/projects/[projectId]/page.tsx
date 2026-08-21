@@ -1,7 +1,7 @@
 import { WorkspaceProjectDetail } from '@/components/workspaces/workspace-project-detail';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
-import { canManageWorkspaceProject, canManageWorkspaceProjectCategories, getWorkspaceProjectPageView, listWorkspaceAssignableEmployees, listWorkspaceTaskAssignableEmployees } from '@/modules/workspaces';
+import { canCreateWorkspaceProjectTask, canManageWorkspaceProject, canManageWorkspaceProjectCategories, getWorkspaceProjectPageView, listWorkspaceAssignableEmployees, listWorkspaceTaskAssignableEmployees } from '@/modules/workspaces';
 
 export default async function EssWorkspaceProjectPage({
   params,
@@ -24,7 +24,7 @@ export default async function EssWorkspaceProjectPage({
   const memberEndDate = typeof sp.memberEndDate === 'string' ? sp.memberEndDate : undefined;
   const includeArchivedCategories = sp.includeArchivedCategories === '1';
 
-  const [response, categoriesResponse, tasksResponse, membersResponse, canManage, canManageCategories] = await Promise.all([
+  const [response, categoriesResponse, tasksResponse, membersResponse, canManage, canCreateTasks, canManageCategories] = await Promise.all([
     getWorkspaceProjectPageView(projectId, session),
     getWorkspaceProjectPageView(projectId, session, {
       employeeId: categoryEmployeeId,
@@ -43,9 +43,10 @@ export default async function EssWorkspaceProjectPage({
       endDate: memberEndDate
     }),
     canManageWorkspaceProject(projectId, session),
+    canCreateWorkspaceProjectTask(projectId, session),
     canManageWorkspaceProjectCategories(projectId, session)
   ]);
-  const [employees, taskEmployees] = canManage
+  const [employees, taskEmployees] = canCreateTasks
     ? await Promise.all([listWorkspaceAssignableEmployees(session), listWorkspaceTaskAssignableEmployees(session, projectId)])
     : [[], []];
   return (
@@ -56,8 +57,9 @@ export default async function EssWorkspaceProjectPage({
       membersResponse={membersResponse}
       basePath="/ess/workspaces"
       canManage={canManage}
+      canCreateTasks={canCreateTasks}
       canManageCategories={canManageCategories}
-      employees={employees.map((employee) => ({ id: employee.id, label: employee.displayName }))}
+      employees={(canManage ? employees : taskEmployees).map((employee) => ({ id: employee.id, label: employee.displayName }))}
       taskEmployees={taskEmployees.map((employee) => ({
         id: employee.id,
         label: `${employee.displayName}${response.data.members.find((member) => member.employee.id === employee.id)?.isDefaultMember ? ' (Default member)' : ''}`

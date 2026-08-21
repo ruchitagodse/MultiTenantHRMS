@@ -35,6 +35,7 @@ export function WorkspaceProjectDetail({
   membersResponse,
   basePath = '/app/workspaces',
   canManage = true,
+  canCreateTasks = canManage,
   canManageCategories = canManage,
   employees = [],
   taskEmployees = [],
@@ -55,6 +56,7 @@ export function WorkspaceProjectDetail({
   membersResponse: WorkspaceProjectPageResponse;
   basePath?: string;
   canManage?: boolean;
+  canCreateTasks?: boolean;
   canManageCategories?: boolean;
   employees?: Array<{ id: string; label: string }>;
   taskEmployees?: Array<{ id: string; label: string }>;
@@ -172,6 +174,7 @@ export function WorkspaceProjectDetail({
             categories={response.data.categories}
             employees={taskEmployees}
             canManage={canManage}
+            canCreateTasks={canCreateTasks}
             workspaceApiBase={apiBase}
             taskApiBase={taskApiBase}
             filterMembers={project.members}

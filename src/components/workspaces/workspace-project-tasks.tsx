@@ -254,6 +254,7 @@ type ProjectTasksProps = {
   categories: WorkspaceProjectCategory[];
   employees: Option[];
   canManage: boolean;
+  canCreateTasks?: boolean;
   workspaceApiBase: string;
   taskApiBase: string;
   filterMembers: WorkspaceProjectMember[];
@@ -268,6 +269,7 @@ export function WorkspaceProjectTasks({
   categories,
   employees,
   canManage,
+  canCreateTasks = canManage,
   workspaceApiBase,
   taskApiBase,
   filterMembers,
@@ -794,7 +796,7 @@ export function WorkspaceProjectTasks({
             <button type="button" className="text-sm font-semibold text-slate-600 underline" disabled={pending} onClick={() => setSelectedTaskIds([])}>Clear</button>
           </div>
         ) : null}
-        {canManage ? (
+        {canCreateTasks ? (
           <button
             type="button"
             className="btn-primary !rounded-xl !px-4 !py-2.5"
@@ -812,7 +814,7 @@ export function WorkspaceProjectTasks({
         ) : null}
       </div>
 
-      {canManage && taskCreationDisabledReason ? (
+      {canCreateTasks && taskCreationDisabledReason ? (
         <p id="new-task-disabled-hint" className="feedback-warning">
           {taskCreationDisabledReason}{' '}
           {categories.length === 0 ? (

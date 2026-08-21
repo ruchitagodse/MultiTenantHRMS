@@ -253,7 +253,18 @@ type WorkspacePayload = {
     submittedByName: string;
   }>;
   assignableEmployees: AssignableEmployee[];
-  workspaceProjects: Array<{ id: string; projectCode: string; name: string; client: { id: string; clientCode: string; displayName: string }; workCategories: Array<{ id: string; name: string }> }>;
+  workspaceProjects: Array<{
+    id: string;
+    projectCode: string;
+    name: string;
+    client: { id: string; clientCode: string; displayName: string };
+    members: Array<{
+      employeeId: string;
+      isDefaultMember: boolean;
+      employee: { id: string; displayName: string; email: string };
+    }>;
+    workCategories: Array<{ id: string; name: string }>;
+  }>;
 };
 
 type WorkManagementWorkspaceProps = {
@@ -1294,6 +1305,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     return workspace.workspaceProjects.filter((project) => project.client.id === taskForm.clientId);
   }, [taskForm.clientId, workspace.workspaceProjects]);
 
+  const availableTaskAssignees = useMemo(() => {
+    const project = workspace.workspaceProjects.find((item) => item.id === taskForm.workspaceProjectId);
+    return project?.members ?? [];
+  }, [taskForm.workspaceProjectId, workspace.workspaceProjects]);
+
   const bucketStartCategories = useMemo(() => {
     if (!bucketStartTask?.workspaceProjectId) return [];
     const project = workspace.workspaceProjects.find((item) => item.id === bucketStartTask.workspaceProjectId);
@@ -1348,9 +1364,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const resetTaskForm = () => {
     setEditingTask(null);
     setTaskTypeChangeReason('');
-    const defaultAssigneeId = workspace.currentEmployee.directReportsCount > 0
-      ? (workspace.assignableEmployees[0]?.id ?? workspace.currentEmployee.id)
-      : workspace.currentEmployee.id;
     setTaskForm({
       taskType: 'normal',
       clientId: '',
@@ -1358,7 +1371,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       categoryId: '',
       title: '',
       description: '',
-      assigneeEmployeeId: defaultAssigneeId,
+      assigneeEmployeeId: '',
        startDate: todayStr,
        dueDate: todayStr,
       estimatedMinutes: '',
@@ -3651,7 +3664,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     ...current,
                     clientId,
                     workspaceProjectId: projectStillMatches ? current.workspaceProjectId : '',
-                    categoryId: projectStillMatches ? current.categoryId : ''
+                    categoryId: projectStillMatches ? current.categoryId : '',
+                    assigneeEmployeeId: projectStillMatches ? current.assigneeEmployeeId : ''
                   };
                 });
               }}>
@@ -3668,7 +3682,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   ...current,
                   clientId: project?.client.id ?? current.clientId,
                   workspaceProjectId,
-                  categoryId: ''
+                  categoryId: '',
+                  assigneeEmployeeId: project?.members.find((member) => member.isDefaultMember)?.employeeId ?? ''
                 }));
               }}>
                 <option value="">Choose project</option>
@@ -3704,7 +3719,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <select
                 className="input-field"
                 value={taskForm.assigneeEmployeeId}
-                disabled={taskForm.taskType === 'bucket'}
+                disabled={taskForm.taskType === 'bucket' || !taskForm.workspaceProjectId}
                 onChange={(event) => {
                   setTaskForm((current) => ({
                     ...current,
@@ -3712,10 +3727,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   }));
                 }}
               >
-                <option value="">Choose assignee</option>
-                {workspace.assignableEmployees.map((employee) => (
-                  <option key={employee.id} value={employee.id}>
-                    {employee.displayName}
+                <option value="">{taskForm.workspaceProjectId ? 'Choose assignee' : 'Choose project first'}</option>
+                {availableTaskAssignees.map((member) => (
+                  <option key={member.employee.id} value={member.employee.id}>
+                    {member.employee.displayName}{member.isDefaultMember ? ' (Default member)' : ''}
                   </option>
                 ))}
               </select>

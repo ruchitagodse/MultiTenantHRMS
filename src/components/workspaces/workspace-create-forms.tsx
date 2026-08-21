@@ -64,9 +64,22 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
   const [maxUnlockedStage, setMaxUnlockedStage] = useState(1);
   const [loadedManagers, setLoadedManagers] = useState<Option[]>(managers);
   const [managerVal, setManagerVal] = useState('');
+  const [currentEmployeeId, setCurrentEmployeeId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const formRef = useRef<HTMLFormElement | null>(null);
+  const projectMemberCandidates = apiBase.startsWith('/api/ess')
+    ? (currentEmployeeId ? loadedManagers.filter((item) => item.id !== currentEmployeeId) : [])
+    : loadedManagers;
+
+  useEffect(() => {
+    if (apiBase.startsWith('/api/ess')) {
+      void fetch('/api/ess/profile', { credentials: 'include' })
+        .then((res) => res.ok ? res.json() as Promise<{ profile?: { employeeId?: string } }> : null)
+        .then((result) => setCurrentEmployeeId(result?.profile?.employeeId ?? null))
+        .catch(() => setCurrentEmployeeId(null));
+    }
+  }, [apiBase]);
 
   useEffect(() => {
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -217,11 +230,12 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
     if (managerRequired || finalManagerId) {
       payload.managerEmployeeId = finalManagerId || null;
     }
-    payload.defaultMemberEmployeeIds = form.getAll('defaultMemberEmployeeIds');
+    payload.projectMemberEmployeeIds = form.getAll('projectMemberEmployeeIds');
     try {
       const row = await send(`${apiBase}/projects`, payload);
       setDirty(false);
-      router.push(`${returnBase}/projects/${String(row?.id)}`);
+      const canOpenCreatedProject = !apiBase.startsWith('/api/ess') || currentEmployeeId === managerVal;
+      router.push(canOpenCreatedProject ? `${returnBase}/projects/${String(row?.id)}` : `${returnBase}/projects`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Unable to create project');
@@ -611,10 +625,10 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
                   </p>
                 )}
                 <div className="mt-6">
-                  <FormLabel>Default project members</FormLabel>
-                  <p className="mt-1 text-xs text-slate-500">The first configured member is assigned automatically when a new task has no explicit assignee.</p>
+                  <FormLabel>Project members</FormLabel>
+                  <p className="mt-1 text-xs text-slate-500">Selected employees are added to this project. Their active line-manager chain is added automatically.</p>
                   <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                    {loadedManagers.map((item) => <label key={item.id} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" name="defaultMemberEmployeeIds" value={item.id} />{item.label}</label>)}
+                    {projectMemberCandidates.map((item) => <label key={item.id} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" name="projectMemberEmployeeIds" value={item.id} />{item.label}</label>)}
                   </div>
                 </div>
               </div>
