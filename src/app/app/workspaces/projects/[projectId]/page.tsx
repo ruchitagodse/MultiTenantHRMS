@@ -52,7 +52,10 @@ export default async function WorkspaceProjectDetailPage({
       tasksResponse={tasksResponse}
       membersResponse={membersResponse}
       employees={employees.map((employee) => ({ id: employee.id, label: employee.displayName }))}
-      taskEmployees={taskEmployees.map((employee) => ({ id: employee.id, label: employee.displayName }))}
+      taskEmployees={taskEmployees.map((employee) => ({
+        id: employee.id,
+        label: `${employee.displayName}${response.data.members.find((member) => member.employee.id === employee.id)?.isDefaultMember ? ' (Default member)' : ''}`
+      }))}
       categoryEmployeeId={categoryEmployeeId}
       categoryStartDate={categoryStartDate}
       categoryEndDate={categoryEndDate}

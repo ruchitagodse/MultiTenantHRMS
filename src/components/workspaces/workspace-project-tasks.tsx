@@ -306,6 +306,11 @@ export function WorkspaceProjectTasks({
         ? 'Add an active project team member before creating a task.'
         : null;
 
+  const defaultAssigneeId = useMemo(
+    () => filterMembers.find((member) => member.isDefaultMember)?.employee.id ?? '',
+    [filterMembers]
+  );
+
   const toggleTaskSelection = (taskId: string) => {
     setSelectedTaskIds((current) => current.includes(taskId)
       ? current.filter((id) => id !== taskId)
@@ -1049,7 +1054,7 @@ export function WorkspaceProjectTasks({
               {createTaskType !== 'bucket' ? (
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   <span>Assignee <span className="text-[color:var(--danger)]">*</span></span>
-                  <select name="assigneeEmployeeId" required defaultValue="" className="control-input">
+                  <select name="assigneeEmployeeId" required defaultValue={defaultAssigneeId} className="control-input">
                     <option value="" disabled>Select employee</option>
                     {employees.map((employee) => (
                       <option key={employee.id} value={employee.id}>

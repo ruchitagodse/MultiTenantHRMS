@@ -112,7 +112,7 @@ export function WorkspaceProjectMembersSection({
   return (
     <SectionCard
       title="Members"
-      description="Add employees involved in this project with an optional note. Roles and allocation are intentionally excluded."
+      description="Add employees involved in this project and review their project permissions."
       actions={actions}
     >
       <WorkspaceProjectFilterControls
@@ -142,8 +142,8 @@ export function WorkspaceProjectMembersSection({
           <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
             <tr>
               <th className="px-5 py-3 font-semibold">Member</th>
-              <th className="px-5 py-3 font-semibold">Job title</th>
               <th className="px-5 py-3 font-semibold">Email</th>
+              <th className="px-5 py-3 font-semibold">Permissions</th>
               <th className="px-5 py-3 font-semibold">Hours</th>
               <th className="px-5 py-3 font-semibold">Note</th>
                <th className="px-5 py-3 text-center font-semibold">Details{canManage ? ' / Action' : ''}</th>
@@ -161,11 +161,21 @@ export function WorkspaceProjectMembersSection({
                         .join('')
                         .slice(0, 2)}
                     </div>
-                    <p className="font-semibold text-slate-900">{member.employee.displayName}</p>
+                    <div>
+                      <p className="font-semibold text-slate-900">{member.employee.displayName}</p>
+                      <p className="mt-1 text-xs text-slate-500">{member.employee.jobTitle ?? 'Job title not set'}</p>
+                    </div>
                   </div>
                 </td>
-                <td className="whitespace-nowrap px-5 py-4 text-slate-600">{member.employee.jobTitle ?? 'Not set'}</td>
                 <td className="px-5 py-4 text-slate-600">{member.employee.email}</td>
+                <td className="px-5 py-4">
+                  <div className="flex min-w-52 flex-wrap gap-1.5">
+                    {member.employee.id === managerEmployeeId ? <span className="status-pill-brand">Project manager</span> : null}
+                    {member.isDefaultMember ? <span className="status-pill-success">Default task member</span> : null}
+                    {member.canManageCategories ? <span className="status-pill-warning">Can manage categories</span> : null}
+                    {member.employee.id !== managerEmployeeId && !member.isDefaultMember && !member.canManageCategories ? <span className="status-pill-neutral">Standard member</span> : null}
+                  </div>
+                </td>
                 <td className="whitespace-nowrap px-5 py-4 font-semibold text-slate-700">
                   {formatMinutes(member.totalTimeLoggedMinutes ?? 0)}
                 </td>
