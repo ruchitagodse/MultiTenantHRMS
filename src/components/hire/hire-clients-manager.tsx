@@ -191,6 +191,30 @@ const emptyBillingForm = {
   gstin: ''
 };
 
+const gstinPattern = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const contactEmailError = (email: string) =>
+  email.trim() && !emailPattern.test(email.trim()) ? 'Enter a valid email address.' : null;
+
+const contactPhoneError = (phone: string) => {
+  const trimmedPhone = phone.trim();
+  const digits = trimmedPhone.replace(/\D/g, '');
+  return trimmedPhone && (!/^\+?[0-9][0-9\s()-]*$/.test(trimmedPhone) || digits.length < 7 || digits.length > 15)
+    ? 'Enter a valid phone number.'
+    : null;
+};
+
+const overheadPercentError = (value: string) => {
+  if (!value.trim()) {
+    return null;
+  }
+  const percentage = Number(value);
+  return !Number.isFinite(percentage) || percentage < 0 || percentage > 100
+    ? 'Overhead percent must be between 0 and 100.'
+    : null;
+};
+
 const rateBasisOptions = [
   { value: '', label: 'Rate basis not set' },
   { value: 'percent_annual_ctc', label: '% of annual CTC' },
@@ -575,6 +599,8 @@ export function HireClientsManager() {
     }
     setDrawerOpen(false);
     setSelectedClient(null);
+    setStatusMessage(null);
+    setError(null);
     resetForms();
   };
 
@@ -744,7 +770,7 @@ export function HireClientsManager() {
   };
 
   const addContact = () => {
-    if (!selectedClient) {
+    if (!selectedClient || !contactForm.name.trim() || contactEmailError(contactForm.email) || contactPhoneError(contactForm.phone)) {
       return;
     }
     setLoadingAction('child');
@@ -779,7 +805,7 @@ export function HireClientsManager() {
       return;
     }
     const form = contactEdits[contactId];
-    if (!form) {
+    if (!form || !form.name.trim() || contactEmailError(form.email) || contactPhoneError(form.phone)) {
       return;
     }
     setLoadingAction('child');
@@ -814,12 +840,18 @@ export function HireClientsManager() {
     if (!selectedClient) {
       return;
     }
+    const normalizedBillingForm = normalizeBillingFormForModel(billingForm);
+    if (
+      (normalizedBillingForm.gstin && !gstinPattern.test(normalizedBillingForm.gstin)) ||
+      overheadPercentError(normalizedBillingForm.overheadPercent)
+    ) {
+      return;
+    }
     setLoadingAction('child');
     setError(null);
 
     startTransition(async () => {
       try {
-        const normalizedBillingForm = normalizeBillingFormForModel(billingForm);
         await requestJson<{ billingConfig: HireClientBillingConfig }>(
           `/api/v1/hire/clients/${selectedClient.id}/billing-config`,
           {
@@ -907,9 +939,6 @@ export function HireClientsManager() {
         <StatCard label="Active" value={activeCount} hint="Clients currently selectable in Hire workflows." tone="success" />
         <StatCard label="Archived" value={archivedCount} hint="Retained for history and reports." tone="neutral" />
       </div>
-
-      {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
-      {error ? <p className="feedback-error">{error}</p> : null}
 
       <SectionCard
         title="Client accounts"
@@ -1080,6 +1109,8 @@ export function HireClientsManager() {
                 onSaveRoundConfig={saveRoundConfig}
                 onEdit={() => { openEdit(selectedClient); }}
                 onArchive={() => { setArchiveTarget(selectedClient); }}
+                statusMessage={statusMessage}
+                error={error}
               />
             ) : (
               <ClientFormDrawer
@@ -1090,6 +1121,8 @@ export function HireClientsManager() {
                 onFormChange={setClientForm}
                 onClose={closeDrawer}
                 onSave={saveClient}
+                statusMessage={statusMessage}
+                error={error}
               />
             )}
           </aside>
@@ -1106,7 +1139,9 @@ function ClientFormDrawer({
   loading,
   onFormChange,
   onClose,
-  onSave
+  onSave,
+  statusMessage,
+  error
 }: {
   mode: DrawerMode;
   form: typeof emptyClientForm;
@@ -1115,13 +1150,15 @@ function ClientFormDrawer({
   onFormChange: (form: typeof emptyClientForm) => void;
   onClose: () => void;
   onSave: () => void;
+  statusMessage: string | null;
+  error: string | null;
 }) {
   const nameError = form.name.trim() ? null : 'Client name is required.';
   const codeError = form.code.trim() ? null : 'Client code is required.';
-  const gstinError = form.gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(form.gstin)
+  const gstinError = form.gstin && !gstinPattern.test(form.gstin)
     ? 'GSTIN must be a valid 15-character GSTIN.'
     : null;
-  const canSave = !loading && !nameError && !codeError;
+  const canSave = !loading && !nameError && !codeError && !gstinError;
   const [touched, setTouched] = useState({ name: false, code: false, gstin: false });
 
   return (
@@ -1137,6 +1174,8 @@ function ClientFormDrawer({
           Close
         </button>
       </div>
+      {statusMessage ? <p className="feedback-success mt-5">{statusMessage}</p> : null}
+      {error ? <p className="feedback-error mt-5">{error}</p> : null}
       <div className="mt-8 space-y-5">
         <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
           <FormLabel required>Client name</FormLabel>
@@ -1212,7 +1251,9 @@ function ClientDetailDrawer({
   onSaveBilling,
   onSaveRoundConfig,
   onEdit,
-  onArchive
+  onArchive,
+  statusMessage,
+  error
 }: {
   client: HireClient;
   loading: boolean;
@@ -1240,14 +1281,30 @@ function ClientDetailDrawer({
   onSaveRoundConfig: () => void;
   onEdit: () => void;
   onArchive: () => void;
+  statusMessage: string | null;
+  error: string | null;
 }) {
   const [activeTab, setActiveTab] = useState<ClientDetailTab>('overview');
   const [isEditingBilling, setIsEditingBilling] = useState(false);
+  const [locationLabelTouched, setLocationLabelTouched] = useState(false);
+  const [contactNameTouched, setContactNameTouched] = useState(false);
+  const [contactEmailTouched, setContactEmailTouched] = useState(false);
+  const [contactPhoneTouched, setContactPhoneTouched] = useState(false);
+  const [contactEditTouched, setContactEditTouched] = useState<Record<string, { name?: boolean; email?: boolean; phone?: boolean }>>({});
+  const [billingGstinTouched, setBillingGstinTouched] = useState(false);
+  const [billingOverheadTouched, setBillingOverheadTouched] = useState(false);
   const [prevClientId, setPrevClientId] = useState(client.id);
 
   if (client.id !== prevClientId) {
     setPrevClientId(client.id);
     setIsEditingBilling(false);
+    setLocationLabelTouched(false);
+    setContactNameTouched(false);
+    setContactEmailTouched(false);
+    setContactPhoneTouched(false);
+    setContactEditTouched({});
+    setBillingGstinTouched(false);
+    setBillingOverheadTouched(false);
   }
   const billingRules = getCommercialModelRules(billingForm.defaultCommercialModel);
   const billingRateBasisOptions = getRateBasisOptionsForModel(billingForm.defaultCommercialModel);
@@ -1255,7 +1312,15 @@ function ClientDetailDrawer({
     setBillingForm((current) => normalizeBillingFormForModel(current, defaultCommercialModel));
   };
   const canAddLocation = !loading && locationForm.label.trim().length > 0;
-  const canAddContact = !loading && contactForm.name.trim().length > 0;
+  const contactNameError = contactForm.name.trim() ? null : 'Contact name is required.';
+  const newContactEmailError = contactEmailError(contactForm.email);
+  const newContactPhoneError = contactPhoneError(contactForm.phone);
+  const canAddContact = !loading && !contactNameError && !newContactEmailError && !newContactPhoneError;
+  const billingGstinError = billingForm.gstin && !gstinPattern.test(billingForm.gstin)
+    ? 'GSTIN must be a valid 15-character GSTIN.'
+    : null;
+  const billingOverheadError = overheadPercentError(billingForm.overheadPercent);
+  const canSaveBilling = !loading && !billingGstinError && !billingOverheadError;
 
   return (
     <>
@@ -1271,6 +1336,9 @@ function ClientDetailDrawer({
           Close
         </button>
       </div>
+
+      {statusMessage ? <p className="feedback-success mt-5">{statusMessage}</p> : null}
+      {error ? <p className="feedback-error mt-5">{error}</p> : null}
 
       <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Client details">
         {clientDetailTabs.map((tab) => (
@@ -1379,7 +1447,7 @@ function ClientDetailDrawer({
                         disabled={!Boolean(locationEdits[location.id]) || loading}
                         className="btn-primary !px-3 !py-2"
                       >
-                        Save
+                        Update
                       </button>
                       {locationEdits[location.id] ? (
                         <button
@@ -1412,8 +1480,8 @@ function ClientDetailDrawer({
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <FormLabel required>Location label</FormLabel>
-              <input value={locationForm.label} onChange={(event) => { setLocationForm({ ...locationForm, label: event.target.value }); }} className="control-input" placeholder="Example: Chennai office" />
-              {!locationForm.label.trim() ? <span className="text-xs font-semibold text-red-600">Location label is required.</span> : null}
+              <input value={locationForm.label} onChange={(event) => { setLocationForm({ ...locationForm, label: event.target.value }); }} onBlur={() => setLocationLabelTouched(true)} className="control-input" placeholder="Example: Chennai office" />
+              {locationLabelTouched && !locationForm.label.trim() ? <span className="text-xs font-semibold text-red-600">Location label is required.</span> : null}
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Address
@@ -1423,7 +1491,10 @@ function ClientDetailDrawer({
           <div className="flex gap-3">
             <button
               type="button"
-              onClick={onAddLocation}
+              onClick={() => {
+                setLocationLabelTouched(false);
+                onAddLocation();
+              }}
               disabled={!canAddLocation}
               className="btn-primary inline-flex items-center gap-2"
             >
@@ -1433,7 +1504,10 @@ function ClientDetailDrawer({
             {locationForm.label.trim() || locationForm.address.trim() ? (
               <button
                 type="button"
-                onClick={() => setLocationForm(emptyLocationForm)}
+                onClick={() => {
+                  setLocationForm(emptyLocationForm);
+                  setLocationLabelTouched(false);
+                }}
                 disabled={loading}
                 className="btn-secondary"
               >
@@ -1458,20 +1532,30 @@ function ClientDetailDrawer({
                 isPrimary: contact.isPrimary,
                 status: contact.status
               };
+              const touched = contactEditTouched[contact.id] ?? {};
+              const nameError = form.name.trim() ? null : 'Contact name is required.';
+              const emailError = contactEmailError(form.email);
+              const phoneError = contactPhoneError(form.phone);
+              const canUpdateContact = Boolean(contactEdits[contact.id]) && !nameError && !emailError && !phoneError;
               return (
                 <div key={contact.id} className="rounded-lg border border-[color:var(--border-soft)] bg-white p-3">
                   <div className="grid gap-3 md:grid-cols-2">
-                    <input
-                      value={form.name}
-                      onChange={(event) =>
-                        { setContactEdits({
-                          ...contactEdits,
-                          [contact.id]: { ...form, name: event.target.value }
-                        }); }
-                      }
-                      className="control-input"
-                      placeholder="Contact name"
-                    />
+                    <div className="grid gap-2">
+                      <input
+                        value={form.name}
+                        onBlur={() => setContactEditTouched((current) => ({ ...current, [contact.id]: { ...current[contact.id], name: true } }))}
+                        onChange={(event) =>
+                          { setContactEdits({
+                            ...contactEdits,
+                            [contact.id]: { ...form, name: event.target.value }
+                          }); }
+                        }
+                        aria-invalid={touched.name && Boolean(nameError)}
+                        className="control-input"
+                        placeholder="Contact name"
+                      />
+                      {touched.name && nameError ? <span className="text-xs font-semibold text-red-600">{nameError}</span> : null}
+                    </div>
                     <input
                       value={form.roleTitle}
                       onChange={(event) =>
@@ -1483,28 +1567,40 @@ function ClientDetailDrawer({
                       className="control-input"
                       placeholder="Role title"
                     />
-                    <input
-                      value={form.email}
-                      onChange={(event) =>
-                        { setContactEdits({
-                          ...contactEdits,
-                          [contact.id]: { ...form, email: event.target.value }
-                        }); }
-                      }
-                      className="control-input"
-                      placeholder="Email"
-                    />
-                    <input
-                      value={form.phone}
-                      onChange={(event) =>
-                        { setContactEdits({
-                          ...contactEdits,
-                          [contact.id]: { ...form, phone: event.target.value }
-                        }); }
-                      }
-                      className="control-input"
-                      placeholder="Phone"
-                    />
+                    <div className="grid gap-2">
+                      <input
+                        type="email"
+                        value={form.email}
+                        onBlur={() => setContactEditTouched((current) => ({ ...current, [contact.id]: { ...current[contact.id], email: true } }))}
+                        onChange={(event) =>
+                          { setContactEdits({
+                            ...contactEdits,
+                            [contact.id]: { ...form, email: event.target.value }
+                          }); }
+                        }
+                        aria-invalid={touched.email && Boolean(emailError)}
+                        className="control-input"
+                        placeholder="Email"
+                      />
+                      {touched.email && emailError ? <span className="text-xs font-semibold text-red-600">{emailError}</span> : null}
+                    </div>
+                    <div className="grid gap-2">
+                      <input
+                        type="tel"
+                        value={form.phone}
+                        onBlur={() => setContactEditTouched((current) => ({ ...current, [contact.id]: { ...current[contact.id], phone: true } }))}
+                        onChange={(event) =>
+                          { setContactEdits({
+                            ...contactEdits,
+                            [contact.id]: { ...form, phone: event.target.value }
+                          }); }
+                        }
+                        aria-invalid={touched.phone && Boolean(phoneError)}
+                        className="control-input"
+                        placeholder="Phone"
+                      />
+                      {touched.phone && phoneError ? <span className="text-xs font-semibold text-red-600">{phoneError}</span> : null}
+                    </div>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-3">
                     <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
@@ -1524,10 +1620,10 @@ function ClientDetailDrawer({
                     <button
                       type="button"
                       onClick={() => { onUpdateContact(contact.id); }}
-                      disabled={!Boolean(contactEdits[contact.id]) || loading}
+                      disabled={!canUpdateContact || loading}
                       className="btn-primary !px-3 !py-2"
                     >
-                      Save
+                      Update
                     </button>
                     {contactEdits[contact.id] ? (
                       <button
@@ -1536,6 +1632,9 @@ function ClientDetailDrawer({
                           const next = { ...contactEdits };
                           delete next[contact.id];
                           setContactEdits(next);
+                          const nextTouched = { ...contactEditTouched };
+                          delete nextTouched[contact.id];
+                          setContactEditTouched(nextTouched);
                         }}
                         disabled={loading}
                         className="btn-secondary !px-3 !py-2"
@@ -1559,8 +1658,8 @@ function ClientDetailDrawer({
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               <FormLabel required>Contact name</FormLabel>
-              <input value={contactForm.name} onChange={(event) => { setContactForm({ ...contactForm, name: event.target.value }); }} className="control-input" placeholder="Contact name" />
-              {!contactForm.name.trim() ? <span className="text-xs font-semibold text-red-600">Contact name is required.</span> : null}
+              <input value={contactForm.name} onChange={(event) => { setContactForm({ ...contactForm, name: event.target.value }); }} onBlur={() => setContactNameTouched(true)} aria-invalid={contactNameTouched && Boolean(contactNameError)} className="control-input" placeholder="Contact name" />
+              {contactNameTouched && contactNameError ? <span className="text-xs font-semibold text-red-600">{contactNameError}</span> : null}
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Role title
@@ -1568,11 +1667,13 @@ function ClientDetailDrawer({
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Email
-              <input value={contactForm.email} onChange={(event) => { setContactForm({ ...contactForm, email: event.target.value }); }} className="control-input" placeholder="Email" />
+              <input type="email" value={contactForm.email} onChange={(event) => { setContactForm({ ...contactForm, email: event.target.value }); }} onBlur={() => setContactEmailTouched(true)} aria-invalid={contactEmailTouched && Boolean(newContactEmailError)} className="control-input" placeholder="Email" />
+              {contactEmailTouched && newContactEmailError ? <span className="text-xs font-semibold text-red-600">{newContactEmailError}</span> : null}
             </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Phone
-              <input value={contactForm.phone} onChange={(event) => { setContactForm({ ...contactForm, phone: event.target.value }); }} className="control-input" placeholder="Phone" />
+              <input type="tel" value={contactForm.phone} onChange={(event) => { setContactForm({ ...contactForm, phone: event.target.value }); }} onBlur={() => setContactPhoneTouched(true)} aria-invalid={contactPhoneTouched && Boolean(newContactPhoneError)} className="control-input" placeholder="Phone" />
+              {contactPhoneTouched && newContactPhoneError ? <span className="text-xs font-semibold text-red-600">{newContactPhoneError}</span> : null}
             </label>
           </div>
           <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700">
@@ -1582,7 +1683,12 @@ function ClientDetailDrawer({
           <div className="flex gap-3">
             <button
               type="button"
-              onClick={onAddContact}
+              onClick={() => {
+                setContactNameTouched(false);
+                setContactEmailTouched(false);
+                setContactPhoneTouched(false);
+                onAddContact();
+              }}
               disabled={!canAddContact}
               className="btn-primary inline-flex items-center gap-2"
             >
@@ -1592,7 +1698,12 @@ function ClientDetailDrawer({
             {contactForm.name.trim() || contactForm.roleTitle.trim() || contactForm.email.trim() || contactForm.phone.trim() || contactForm.isPrimary ? (
               <button
                 type="button"
-                onClick={() => setContactForm(emptyContactForm)}
+                onClick={() => {
+                  setContactForm(emptyContactForm);
+                  setContactNameTouched(false);
+                  setContactEmailTouched(false);
+                  setContactPhoneTouched(false);
+                }}
                 disabled={loading}
                 className="btn-secondary"
               >
@@ -1610,7 +1721,11 @@ function ClientDetailDrawer({
               {!isEditingBilling && (
                 <button
                   type="button"
-                  onClick={() => { setIsEditingBilling(true); }}
+                  onClick={() => {
+                    setBillingGstinTouched(Boolean(billingForm.gstin && !gstinPattern.test(billingForm.gstin)));
+                    setBillingOverheadTouched(Boolean(overheadPercentError(billingForm.overheadPercent)));
+                    setIsEditingBilling(true);
+                  }}
                   className="btn-secondary !px-4 !py-2"
                 >
                   Configure billing
@@ -1767,12 +1882,14 @@ function ClientDetailDrawer({
                   {billingRules.showOverhead ? (
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       Overhead percent
-                      <input value={billingForm.overheadPercent} onChange={(event) => { setBillingForm({ ...billingForm, overheadPercent: event.target.value }); }} className="control-input" type="number" step="0.01" placeholder="Overhead %" />
+                      <input value={billingForm.overheadPercent} onChange={(event) => { setBillingForm({ ...billingForm, overheadPercent: event.target.value }); }} onBlur={() => setBillingOverheadTouched(true)} aria-invalid={billingOverheadTouched && Boolean(billingOverheadError)} className="control-input" type="number" min="0" max="100" step="0.01" placeholder="Overhead %" />
+                      {billingOverheadTouched && billingOverheadError ? <span className="text-xs font-semibold text-red-600">{billingOverheadError}</span> : null}
                     </label>
                   ) : null}
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                     Billing GSTIN
-                    <input value={billingForm.gstin} onChange={(event) => { setBillingForm({ ...billingForm, gstin: event.target.value }); }} className="control-input" placeholder="GSTIN used for hire billing" />
+                    <input value={billingForm.gstin} maxLength={15} onBlur={() => setBillingGstinTouched(true)} onChange={(event) => { setBillingForm({ ...billingForm, gstin: event.target.value.toUpperCase() }); }} aria-invalid={billingGstinTouched && Boolean(billingGstinError)} className="control-input" placeholder="GSTIN used for hire billing" />
+                    {billingGstinTouched && billingGstinError ? <span className="text-xs font-semibold text-red-600">{billingGstinError}</span> : null}
                   </label>
                 </div>
                 {billingRules.showConversion ? (
@@ -1821,9 +1938,10 @@ function ClientDetailDrawer({
                     type="button"
                     onClick={() => {
                       onSaveBilling();
+                      setBillingOverheadTouched(false);
                       setIsEditingBilling(false);
                     }}
-                    disabled={loading}
+                    disabled={!canSaveBilling}
                     className="btn-primary inline-flex items-center gap-2"
                   >
                     {loading ? <InlineSpinner /> : null}
@@ -1858,6 +1976,8 @@ function ClientDetailDrawer({
                       } else {
                         setBillingForm(emptyBillingForm);
                       }
+                      setBillingGstinTouched(false);
+                      setBillingOverheadTouched(false);
                       setIsEditingBilling(false);
                     }}
                     disabled={loading}

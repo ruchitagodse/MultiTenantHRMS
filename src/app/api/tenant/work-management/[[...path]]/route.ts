@@ -56,6 +56,11 @@ const parseCsv = (value: string | null) =>
     ? value.split(',').map((item) => item.trim()).filter(Boolean)
     : [];
 
+const parsePositiveInteger = (value: string | null, fallback: number) => {
+  const parsed = Number(value ?? '');
+  return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
+};
+
 const parseStatusList = (value: string | null) =>
   parseCsv(value).filter((item): item is WorkTaskStatus => Boolean(parseOptionalStatus(item)));
 
@@ -72,6 +77,7 @@ const parseEmptyFilterList = (value: string | null) =>
 
 const parseQuickFilter = (value: string | null) =>
   value === 'active' ||
+  value === 'hold' ||
   value === 'overdue' ||
   value === 'today' ||
   value === 'awaiting_review' ||
@@ -81,6 +87,8 @@ const parseQuickFilter = (value: string | null) =>
     : 'all';
 
 const parseTenantTaskFilters = (searchParams: URLSearchParams) => ({
+  page: parsePositiveInteger(searchParams.get('page'), 1),
+  pageSize: Math.min(100, Math.max(10, parsePositiveInteger(searchParams.get('pageSize'), 25))),
   search: searchParams.get('search') ?? undefined,
   categoryIds: parseCsv(searchParams.get('categoryIds')),
   projectIds: parseCsv(searchParams.get('projectIds')),

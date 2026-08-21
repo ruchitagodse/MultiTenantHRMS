@@ -876,6 +876,11 @@ enum WorkCategoryStatus {
   archived
 }
 
+enum WorkCategoryType {
+  presales
+  work
+}
+
 enum WorkTaskStatus {
   pending
   in_progress
@@ -1036,6 +1041,11 @@ enum WorkspaceClientStatus {
   active
   inactive
   archived
+}
+
+enum WorkspaceClientType {
+  prospect
+  customer
 }
 
 enum WorkspaceProjectStatus {
@@ -2923,16 +2933,23 @@ model ExitClearanceAccess {
 }
 
 model ExitClearanceEvidence {
-  id           String   @id @default(cuid())
-  tenantId     String   @map("tenant_id")
-  documentId   String   @map("document_id")
-  assetId      String?  @map("asset_id")
-  departmentId String?  @map("department_id")
-  accessId     String?  @map("access_id")
-  createdAt    DateTime @default(now()) @map("created_at")
+  id            String   @id @default(cuid())
+  tenantId      String   @map("tenant_id")
+  // Kept temporarily so existing linked files can be copied safely during the
+  // Exit-only evidence backfill. New uploads no longer populate this column.
+  documentId    String?  @map("document_id")
+  fileName      String?  @map("file_name")
+  fileUrl       String?  @map("file_url")
+  storagePath   String?  @map("storage_path")
+  mimeType      String?  @map("mime_type")
+  fileSizeBytes Int?     @map("file_size_bytes")
+  assetId       String?  @map("asset_id")
+  departmentId  String?  @map("department_id")
+  accessId      String?  @map("access_id")
+  createdAt     DateTime @default(now()) @map("created_at")
 
   tenant     Tenant                   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  document   TenantDocument           @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  document   TenantDocument?          @relation(fields: [documentId], references: [id], onDelete: SetNull)
   asset      ExitClearanceAsset?      @relation("ExitClearanceAssetEvidenceItems", fields: [assetId], references: [id], onDelete: Cascade)
   department ExitClearanceDepartment? @relation("ExitClearanceDepartmentEvidenceItems", fields: [departmentId], references: [id], onDelete: Cascade)
   access     ExitClearanceAccess?     @relation("ExitClearanceAccessEvidenceItems", fields: [accessId], references: [id], onDelete: Cascade)
@@ -3983,6 +4000,7 @@ model WorkCategory {
   id                     String             @id @default(cuid())
   tenantId               String             @map("tenant_id")
   name                   String
+  categoryType           WorkCategoryType  @default(work) @map("category_type")
   description            String?
   shareWithDirectReports Boolean            @default(false) @map("share_with_direct_reports")
   status                 WorkCategoryStatus @default(active)
@@ -6200,6 +6218,7 @@ model WorkspaceClient {
   tenantId              String                @map("tenant_id")
   clientCode            String                @map("client_code")
   displayName           String                @map("display_name")
+  clientType            WorkspaceClientType  @default(customer) @map("client_type")
   legalName             String?               @map("legal_name")
   description           String?
   industry              String?
@@ -6287,6 +6306,7 @@ model WorkspaceProjectMember {
   projectId             String    @map("project_id")
   employeeId            String    @map("employee_id")
   canManageCategories   Boolean   @default(false) @map("can_manage_categories")
+  isDefaultMember       Boolean   @default(false) @map("is_default_member")
   note                  String?
   addedByMembershipId   String    @map("added_by_membership_id")
   removedByMembershipId String?   @map("removed_by_membership_id")

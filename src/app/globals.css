@@ -171,6 +171,10 @@ textarea {
     box-shadow: 0 0 0 4px var(--brand-ring);
   }
 
+  .control-input[aria-invalid='true'] {
+    @apply border-red-500;
+  }
+
   .employee-filter-grid .control-input {
     @apply rounded-xl px-3 py-2 text-xs;
   }
@@ -363,6 +367,24 @@ textarea {
   .app-drawer-panel {
     @apply fixed inset-y-0 right-0 z-50 w-full max-w-2xl overflow-y-auto border-l bg-white px-6 py-6 shadow-2xl sm:px-8;
     border-color: var(--border);
+    scrollbar-gutter: stable;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  .app-drawer-panel::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .app-drawer-panel::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .app-drawer-panel::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background-clip: padding-box;
+    background-color: var(--border-strong);
   }
 
   .story-composer-drawer {
@@ -531,6 +553,25 @@ textarea {
     opacity: 0;
     transform: translate3d(calc(var(--confetti-drift) * -0.35), 108vh, 0) rotate(calc(var(--confetti-rotate) + 520deg));
   }
+}
+
+.modal-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(148 163 184 / 0.8) transparent;
+}
+
+.modal-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.modal-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.modal-scrollbar::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgb(148 163 184 / 0.8);
 }
 
 @media (prefers-reduced-motion: reduce) {

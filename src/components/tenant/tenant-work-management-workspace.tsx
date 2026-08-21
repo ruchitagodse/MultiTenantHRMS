@@ -9,6 +9,9 @@ import {
   PageHeader
 } from '@/components/ui/workspace-primitives';
 import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
+import { TableLoading } from '@/components/ui/table-loading';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
+import { Drawer } from '@/components/workspaces/workspace-project-drawers';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import {
   formatDisplayDateTime
@@ -135,10 +138,13 @@ type TenantWorkspacePayload = {
   tasks: TaskSummary[];
   employees: AssignableEmployee[];
   assignableEmployees: AssignableEmployee[];
+  taskMeta: { page: number; pageSize: number; total: number; totalPages: number };
+  holdTaskCount: number;
   workspaceProjects: Array<{
     id: string;
     projectCode: string;
     name: string;
+    managerEmployeeId: string;
     client: {
       id: string;
       clientCode: string;
@@ -250,6 +256,7 @@ type ModalProps = {
   panelClassName?: string;
   variant?: 'drawer' | 'popup';
   showHeaderClose?: boolean;
+  pending?: boolean;
 };
 
 function Modal({
@@ -259,11 +266,12 @@ function Modal({
   onClose,
   panelClassName,
   variant = 'drawer',
-  showHeaderClose = true
+  showHeaderClose = true,
+  pending = false
 }: ModalProps) {
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      if (event.key === 'Escape' && !pending) {
         onClose();
       }
     };
@@ -272,7 +280,7 @@ function Modal({
     return () => {
       window.removeEventListener('keydown', handleEscape);
     };
-  }, [onClose]);
+  }, [onClose, pending]);
 
   if (variant === 'popup') {
     return (
@@ -281,7 +289,7 @@ function Modal({
           type="button"
           className="app-drawer-backdrop"
           aria-label={`Close ${title}`}
-          onClick={onClose}
+          onClick={pending ? undefined : onClose}
         />
         <div className="fixed inset-0 z-[80] flex items-center justify-center px-4 py-6">
           <div
@@ -299,12 +307,12 @@ function Modal({
                 <h3 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h3>
               </div>
               {showHeaderClose ? (
-                <button type="button" className="btn-secondary !px-4 !py-2" onClick={onClose}>
+                <button type="button" className="btn-secondary !px-4 !py-2" onClick={onClose} disabled={pending}>
                   Close
                 </button>
               ) : null}
             </div>
-            <div className="mt-6">{children}</div>
+            <div className="relative mt-6"><TableLoading pending={pending} />{children}</div>
           </div>
         </div>
       </>
@@ -317,7 +325,7 @@ function Modal({
         type="button"
         className="app-drawer-backdrop"
         aria-label={`Close ${title}`}
-        onClick={onClose}
+        onClick={pending ? undefined : onClose}
       />
       <aside
         className={panelClassName ?? 'app-drawer-panel xl:max-w-4xl'}
@@ -331,12 +339,12 @@ function Modal({
             <h3 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h3>
           </div>
           {showHeaderClose ? (
-            <button type="button" className="btn-secondary !px-4 !py-2" onClick={onClose}>
+            <button type="button" className="btn-secondary !px-4 !py-2" onClick={onClose} disabled={pending}>
               Close
             </button>
           ) : null}
         </div>
-        <div className="mt-6">{children}</div>
+        <div className="relative mt-6"><TableLoading pending={pending} />{children}</div>
       </aside>
     </>
   );
@@ -344,6 +352,7 @@ function Modal({
 
 export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagementWorkspaceProps) {
   const [workspace, setWorkspace] = useState(initialData);
+  const [pageSize, setPageSize] = useState(initialData.taskMeta.pageSize);
   const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const [activeView, setActiveView] = useState<'all' | 'compliance'>('all');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -354,17 +363,58 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const [clientFilter, setClientFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
-  const [dateFilterType, setDateFilterType] = useState<'work_log' | 'work_date'>('work_log');
-  const [dateFrom, setDateFrom] = useState(() => new Date().toISOString().slice(0, 10));
-  const [dateTo, setDateTo] = useState(() => new Date().toISOString().slice(0, 10));
+  const [dateFilterType, setDateFilterType] = useState<'work_log' | 'work_date'>(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).has('startDate') ? 'work_date' : 'work_log');
+  const [dateFrom, setDateFrom] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('workLogDate') ?? params.get('startDate') ?? new Date().toISOString().slice(0, 10);
+    }
+    return new Date().toISOString().slice(0, 10);
+  });
+  const [dateTo, setDateTo] = useState(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('endDate') ?? params.get('workLogDate') ?? new Date().toISOString().slice(0, 10);
+    }
+    return new Date().toISOString().slice(0, 10);
+  });
 
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
   const [timeLogModalOpen, setTimeLogModalOpen] = useState(false);
   const [taskDetailOpen, setTaskDetailOpen] = useState(false);
+  const [taskDetailPending, setTaskDetailPending] = useState(false);
+  const [deleteTimeLogTarget, setDeleteTimeLogTarget] = useState<{ taskId: string; timeLogId: string } | null>(null);
   const [reassignTask, setReassignTask] = useState<TaskSummary | null>(null);
+  const reassignableEmployees = useMemo(() => {
+    if (!reassignTask?.workspaceProjectId) {
+      return workspace.assignableEmployees;
+    }
+
+    const project = workspace.workspaceProjects.find(
+      (item) => item.id === reassignTask.workspaceProjectId
+    );
+    if (!project) {
+      return [];
+    }
+
+    const projectMemberIds = new Set(
+      project.members?.map((member) => member.employeeId).filter(Boolean) ?? []
+    );
+    projectMemberIds.add(project.managerEmployeeId);
+    return workspace.assignableEmployees.filter((employee) => projectMemberIds.has(employee.id));
+  }, [reassignTask, workspace.assignableEmployees, workspace.workspaceProjects]);
   const [timeLogTask, setTimeLogTask] = useState<TaskSummary | null>(null);
   const [editingTimeLogId, setEditingTimeLogId] = useState<string | null>(null);
+  const [viewingTimeLog, setViewingTimeLog] = useState<TaskDetail['timeLogs'][number] | null>(null);
   const [reassignEmployeeId, setReassignEmployeeId] = useState('');
+  const [reassignStatus, setReassignStatus] = useState('');
+  const [reassignReason, setReassignReason] = useState('');
+  const [holdModalOpen, setHoldModalOpen] = useState(false);
+  const [holdReason, setHoldReason] = useState('');
+  const [holdLogDate, setHoldLogDate] = useState(new Date().toISOString().slice(0, 10));
+  const [holdMinutes, setHoldMinutes] = useState('60');
+  const [holdNotes, setHoldNotes] = useState('');
+  const [holdFeedback, setHoldFeedback] = useState<FeedbackState>(null);
   const [timeLogForm, setTimeLogForm] = useState({
     logDate: new Date().toISOString().slice(0, 10),
     minutesSpent: '60',
@@ -373,6 +423,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const [reassignFeedback, setReassignFeedback] = useState<FeedbackState>(null);
   const [timeLogFeedback, setTimeLogFeedback] = useState<FeedbackState>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const taskRequestRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -385,10 +436,12 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const loadWorkspace = async () => {
     setPending(true);
     try {
+      const query = window.location.search;
       const payload = await requestJson<TenantWorkspacePayload>(
-        '/api/tenant/work-management/workspace'
+        `/api/tenant/work-management/workspace${query}`
       );
       setWorkspace(payload);
+      setPageSize(payload.taskMeta.pageSize);
       setPageError(null);
     } catch (loadError) {
       setPageError(loadError instanceof Error ? loadError.message : 'Unable to load workspace');
@@ -398,19 +451,23 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   };
 
   const loadTaskDetail = async (taskId: string) => {
-    setPending(true);
+    const requestId = ++taskRequestRef.current;
+    setTaskDetailPending(true);
+    setTaskDetail(null);
+    setSelectedTaskId(taskId);
+    setTaskDetailOpen(true);
     try {
       const payload = await requestJson<{ task: TaskDetail }>(
         `/api/tenant/work-management/tasks/${taskId}`
       );
+      if (requestId !== taskRequestRef.current) return;
       setTaskDetail(payload.task);
-      setSelectedTaskId(taskId);
-      setTaskDetailOpen(true);
       setPageError(null);
     } catch (loadError) {
+      if (requestId !== taskRequestRef.current) return;
       setPageError(loadError instanceof Error ? loadError.message : 'Unable to load task detail');
     } finally {
-      setPending(false);
+      if (requestId === taskRequestRef.current) setTaskDetailPending(false);
     }
   };
 
@@ -418,6 +475,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     const taskId = new URL(window.location.href).searchParams.get('taskId');
     if (taskId) {
       void loadTaskDetail(taskId);
+    }
+    if (window.location.search && !taskId) {
+      void loadWorkspace();
     }
   }, []);
 
@@ -629,9 +689,42 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setDateTo('');
   };
 
+  const resetFiltersAndReload = () => {
+    resetView();
+    window.history.replaceState(null, '', window.location.pathname);
+    void loadWorkspace();
+  };
+
+  const applyFiltersAndReload = () => {
+    const params = new URLSearchParams();
+    if (assigneeFilter.length) params.set('assigneeEmployeeIds', assigneeFilter.join(','));
+    if (projectFilter.length) params.set('projectIds', projectFilter.join(','));
+    if (categoryFilter.length) params.set('categoryIds', categoryFilter.join(','));
+    if (dateFilterType === 'work_log' && dateFrom) params.set('workLogDate', dateFrom);
+    if (dateFilterType === 'work_date') {
+      if (dateFrom) params.set('startDate', dateFrom);
+      if (dateTo) params.set('endDate', dateTo);
+    }
+    if (pageSize !== 25) params.set('pageSize', String(pageSize));
+    params.delete('page');
+    const query = params.toString();
+    window.history.replaceState(null, '', query ? `${window.location.pathname}?${query}` : window.location.pathname);
+    void loadWorkspace();
+  };
+
+  const goToTaskPage = (page: number) => {
+    const params = new URLSearchParams(window.location.search);
+    if (page > 1) params.set('page', String(page));
+    else params.delete('page');
+    window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
+    void loadWorkspace();
+  };
+
   const openReassignModal = (task: TaskSummary) => {
     setReassignTask(task);
     setReassignEmployeeId(task.assignee.employeeId);
+    setReassignStatus(task.status);
+    setReassignReason('');
     setReassignFeedback(null);
     setReassignModalOpen(true);
   };
@@ -670,7 +763,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
       await requestJson(`/api/tenant/work-management/tasks/${reassignTask.id}/reassign`, {
         method: 'POST',
         body: JSON.stringify({
-          assigneeEmployeeId: reassignEmployeeId
+          assigneeEmployeeId: reassignEmployeeId,
+          status: reassignStatus || undefined,
+          reason: reassignStatus === 'on_hold' ? reassignReason : undefined
         })
       });
       await loadWorkspace();
@@ -692,6 +787,42 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         tone: 'error',
         message: submitError instanceof Error ? submitError.message : 'Unable to reassign task'
       });
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const applyQuickFilter = (quickFilter: 'hold' | null) => {
+    const params = new URLSearchParams(window.location.search);
+    if (quickFilter) params.set('quickFilter', quickFilter);
+    else params.delete('quickFilter');
+    params.delete('page');
+    window.history.replaceState(null, '', params.toString() ? `${window.location.pathname}?${params.toString()}` : window.location.pathname);
+    void loadWorkspace();
+  };
+
+  const submitHoldStatus = async (status: 'on_hold' | 'in_progress') => {
+    if (!taskDetail) return;
+    if (status === 'on_hold' && (!holdReason.trim() || !holdLogDate || !holdMinutes || Number(holdMinutes) < 1)) {
+      setHoldFeedback({ tone: 'error', message: 'Work date, time spent, and pause reason are required.' });
+      return;
+    }
+    setPending(true);
+    setHoldFeedback(null);
+    try {
+      await requestJson(`/api/tenant/work-management/tasks/${taskDetail.id}/status`, {
+        method: 'POST',
+        body: JSON.stringify({ status, reason: status === 'on_hold' ? holdReason.trim() : null, ...(status === 'on_hold' ? { logDate: holdLogDate, minutesSpent: Number(holdMinutes), notes: holdNotes.trim() || null } : {}) })
+      });
+      await loadWorkspace();
+      await loadTaskDetail(taskDetail.id);
+      setHoldModalOpen(false);
+      setHoldReason('');
+      setHoldLogDate(new Date().toISOString().slice(0, 10));
+      setHoldMinutes('60');
+      setHoldNotes('');
+    } catch (caught) {
+      setHoldFeedback({ tone: 'error', message: caught instanceof Error ? caught.message : 'Unable to update task status' });
     } finally {
       setPending(false);
     }
@@ -751,10 +882,6 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   };
 
   const deleteTimeLog = async (taskId: string, timeLogId: string) => {
-    if (!window.confirm('Delete this work log entry?')) {
-      return;
-    }
-
     setPending(true);
     setTimeLogFeedback(null);
     try {
@@ -791,14 +918,16 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
       {pageError ? <div className="status-pill-warning">{pageError}</div> : null}
 
       <section className="space-y-6">
-        <div className="surface-card p-2">
-          <div className="flex flex-wrap gap-2">
+        <div className="-mx-4 border-b border-[#dce3ed] bg-[#f4f7fb] px-4 md:-mx-5 md:px-5">
+          <div className="flex min-w-max items-stretch gap-1" role="tablist" aria-label="Work management views">
             <button
               type="button"
+              role="tab"
+              aria-selected={activeView === 'all'}
               className={
                 activeView === 'all'
-                  ? 'btn-primary !rounded-full !px-5 !py-2'
-                  : 'btn-secondary !rounded-full !px-5 !py-2'
+                  ? 'border-b-2 border-slate-950 px-5 py-5 text-[1.05rem] font-semibold text-slate-950 transition'
+                  : 'border-b-2 border-transparent px-5 py-5 text-[1.05rem] font-semibold text-[#60738f] transition hover:border-slate-300 hover:text-slate-950'
               }
               onClick={() => {
                 setActiveView('all');
@@ -809,10 +938,12 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={activeView === 'compliance'}
               className={
                 activeView === 'compliance'
-                  ? 'btn-primary !rounded-full !px-5 !py-2'
-                  : 'btn-secondary !rounded-full !px-5 !py-2'
+                  ? 'border-b-2 border-slate-950 px-5 py-5 text-[1.05rem] font-semibold text-slate-950 transition'
+                  : 'border-b-2 border-transparent px-5 py-5 text-[1.05rem] font-semibold text-[#60738f] transition hover:border-slate-300 hover:text-slate-950'
               }
               onClick={() => {
                 setActiveView('compliance');
@@ -835,6 +966,10 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
           <div className="surface-card p-5 md:p-6">
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               <>
+                <button type="button" onClick={() => { applyQuickFilter('hold'); }} className="text-left rounded-[var(--radius-lg)] border border-amber-200 bg-amber-50 px-6 py-5">
+                  <p className="text-sm font-semibold text-amber-800">Hold</p>
+                  <p className="mt-4 text-3xl font-bold text-amber-950">{workspace.holdTaskCount}</p>
+                </button>
                 <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
                   <p className="text-sm font-semibold text-slate-700">Open</p>
                   <p className="mt-4 text-3xl font-bold text-slate-950">{taskStats.allOpen}</p>
@@ -858,7 +993,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
 
             <div className="mt-6">
               <div className="space-y-4">
-                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   <div className="grid min-w-0 gap-2">
                     <FormLabel>Client</FormLabel>
                     <CheckboxDropdown
@@ -907,7 +1042,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                 <div className="grid items-start gap-4 sm:grid-cols-3">
                   <fieldset className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                     <span>Date type</span>
-                    <div className="flex min-h-14 items-center gap-6 rounded-2xl border border-[color:var(--border)] px-4 text-sm normal-case tracking-normal text-slate-700">
+                    <div className="flex min-h-12 items-center gap-5 rounded-2xl border border-[color:var(--border)] px-4 text-sm normal-case tracking-normal text-slate-700">
                       <label className="inline-flex items-center gap-2 cursor-pointer">
                         <input
                           type="radio"
@@ -949,7 +1084,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                   <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                     <span>From</span>
                     <FormattedDateInput
-                      className="input-field min-h-14"
+                      className="input-field min-h-12"
                       value={dateFrom}
                       max={dateTo || undefined}
                       onChange={(event) => {
@@ -962,7 +1097,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                   <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                     <span>To</span>
                     <FormattedDateInput
-                      className="input-field min-h-14"
+                      className="input-field min-h-12"
                       value={dateTo}
                       min={dateFrom || undefined}
                       onChange={(event) => {
@@ -973,10 +1108,16 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                     />
                   </label>
                 </div>
+                <div className="flex flex-wrap items-end justify-end gap-3 border-t border-slate-100 pt-4">
+                  <label className="mr-auto grid gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Rows per page<select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); }} className="control-input min-h-12 w-36 normal-case tracking-normal"><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option></select></label>
+                  <button type="button" className="btn-primary !h-12 !rounded-xl !px-5 !py-3" onClick={applyFiltersAndReload} disabled={pending}>{pending ? 'Applying…' : 'Apply filters'}</button>
+                  <button type="button" className="btn-secondary !h-12 !rounded-xl !px-5 !py-3" onClick={resetFiltersAndReload} disabled={pending}>Reset</button>
+                </div>
               </div>
             </div>
 
-            <div className="mt-4 rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-white p-4 md:p-5">
+            <div className="relative mt-4 rounded-[var(--radius-xl)] border border-[color:var(--border)] bg-white p-4 md:p-5" aria-busy={pending}>
+              <TableLoading pending={pending} />
               {filteredTasks.length === 0 ? (
                 <div className="py-16 text-center">
                   <p className="text-sm font-semibold text-slate-700">No tasks found for this date and filter selection.</p>
@@ -1061,6 +1202,10 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                 </div>
               )}
             </div>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 text-sm text-slate-600">
+              <span>{workspace.taskMeta.total === 0 ? 'No tasks to show' : `Showing ${(workspace.taskMeta.page - 1) * workspace.taskMeta.pageSize + 1}–${Math.min(workspace.taskMeta.page * workspace.taskMeta.pageSize, workspace.taskMeta.total)} of ${workspace.taskMeta.total}`}</span>
+              <div className="flex items-center gap-3"><button type="button" className="btn-secondary" disabled={pending || workspace.taskMeta.page <= 1} onClick={() => { goToTaskPage(workspace.taskMeta.page - 1); }}>Previous</button><span>Page {workspace.taskMeta.page} of {workspace.taskMeta.totalPages}</span><button type="button" className="btn-secondary" disabled={pending || workspace.taskMeta.page >= workspace.taskMeta.totalPages} onClick={() => { goToTaskPage(workspace.taskMeta.page + 1); }}>Next</button></div>
+            </div>
           </div>
         )}
       </section>
@@ -1068,7 +1213,8 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
       {reassignModalOpen && reassignTask ? (
         <Modal
           title="Reassign task"
-          description="Reassign this task to any active employee."
+          description={reassignTask.workspaceProjectId ? 'Reassign this task to an active member of its project.' : 'Reassign this task to any active employee.'}
+          pending={pending}
           onClose={closeReassignModal}
         >
           <div className="space-y-4">
@@ -1092,13 +1238,15 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                 }}
               >
                 <option value="">Choose assignee</option>
-                {workspace.assignableEmployees.map((employee) => (
+                {reassignableEmployees.map((employee) => (
                   <option key={employee.id} value={employee.id}>
                     {employee.displayName}
                   </option>
                 ))}
               </select>
             </label>
+            <label className="space-y-2 text-sm font-medium"><FormLabel required>Status</FormLabel><select className="input-field" value={reassignStatus} onChange={(event) => setReassignStatus(event.target.value)}><option value="pending">To-Do</option><option value="in_progress">In Progress</option><option value="on_hold">On Hold</option><option value="completed">Completed</option></select></label>
+            {reassignStatus === 'on_hold' ? <label className="space-y-2 text-sm font-medium"><FormLabel required>Pause reason</FormLabel><textarea className="input-field min-h-24" value={reassignReason} onChange={(event) => setReassignReason(event.target.value)} required /></label> : null}
             <div className="flex justify-end">
               <button type="button" className="btn-primary" onClick={() => { void submitReassign(); }} disabled={pending}>
                 {pending ? 'Saving...' : 'Reassign Task'}
@@ -1108,12 +1256,24 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         </Modal>
       ) : null}
 
+      {holdModalOpen && taskDetail ? <Modal title="Pause task" description="Paused tasks remain available in the Hold filter." pending={pending} onClose={() => { setHoldModalOpen(false); setHoldFeedback(null); }}>
+        <div className="space-y-4">
+          {holdFeedback ? <p className={holdFeedback.tone === 'success' ? 'feedback-success' : 'feedback-error'} role="alert">{holdFeedback.message}</p> : null}
+          <label className="space-y-2 text-sm font-medium"><FormLabel required>Work date</FormLabel><FormattedDateInput className="input-field" value={holdLogDate} onChange={(event) => setHoldLogDate(event.target.value)} /></label>
+          <label className="space-y-2 text-sm font-medium"><FormLabel required>Time spent (minutes)</FormLabel><input type="number" min="1" max="1440" className="input-field" value={holdMinutes} onChange={(event) => setHoldMinutes(event.target.value)} /></label>
+          <label className="space-y-2 text-sm font-medium"><FormLabel required>Reason for pausing</FormLabel><textarea className="input-field min-h-28" value={holdReason} onChange={(event) => setHoldReason(event.target.value)} required autoFocus maxLength={2000} /><p className="text-right text-xs text-slate-500">{2000 - holdReason.length} characters remaining</p></label>
+          <label className="space-y-2 text-sm font-medium"><FormLabel>Work log notes</FormLabel><textarea className="input-field min-h-20" value={holdNotes} onChange={(event) => setHoldNotes(event.target.value)} maxLength={2000} /><p className="text-right text-xs text-slate-500">{2000 - holdNotes.length} characters remaining</p></label>
+          <div className="flex justify-end gap-3"><button type="button" className="btn-secondary" onClick={() => setHoldModalOpen(false)} disabled={pending}>Cancel</button><button type="button" className="btn-primary" onClick={() => { void submitHoldStatus('on_hold'); }} disabled={pending || !holdLogDate || !holdMinutes || Number(holdMinutes) < 1 || !holdReason.trim()}>{pending ? 'Pausing...' : 'Pause Task'}</button></div>
+        </div>
+      </Modal> : null}
+
       {timeLogModalOpen && timeLogTask ? (
         <Modal
           title={editingTimeLogId ? 'Edit work log' : 'Log time'}
           description="Update the existing work log row instead of adding duplicate time."
           variant="popup"
           showHeaderClose={false}
+          pending={pending}
           onClose={closeTimeLogModal}
         >
           <div className="space-y-4">
@@ -1161,9 +1321,12 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                   onChange={(event) => {
                     setTimeLogForm((current) => ({ ...current, notes: event.target.value }));
                   }}
+                  maxLength={2000}
                 />
+                <p className="text-right text-xs text-slate-500">{2000 - timeLogForm.notes.length} characters remaining</p>
               </label>
             </div>
+            {taskDetail?.permissions.canUpdateStatus ? <div className="flex flex-wrap gap-3"><button type="button" className="btn-secondary" onClick={() => { setHoldFeedback(null); setHoldReason(''); setHoldModalOpen(true); }} disabled={pending || taskDetail?.status === 'on_hold'}>Pause Task</button>{taskDetail?.status === 'on_hold' ? <button type="button" className="btn-primary" onClick={() => { void submitHoldStatus('in_progress'); }} disabled={pending}>Resume Work</button> : null}</div> : null}
             <div className="flex justify-end gap-3">
               <button
                 type="button"
@@ -1186,12 +1349,22 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         </Modal>
       ) : null}
 
+      {taskDetailOpen && taskDetailPending && !taskDetail ? (
+        <Drawer title="Loading task" description="Loading task details and work history." pending={false} onClose={() => { taskRequestRef.current += 1; setTaskDetailPending(false); setTaskDetailOpen(false); }}>
+          <div className="flex items-center justify-center py-16" role="status"><span className="h-5 w-5 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" aria-hidden="true" /><span className="ml-3 text-sm text-slate-500">Loading task details…</span></div>
+        </Drawer>
+      ) : null}
+
       {taskDetailOpen && taskDetail ? (
-        <Modal
+        <Drawer
           title={taskDetail.title}
           description={`${taskDetail.category?.name ?? 'No activity'} • ${taskDetail.assignee.displayName}`}
+          pending={pending}
           onClose={() => {
+            taskRequestRef.current += 1;
+            setTaskDetailPending(false);
             setTaskDetailOpen(false);
+            setTaskDetail(null);
           }}
         >
           <div className="space-y-6">
@@ -1250,7 +1423,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                             Logged on {formatDateTimeValue(entry.logDate, dateDisplaySettings)}
                           </p>
                         </div>
-                        {entry.permissions?.canEdit || entry.permissions?.canDelete ? (
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" className="btn-secondary !px-3 !py-2" onClick={() => setViewingTimeLog(entry)} disabled={pending}>View</button>
+                          {entry.permissions?.canEdit || entry.permissions?.canDelete ? (
                           <div className="flex flex-wrap gap-2">
                             {entry.permissions?.canEdit ? (
                               <button
@@ -1269,7 +1444,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                                 type="button"
                                 className="btn-secondary !px-3 !py-2"
                                 onClick={() => {
-                                  void deleteTimeLog(taskDetail.id, entry.id);
+                                  setDeleteTimeLogTarget({ taskId: taskDetail.id, timeLogId: entry.id });
                                 }}
                                 disabled={pending}
                               >
@@ -1277,7 +1452,8 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                               </button>
                             ) : null}
                           </div>
-                        ) : null}
+                          ) : null}
+                        </div>
                       </div>
                       <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                         {entry.employee.displayName} • {entry.notes || 'No notes'}
@@ -1311,8 +1487,46 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
               </div>
             </div>
           </div>
+        </Drawer>
+      ) : null}
+      {viewingTimeLog ? (
+        <Modal
+          title="Time log details"
+          description="Full details for this work-log entry."
+          pending={pending}
+          onClose={() => setViewingTimeLog(null)}
+        >
+          <div className="space-y-4 text-sm">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div><p className="section-label">Work date</p><p className="mt-1 font-semibold text-slate-900">{formatDateTimeValue(viewingTimeLog.logDate, dateDisplaySettings)}</p></div>
+              <div><p className="section-label">Time spent</p><p className="mt-1 font-semibold text-slate-900">{formatMinutes(viewingTimeLog.minutesSpent)}</p></div>
+              <div><p className="section-label">Employee</p><p className="mt-1 font-semibold text-slate-900">{viewingTimeLog.employee.displayName}</p></div>
+              <div><p className="section-label">Created</p><p className="mt-1 font-semibold text-slate-900">{formatDateTimeValue(viewingTimeLog.createdAt, dateDisplaySettings)}</p></div>
+            </div>
+            <div><p className="section-label">Notes</p><p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{viewingTimeLog.notes || 'No notes added.'}</p></div>
+            <div><p className="section-label">Last updated</p><p className="mt-1 text-slate-700">{formatDateTimeValue(viewingTimeLog.updatedAt, dateDisplaySettings)}</p></div>
+            <div className="flex justify-end"><button type="button" className="btn-secondary" onClick={() => setViewingTimeLog(null)}>Close</button></div>
+          </div>
         </Modal>
       ) : null}
+      <ConfirmModal
+        open={Boolean(deleteTimeLogTarget)}
+        title="Delete work log entry?"
+        message="This work log entry will be permanently removed."
+        confirmLabel="Delete work log"
+        confirmButtonClassName="btn-secondary text-rose-700"
+        pending={pending}
+        onCancel={() => {
+          setDeleteTimeLogTarget(null);
+        }}
+        onConfirm={() => {
+          const target = deleteTimeLogTarget;
+          setDeleteTimeLogTarget(null);
+          if (target) {
+            void deleteTimeLog(target.taskId, target.timeLogId);
+          }
+        }}
+      />
     </div>
   );
 }

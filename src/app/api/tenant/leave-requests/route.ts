@@ -44,18 +44,24 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ leaveRequests, workspace });
     }
 
-    const leaveRequests = await listTenantLeaveRequests(
+    const leaveWorkspace = await listTenantLeaveRequests(
       {
         tenantId: tenant.tenantId,
         status:
-          (searchParams.get('status') as 'pending' | 'approved' | 'declined' | null) ??
+          (searchParams.get('status') as 'pending' | 'approved' | 'declined' | 'cancelled' | null) ??
           undefined,
-        employeeId: searchParams.get('employeeId') ?? undefined
+        employeeId: searchParams.get('employeeId') ?? undefined,
+        search: searchParams.get('search') ?? undefined,
+        leaveType: searchParams.get('leaveType') ?? undefined,
+        page: searchParams.has('page') ? Number(searchParams.get('page')) : undefined,
+        pageSize: searchParams.has('pageSize') ? Number(searchParams.get('pageSize')) : undefined,
+        sort: (searchParams.get('sort') as 'createdAt' | 'startDate' | 'status' | null) ?? undefined,
+        sortDirection: (searchParams.get('sortDirection') as 'asc' | 'desc' | null) ?? undefined
       },
       session
     );
 
-    return NextResponse.json({ leaveRequests });
+    return NextResponse.json(leaveWorkspace);
   } catch (error) {
     return toErrorResponse(error);
   }

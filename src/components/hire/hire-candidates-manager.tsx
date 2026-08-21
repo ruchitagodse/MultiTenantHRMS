@@ -522,6 +522,7 @@ const formatDateTime = (value: string | null | undefined) => {
 
 const LinkOrVenueValue = ({ value }: { value: string | null | undefined }) => {
   const displayValue = value?.trim();
+  const [expanded, setExpanded] = useState(false);
 
   if (!displayValue) {
     return <>-</>;
@@ -541,7 +542,23 @@ const LinkOrVenueValue = ({ value }: { value: string | null | undefined }) => {
     );
   }
 
-  return <span className="whitespace-pre-wrap break-words">{displayValue}</span>;
+  const isLongValue = displayValue.length > 96;
+  return (
+    <div className="min-w-0">
+      <span className="whitespace-pre-wrap break-all">
+        {isLongValue && !expanded ? `${displayValue.slice(0, 96)}…` : displayValue}
+      </span>
+      {isLongValue ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((current) => !current)}
+          className="mt-1 block text-xs font-semibold text-[color:var(--brand)] hover:underline"
+        >
+          {expanded ? 'Less' : 'More'}
+        </button>
+      ) : null}
+    </div>
+  );
 };
 
 const humanize = (value: string | null | undefined) => value?.replace(/_/g, ' ') ?? '-';
@@ -777,6 +794,17 @@ const isClientRoundConfigEntry = (value: unknown): value is ClientRoundConfigEnt
   ['internal', 'client'].includes((value as { conductor?: unknown }).conductor as string);
 
 const configuredClientInterviewRounds = (link: CandidateLink | null | undefined) => {
+  const requisitionRounds = link?.requisition.rounds ?? [];
+  if (requisitionRounds.length > 0) {
+    return requisitionRounds
+      .filter((round) => round.roundType?.id && ['internal', 'client'].includes(round.conductor))
+      .sort((left, right) => left.sequence - right.sequence)
+      .map((round) => ({
+        roundTypeId: round.roundType.id,
+        conductor: round.conductor as ClientRoundConfigEntry['conductor']
+      }));
+  }
+
   const configs = link?.requisition.client.roundConfigs ?? [];
   const roleFamilyId = link?.requisition.roleFamilyId ?? null;
   const config = configs.find((item) => item.roleFamilyId === roleFamilyId) ??
@@ -863,6 +891,11 @@ const metadataText = (metadata: Record<string, unknown> | null, key: string) => 
   return null;
 };
 
+const metadataList = (metadata: Record<string, unknown> | null, key: string) => {
+  const value = metadata?.[key];
+  return Array.isArray(value) && value.every((item) => typeof item === 'string') ? value.join(', ') : null;
+};
+
 const readableActivityEntry = (
   item: CandidateTimelineItem,
   candidate: Candidate,
@@ -884,6 +917,7 @@ const readableActivityEntry = (
         { label: 'Position', value: candidate.positionTitle },
         { label: 'Source', value: candidate.defaultSourceChannel?.channel },
         { label: 'Recruiter', value: actorLabel(candidate.owner) },
+        { label: 'Changed fields', value: metadataList(event.metadata, 'changedFields') },
         { label: 'Done by', value: actor },
         { label: 'Time', value: when }
       ]
@@ -923,14 +957,20 @@ const readableActivityEntry = (
 
   if (event.eventType === 'hire_screening_recorded' && link) {
     const screening = link.screenings[0];
+    const outcome = metadataText(event.metadata, 'outcome') ?? screening?.outcome ?? null;
+    const score = metadataText(event.metadata, 'score') ?? (screening ? String(screening.score) : null);
     return {
       title: 'Screening recorded',
       summary: `${candidate.fullName} was screened for ${link.requisition.requisitionCode}.`,
       details: [
         { label: 'Requisition', value: application },
-        { label: 'Outcome', value: screening ? humanize(screening.outcome) : null },
-        { label: 'Score', value: screening ? String(screening.score) : null },
+        { label: 'Outcome', value: humanize(outcome) },
+        { label: 'Score', value: score },
+        { label: 'Skill fit', value: humanize(metadataText(event.metadata, 'skillFit')) },
+        { label: 'Location fit', value: humanize(metadataText(event.metadata, 'locationFit')) },
+        { label: 'Shift fit', value: humanize(metadataText(event.metadata, 'shiftFit')) },
         { label: 'Reason', value: screening?.reason?.value },
+        { label: 'Remarks', value: metadataText(event.metadata, 'remarks') },
         { label: 'Done by', value: actor },
         { label: 'Time', value: when }
       ]
@@ -3181,7 +3221,14 @@ export function HireCandidatesManager() {
       </SectionCard>
 
       {drawerMode ? (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/30 p-4">
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-950/30 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !loading && !pending) {
+              closeDrawer();
+            }
+          }}
+        >
           <div className="h-full w-full max-w-4xl overflow-y-auto rounded-lg bg-white p-6 shadow-2xl">
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -4768,6 +4815,7 @@ export function HireCandidatesManager() {
                       onChange={(event) =>
                         { setSubmissionForm({ ...submissionForm, eighthDayFollowUpAt: event.target.value }); }
                       }
+                      min={submissionForm.fourthDayFollowUpAt || undefined}
                       className={fieldClass}
                     />
                   </label>
@@ -4778,6 +4826,7 @@ export function HireCandidatesManager() {
                       onChange={(event) =>
                         { setSubmissionForm({ ...submissionForm, nextFollowUpAt: event.target.value }); }
                       }
+                      min={submissionForm.eighthDayFollowUpAt || submissionForm.fourthDayFollowUpAt || undefined}
                       className={fieldClass}
                     />
                   </label>
@@ -4796,6 +4845,16 @@ export function HireCandidatesManager() {
                       className={fieldClass}
                     />
                   </label>
+                  <label className="md:col-span-2">
+                    <FormLabel>{feedbackSourceLabel} feedback</FormLabel>
+                    <textarea
+                      value={submissionForm.clientFeedback}
+                      onChange={(event) =>
+                        { setSubmissionForm({ ...submissionForm, clientFeedback: event.target.value }); }
+                      }
+                      className={`${fieldClass} min-h-24`}
+                    />
+                  </label>
                   <label>
                     <FormLabel>Candidate feedback date</FormLabel>
                     <FormattedDateInput
@@ -4806,16 +4865,6 @@ export function HireCandidatesManager() {
                       min={submissionForm.submittedAt || undefined}
                       max={todayIsoDate()}
                       className={fieldClass}
-                    />
-                  </label>
-                  <label className="md:col-span-2">
-                    <FormLabel>{feedbackSourceLabel} feedback</FormLabel>
-                    <textarea
-                      value={submissionForm.clientFeedback}
-                      onChange={(event) =>
-                        { setSubmissionForm({ ...submissionForm, clientFeedback: event.target.value }); }
-                      }
-                      className={`${fieldClass} min-h-24`}
                     />
                   </label>
                   <label className="md:col-span-2">

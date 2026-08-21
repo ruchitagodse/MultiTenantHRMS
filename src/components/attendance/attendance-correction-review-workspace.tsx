@@ -3,11 +3,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import type { listReviewableAttendanceCorrectionRequests } from '@/modules/attendance';
+import type {
+  getAttendanceCorrectionRequestForReview,
+  listReviewableAttendanceCorrectionRequests
+} from '@/modules/attendance';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { TableLoading } from '@/components/ui/table-loading';
+import { StatCard } from '@/components/ui/workspace-primitives';
 import { AttendancePagination } from '@/components/attendance/attendance-pagination';
 import {
   formatDisplayDate,
@@ -16,9 +20,11 @@ import {
 } from '@/shared/config/date-display';
 
 type CorrectionRequestList = Awaited<ReturnType<typeof listReviewableAttendanceCorrectionRequests>>;
-type CorrectionRequest = CorrectionRequestList['requests'][number];
-type CorrectionStatus = CorrectionRequest['status'] | 'all';
-type CorrectionSnapshot = NonNullable<CorrectionRequest['requestedSnapshot']>;
+type CorrectionRequestSummary = CorrectionRequestList['requests'][number];
+type CorrectionRequestDetail = Awaited<ReturnType<typeof getAttendanceCorrectionRequestForReview>>;
+type CorrectionRequestHistory = CorrectionRequestDetail['history'][number];
+type CorrectionStatus = CorrectionRequestSummary['status'] | 'all';
+type CorrectionSnapshot = NonNullable<CorrectionRequestDetail['requestedSnapshot']>;
 
 type AttendanceCorrectionReviewWorkspaceProps = {
   initialData: CorrectionRequestList;
@@ -45,7 +51,7 @@ const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<
   return payload as T;
 };
 
-const statusClassName = (status: CorrectionRequest['status']) => {
+const statusClassName = (status: CorrectionRequestSummary['status']) => {
   switch (status) {
     case 'approved':
       return 'bg-emerald-50 text-emerald-700';
@@ -72,11 +78,11 @@ function SnapshotPanel({
     <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-white p-4">
       <p className="section-label">{title}</p>
       <div className="mt-4 space-y-3 text-sm">
-        <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] pb-2">
+        <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-3 border-b border-[color:var(--border)] pb-2">
           <span className="text-[color:var(--text-muted)]">Login</span>
           <strong className="text-right text-slate-900">{formatDateTime(snapshot?.loginAt)}</strong>
         </div>
-        <div className="flex items-start justify-between gap-4 border-b border-[color:var(--border)] pb-2">
+        <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-3 border-b border-[color:var(--border)] pb-2">
           <span className="text-[color:var(--text-muted)]">Logout</span>
           <strong className="text-right text-slate-900">{formatDateTime(snapshot?.logoutAt)}</strong>
         </div>
@@ -89,10 +95,12 @@ function SnapshotPanel({
                   key={`${attendanceBreak.id ?? 'break'}-${String(index)}`}
                   className="rounded-xl bg-[color:var(--surface-muted)] px-3 py-2"
                 >
-                  <p>
-                    Break {index + 1}: {formatDateTime(attendanceBreak.breakStartAt)}
-                  </p>
-                  <p>End: {formatDateTime(attendanceBreak.breakEndAt)}</p>
+                  <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-3">
+                    <span>Break {index + 1}</span>
+                    <span className="text-right whitespace-nowrap">
+                      {formatDateTime(attendanceBreak.breakStartAt)} – {formatDateTime(attendanceBreak.breakEndAt)}
+                    </span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -101,6 +109,158 @@ function SnapshotPanel({
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function EditCorrectionDetails({
+  request,
+  dateDisplaySettings,
+  mode,
+  history,
+  selectedRequestId,
+  onSelectHistoryRequest,
+  rejectRemarks,
+  actionPending,
+  onRejectRemarksChange,
+  onReject,
+  onApprove,
+  onClose
+}: {
+  request: CorrectionRequestDetail;
+  dateDisplaySettings: DateDisplaySettings;
+  mode: 'view' | 'edit';
+  history: CorrectionRequestHistory[];
+  selectedRequestId: string;
+  onSelectHistoryRequest: (request: CorrectionRequestHistory) => void;
+  rejectRemarks: string;
+  actionPending: boolean;
+  onRejectRemarksChange: (value: string) => void;
+  onReject: () => void;
+  onApprove: () => void;
+  onClose: () => void;
+}) {
+  const formatTime = (value: string | null | undefined) =>
+    value
+      ? new Intl.DateTimeFormat('en-US', {
+          timeZone: 'Asia/Calcutta',
+          hour: 'numeric',
+          minute: '2-digit'
+        }).format(new Date(value))
+      : '--';
+  const formatSubmittedAt = (value: string) =>
+    formatDisplayDateTimeInTimeZone(value, 'Asia/Calcutta', '--', dateDisplaySettings);
+  const formatBreakRange = (breakStartAt: string | null | undefined, breakEndAt: string | null | undefined) =>
+    breakStartAt && breakEndAt ? `${formatTime(breakStartAt)}–${formatTime(breakEndAt)}` : '--';
+  const original = request.originalSnapshot;
+  const requested = request.requestedSnapshot;
+  const initials = request.employee.displayName
+    .split(' ')
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+  return (
+    <div className="space-y-5">
+      <div className="flex items-center justify-between gap-3">
+        <p className="section-label">{mode === 'edit' ? 'Edit correction' : 'View correction'}</p>
+        <button type="button" onClick={onClose} disabled={actionPending} aria-label="Close edit correction" className="flex h-8 w-8 items-center justify-center rounded-full border border-[color:var(--border)] text-lg leading-none text-slate-600 transition hover:bg-[color:var(--surface-muted)] disabled:cursor-not-allowed disabled:opacity-60">
+          ×
+        </button>
+      </div>
+      <div className="flex items-center gap-3 border-b border-[color:var(--border)] pb-4">
+        <span className="flex h-11 w-11 items-center justify-center rounded-full bg-blue-100 text-sm font-semibold text-blue-700">
+          {initials}
+        </span>
+        <div>
+          <p className="font-semibold text-slate-900">{request.employee.displayName}</p>
+          <p className="text-sm text-[color:var(--text-muted)]">
+            {request.employee.employeeCode ?? request.employee.id} · {formatDisplayDate(request.businessDateKey, '--', dateDisplaySettings)}
+          </p>
+        </div>
+      </div>
+
+      {mode === 'view' && history.length > 1 ? (
+        <div className="border-b border-[color:var(--border)] pb-4">
+          <div className="flex items-center justify-between gap-3">
+            <p className="section-label">Requests for this date</p>
+            <span className="text-xs text-[color:var(--text-muted)]">{history.length} requests</span>
+          </div>
+          <div className={`mt-3 space-y-2 ${history.length >= 3 ? 'max-h-64 overflow-y-auto pr-1 modal-scrollbar' : ''}`}>
+            {history.map((historyRequest) => (
+              <button
+                key={historyRequest.id}
+                type="button"
+                onClick={() => onSelectHistoryRequest(historyRequest)}
+                className={`w-full rounded-xl border px-3 py-2 text-left transition ${historyRequest.id === selectedRequestId ? 'border-blue-400 bg-blue-50' : 'border-[color:var(--border)] bg-white hover:bg-[color:var(--surface-muted)]'}`}
+              >
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <span className="font-semibold text-slate-900">Request #{historyRequest.requestNumber}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em] ${statusClassName(historyRequest.status)}`}>
+                    {historyRequest.status}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs text-[color:var(--text-muted)]">Submitted {formatSubmittedAt(historyRequest.submittedAt)}</p>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      <div>
+        <p className="section-label">Requested change</p>
+        <div className="mt-3 overflow-hidden rounded-2xl border border-[color:var(--border)]">
+          <div className="grid grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] bg-[color:var(--surface-muted)] px-3 py-2 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-soft)]">
+            <span />
+            <span>Before</span>
+            <span>After</span>
+          </div>
+          {([
+            { label: 'Login', before: formatTime(original?.loginAt), after: formatTime(requested?.loginAt), changed: false },
+            { label: 'Logout', before: formatTime(original?.logoutAt), after: formatTime(requested?.logoutAt), changed: original?.logoutAt !== requested?.logoutAt },
+            { label: 'Break 1', before: formatBreakRange(original?.breaks[0]?.breakStartAt, original?.breaks[0]?.breakEndAt), after: formatBreakRange(requested?.breaks[0]?.breakStartAt, requested?.breaks[0]?.breakEndAt), changed: true }
+          ] as Array<{ label: string; before: string; after: string; changed: boolean }>).map(({ label, before, after, changed }) => (
+            <div key={label} className={`grid grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 border-t border-[color:var(--border)] px-3 py-3 text-sm ${changed ? 'bg-amber-100' : 'bg-white'}`}>
+              <span className="font-medium text-slate-700">{label}</span>
+              <span className={`whitespace-nowrap  ${changed ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{before}</span>
+              <span className={`whitespace-nowrap  font-semibold ${changed ? 'text-amber-800' : 'text-slate-900'}`}>{after}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="border-b border-[color:var(--border)] pb-4">
+        <p className="section-label">Employee reason</p>
+        <p className="mt-2 text-sm leading-6 text-slate-900">{request.employeeReason}</p>
+      </div>
+
+      {mode === 'edit' ? (
+        <>
+          <label className="block text-sm font-semibold text-slate-800">
+            Decline reason
+            <textarea
+              value={rejectRemarks}
+              onChange={(event) => onRejectRemarksChange(event.target.value)}
+              placeholder="Explain why this is being declined"
+              className="mt-2 min-h-24 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
+            />
+          </label>
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" onClick={onReject} disabled={actionPending} className="btn-secondary !border-rose-300 !text-rose-700 disabled:cursor-not-allowed disabled:opacity-60">
+              {actionPending ? 'Working...' : 'Decline'}
+            </button>
+            <button type="button" onClick={onApprove} disabled={actionPending} className="btn-accent disabled:cursor-not-allowed disabled:opacity-60">
+              {actionPending ? 'Working...' : 'Approve'}
+            </button>
+          </div>
+        </>
+      ) : request.status === 'rejected' && request.hrRemarks ? (
+        <div className="border-t border-[color:var(--border)] pt-4 text-sm text-rose-800">
+          <p className="section-label">Decline remarks</p>
+          <p className="mt-2">{request.hrRemarks}</p>
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -128,7 +288,10 @@ export function AttendanceCorrectionReviewWorkspace({
     const value = searchParams.get('status');
     return value === 'approved' || value === 'rejected' || value === 'all' ? value : 'pending';
   });
-  const [selectedRequest, setSelectedRequest] = useState<CorrectionRequest | null>(null);
+  const [selectedRequestSummary, setSelectedRequestSummary] = useState<CorrectionRequestSummary | null>(null);
+  const [selectedRequest, setSelectedRequest] = useState<CorrectionRequestDetail | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [modalMode, setModalMode] = useState<'view' | 'edit'>('view');
   const [rejectRemarks, setRejectRemarks] = useState('');
   const [actionPending, setActionPending] = useState(false);
@@ -138,6 +301,7 @@ export function AttendanceCorrectionReviewWorkspace({
   const [discardEditConfirmationOpen, setDiscardEditConfirmationOpen] = useState(false);
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const viewTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const detailRequestSequenceRef = useRef(0);
 
   useEffect(() => {
     const value = searchParams.get('status');
@@ -158,12 +322,12 @@ export function AttendanceCorrectionReviewWorkspace({
   }, [searchParams]);
 
   useEffect(() => {
-    if (!selectedRequest) return;
+    if (!selectedRequestSummary) return;
     dialogRef.current?.focus();
-  }, [selectedRequest]);
+  }, [selectedRequestSummary]);
 
   useEffect(() => {
-    if (!selectedRequest || actionPending) return;
+    if (!selectedRequestSummary || actionPending) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         if (modalMode === 'edit') {
@@ -175,11 +339,13 @@ export function AttendanceCorrectionReviewWorkspace({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [actionPending, modalMode, selectedRequest]);
+  }, [actionPending, modalMode, selectedRequestSummary]);
 
   const closeReviewDialog = () => {
     if (actionPending) return;
+    detailRequestSequenceRef.current += 1;
     setSelectedRequest(null);
+    setSelectedRequestSummary(null);
     window.requestAnimationFrame(() => viewTriggerRef.current?.focus());
   };
 
@@ -188,13 +354,30 @@ export function AttendanceCorrectionReviewWorkspace({
     setDiscardEditConfirmationOpen(true);
   };
 
-  const openRequestModal = (request: CorrectionRequest, mode: 'view' | 'edit', trigger?: HTMLButtonElement) => {
+  const openRequestModal = async (request: CorrectionRequestSummary, mode: 'view' | 'edit', trigger?: HTMLButtonElement) => {
     if (trigger) viewTriggerRef.current = trigger;
-    setSelectedRequest(request);
+    const requestSequence = detailRequestSequenceRef.current + 1;
+    detailRequestSequenceRef.current = requestSequence;
+    setSelectedRequestSummary(request);
+    setSelectedRequest(null);
+    setDetailLoading(true);
+    setDetailError(null);
     setModalMode(mode);
     setRejectRemarks('');
     setError(null);
     setStatusMessage(null);
+    try {
+      const response = await requestJson<{ correctionRequest: CorrectionRequestDetail }>(
+        `/api/tenant/attendance/corrections/${request.id}`
+      );
+      if (detailRequestSequenceRef.current !== requestSequence) return;
+      setSelectedRequest(response.correctionRequest);
+    } catch (detailCause) {
+      if (detailRequestSequenceRef.current !== requestSequence) return;
+      setDetailError(detailCause instanceof Error ? detailCause.message : 'Unable to load correction details.');
+    } finally {
+      if (detailRequestSequenceRef.current === requestSequence) setDetailLoading(false);
+    }
   };
 
   const changeStatus = (nextStatus: CorrectionStatus) => {
@@ -247,48 +430,42 @@ export function AttendanceCorrectionReviewWorkspace({
         : requests.filter((request) => request.status === status),
     [requests, status]
   );
-  const requestNumberById = useMemo(() => {
-    const groupedRequests = new Map<string, CorrectionRequest[]>();
-
-    for (const request of requests) {
-      const key = `${request.employee.id}:${request.businessDateKey}`;
-      const group = groupedRequests.get(key) ?? [];
-      group.push(request);
-      groupedRequests.set(key, group);
-    }
-
-    const requestNumbers = new Map<string, number>();
-
-    for (const group of groupedRequests.values()) {
-      group
-        .slice()
-        .sort((first, second) => first.submittedAt.localeCompare(second.submittedAt))
-        .forEach((request, index) => {
-          requestNumbers.set(request.id, index + 1);
-        });
-    }
-
-    return requestNumbers;
-  }, [requests]);
   const selectedDateHistory = useMemo(() => {
-    if (!selectedRequest) {
+    if (!selectedRequestSummary) {
       return [];
     }
 
     return requests
       .filter(
         (request) =>
-          request.employee.id === selectedRequest.employee.id &&
-          request.businessDateKey === selectedRequest.businessDateKey
+          request.employee.id === selectedRequestSummary.employee.id &&
+          request.businessDateKey === selectedRequestSummary.businessDateKey
       )
-      .sort((first, second) => first.submittedAt.localeCompare(second.submittedAt));
-  }, [requests, selectedRequest]);
+      .sort((first, second) => second.submittedAt.localeCompare(first.submittedAt));
+  }, [requests, selectedRequestSummary]);
 
-  const updateRequest = (updatedRequest: CorrectionRequest) => {
+  const updateRequest = (updatedRequest: CorrectionRequestDetail) => {
     setRequests((current) =>
-      current.map((request) => (request.id === updatedRequest.id ? updatedRequest : request))
+      current.map((request) => (
+        request.id === updatedRequest.id
+          ? {
+              ...request,
+              status: updatedRequest.status,
+              submittedAt: updatedRequest.submittedAt,
+              employeeReason: updatedRequest.employeeReason,
+              hrRemarks: updatedRequest.hrRemarks
+            }
+          : request
+      ))
     );
     setSelectedRequest(updatedRequest);
+    setSelectedRequestSummary((current) => current ? {
+      ...current,
+      status: updatedRequest.status,
+      submittedAt: updatedRequest.submittedAt,
+      employeeReason: updatedRequest.employeeReason,
+      hrRemarks: updatedRequest.hrRemarks
+    } : current);
   };
 
   const runReviewAction = async (action: 'approve' | 'reject') => {
@@ -307,7 +484,7 @@ export function AttendanceCorrectionReviewWorkspace({
     setStatusMessage(null);
 
     try {
-      const response = await requestJson<{ correctionRequest: CorrectionRequest }>(
+      const response = await requestJson<{ correctionRequest: CorrectionRequestDetail }>(
         `/api/tenant/attendance/corrections/${selectedRequest.id}/${action === 'approve' ? 'approve' : 'reject'}`,
         {
           method: 'POST',
@@ -342,6 +519,26 @@ export function AttendanceCorrectionReviewWorkspace({
 
   return (
     <>
+      <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4 xl:grid-cols-4" aria-label="Correction request status cards">
+        {([
+          ['Pending', summary.pending, 'pending', 'warning'],
+          ['Approved', summary.approved, 'approved', 'success'],
+          ['Rejected', summary.rejected, 'rejected', 'warning'],
+          ['All requests', summary.all, 'all', 'neutral']
+        ] as const).map(([label, value, cardStatus, tone]) => (
+          <StatCard
+            key={label}
+            label={label}
+            value={value}
+            hint={`Show ${label.toLowerCase()} attendance correction requests`}
+            tone={tone}
+            selected={status === cardStatus}
+            onClick={() => {
+              if (!pending) changeStatus(cardStatus);
+            }}
+          />
+        ))}
+      </div>
       <section className="surface-card p-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
@@ -351,58 +548,28 @@ export function AttendanceCorrectionReviewWorkspace({
               {subtitle}
             </p>
           </div>
-          <div className="flex flex-wrap gap-2" role="tablist" aria-label="Correction request status">
-            {(['pending', 'approved', 'rejected', 'all'] as CorrectionStatus[]).map((item) => (
-              <button
-                key={item}
-                type="button"
-                role="tab"
-                aria-selected={status === item}
-                onClick={() => changeStatus(item)}
-                className={`rounded-full border px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] transition ${
-                  status === item
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-[color:var(--border)] bg-white text-slate-700 hover:bg-[color:var(--surface-muted)]'
-                }`}
-              >
-                {item}
-              </button>
-            ))}
-          </div>
         </div>
 
         {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
         {error ? <p className="feedback-error mt-4">{error}</p> : null}
 
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Correction request summary">
-          {([
-            ['Pending', summary.pending, 'text-amber-700'],
-            ['Approved', summary.approved, 'text-emerald-700'],
-            ['Rejected', summary.rejected, 'text-rose-700'],
-            ['All requests', summary.all, 'text-slate-900']
-          ] as const).map(([label, value, color]) => (
-            <div key={label} className="rounded-[1.25rem] border border-[color:var(--border)] bg-white px-4 py-3">
-              <p className="section-label">{label}</p>
-              <p className={`mt-2 text-2xl font-semibold ${color}`}>{value}</p>
-            </div>
-          ))}
-        </div>
-
-        <div className="mt-5 grid gap-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,1fr))_auto_auto]">
-          <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+        <div className="mt-5 grid items-start gap-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,1fr))]">
+          <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
             Search
             <input value={search} disabled={pending} onChange={(event) => setSearch(event.target.value)} placeholder="Employee name or ID" className="control-input" />
           </label>
-          <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+          <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
             From date
             <FormattedDateInput value={fromDate} disabled={pending} onChange={(event) => setFromDate(event.target.value)} className="control-input" aria-label="From date" settings={dateDisplaySettings} />
           </label>
-          <label className="grid gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
+          <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
             To date
             <FormattedDateInput value={toDate} disabled={pending} onChange={(event) => setToDate(event.target.value)} className="control-input" aria-label="To date" settings={dateDisplaySettings} />
           </label>
-          <button type="button" onClick={applyFilters} disabled={pending} className="btn-primary self-end disabled:cursor-not-allowed disabled:opacity-60">Apply</button>
-          <button type="button" onClick={resetFilters} disabled={pending} className="btn-secondary self-end disabled:cursor-not-allowed disabled:opacity-60">Reset</button>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center justify-start gap-2">
+          <button type="button" onClick={applyFilters} disabled={pending} className="btn-primary whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60">Apply</button>
+          <button type="button" onClick={resetFilters} disabled={pending} className="btn-secondary whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-60">Reset</button>
         </div>
 
         <div className="table-shell relative mt-6 overflow-x-auto" aria-busy={pending}>
@@ -425,7 +592,7 @@ export function AttendanceCorrectionReviewWorkspace({
                   <td className="px-4 py-3 font-semibold text-slate-900"><Link href={`/app/attendance?employeeId=${encodeURIComponent(request.employee.id)}`} className="hover:underline">{request.employee.employeeCode ?? request.employee.id}</Link></td>
                   <td className="px-4 py-3 text-[color:var(--text-muted)]"><Link href={`/app/attendance?employeeId=${encodeURIComponent(request.employee.id)}`} className="hover:underline">{request.employee.displayName}</Link></td>
                   <td className="px-4 py-3 text-[color:var(--text-muted)]">{formatDisplayDate(request.businessDateKey, '--', dateDisplaySettings)}</td>
-                  <td className="px-4 py-3 font-semibold text-slate-900">#{requestNumberById.get(request.id) ?? 1}</td>
+                  <td className="px-4 py-3 font-semibold text-slate-900">#{request.requestNumber}</td>
                   <td className="px-4 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${statusClassName(request.status)}`}>{request.status}</span></td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-2">
@@ -456,20 +623,21 @@ export function AttendanceCorrectionReviewWorkspace({
         />
       </section>
 
-      {selectedRequest ? (
+      {selectedRequestSummary ? (
         <>
         <button type="button" aria-label={modalMode === 'edit' ? 'Close correction editor' : 'Close correction viewer'} className="app-drawer-backdrop !z-[90]" onClick={modalMode === 'edit' ? requestEditClose : closeReviewDialog} />
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-slate-950/45 p-4" role="dialog" aria-modal="true" aria-labelledby="correction-review-title">
-          <div ref={dialogRef} tabIndex={-1} className="max-h-[90vh] w-full max-w-5xl overflow-y-auto rounded-[1.5rem] bg-white p-6 shadow-2xl">
-            <div className="flex flex-wrap items-start justify-between gap-3">
+          <div ref={dialogRef} tabIndex={-1} className="max-h-[calc(100vh-2rem)] w-full max-w-xl overflow-hidden rounded-[1.5rem] bg-white shadow-2xl">
+            <div className="max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain p-5 modal-scrollbar">
+            <div className="hidden">
               <div>
                 <p className="section-label">{modalMode === 'edit' ? 'Edit correction' : 'Correction audit'}</p>
                 <h2 id="correction-review-title" className="mt-2 text-xl font-semibold text-slate-900">
-                  {formatDisplayDate(selectedRequest.businessDateKey, '--', dateDisplaySettings)}
+                  {formatDisplayDate(selectedRequestSummary.businessDateKey, '--', dateDisplaySettings)}
                 </h2>
                 <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-                  {selectedRequest.employee.displayName} |{' '}
-                  {selectedRequest.employee.employeeCode ?? selectedRequest.employee.id}
+                  {selectedRequestSummary.employee.displayName} |{' '}
+                  {selectedRequestSummary.employee.employeeCode ?? selectedRequestSummary.employee.id}
                 </p>
               </div>
               <button
@@ -477,13 +645,43 @@ export function AttendanceCorrectionReviewWorkspace({
                 onClick={closeReviewDialog}
                 disabled={actionPending}
                 aria-label={modalMode === 'edit' ? 'Cancel correction edit' : 'Close correction review'}
-                className="rounded-full border border-[color:var(--border)] px-3 py-1 text-sm font-semibold text-slate-700 transition hover:bg-[color:var(--surface-muted)]"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[color:var(--border)] text-lg leading-none text-slate-600 transition hover:bg-[color:var(--surface-muted)]"
               >
-                {modalMode === 'edit' ? 'Cancel' : 'Close'}
+                ×
               </button>
             </div>
 
-            <div className="mt-5 grid gap-5 lg:grid-cols-[21rem_minmax(0,1fr)]">
+            {error ? <p className="feedback-error mb-4">{error}</p> : null}
+            {statusMessage ? <p className="feedback-success mb-4">{statusMessage}</p> : null}
+
+            {(
+              detailLoading ? (
+                <div className="relative mt-5 min-h-64 rounded-[1.25rem] border border-[color:var(--border)] bg-white">
+                  <TableLoading pending />
+                </div>
+              ) : detailError ? (
+                <p className="feedback-error mt-5">{detailError}</p>
+              ) : selectedRequest ? (
+                <div className="mt-5">
+                  <EditCorrectionDetails
+                    request={selectedRequest}
+                    dateDisplaySettings={dateDisplaySettings}
+                    mode={modalMode}
+                    history={selectedRequest.history}
+                    selectedRequestId={selectedRequestSummary.id}
+                    onSelectHistoryRequest={(request) => { void openRequestModal(request, modalMode); }}
+                    rejectRemarks={rejectRemarks}
+                    actionPending={actionPending}
+                    onRejectRemarksChange={setRejectRemarks}
+                    onReject={() => requestReviewAction('reject')}
+                    onApprove={() => requestReviewAction('approve')}
+                    onClose={closeReviewDialog}
+                  />
+                </div>
+              ) : null
+            )}
+
+            <div className="hidden">
               <div className={modalMode === 'edit' ? 'hidden' : 'space-y-3'}>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="section-label">History for this date only</p>
@@ -496,20 +694,17 @@ export function AttendanceCorrectionReviewWorkspace({
                     key={request.id}
                     type="button"
                     onClick={() => {
-                      setSelectedRequest(request);
-                      setRejectRemarks('');
-                      setError(null);
-                      setStatusMessage(null);
+                      void openRequestModal(request, modalMode);
                     }}
                     className={`w-full rounded-[1rem] border p-3 text-left text-sm transition ${
-                      request.id === selectedRequest.id
+                      request.id === selectedRequestSummary.id
                         ? 'border-slate-900 bg-slate-50'
                         : 'border-[color:var(--border)] bg-white hover:bg-[color:var(--surface-muted)]'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold text-slate-900">
-                        Request #{requestNumberById.get(request.id) ?? 1}
+                        Request #{request.requestNumber}
                       </span>
                       <span
                         className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold uppercase tracking-[0.12em] ${statusClassName(
@@ -532,6 +727,14 @@ export function AttendanceCorrectionReviewWorkspace({
               </div>
 
               <div>
+                {detailLoading ? (
+                  <div className="relative min-h-64 rounded-[1.25rem] border border-[color:var(--border)] bg-white">
+                    <TableLoading pending />
+                  </div>
+                ) : detailError ? (
+                  <p className="feedback-error">{detailError}</p>
+                ) : selectedRequest ? (
+                <>
                 <div className="grid gap-4 xl:grid-cols-2">
                   <SnapshotPanel
                     title="Existing attendance"
@@ -597,7 +800,10 @@ export function AttendanceCorrectionReviewWorkspace({
                     </div>
                   </div>
                 ) : null}
+                </>
+                ) : null}
               </div>
+            </div>
             </div>
           </div>
         </div>

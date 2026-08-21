@@ -6,6 +6,8 @@ import { writeAuditEvent } from '@/shared/audit/audit-writer';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { disableMembership } from '@/modules/memberships-users';
 import { deallocateEmployeeAsset } from '@/modules/asset-management';
+import { uploadDocumentFile } from '@/modules/document-management';
+import { hasIncompleteMandatoryClearanceItem } from '@/modules/exit-clearance/exit-clearance-rules';
 
 type ClearanceContext = TenantScopedSession;
 // No-dues must be completed in the operational handover order. Keep this
@@ -84,17 +86,55 @@ const includeClearance = {
 const audit = (tx: Prisma.TransactionClient, tenantId: string, action: string, exitCaseId: string, ctx: ClearanceContext, metadata?: Record<string, unknown>) =>
   writeAuditEvent(tx, { tenantId, module: 'exit-clearance-recovery', action, entityType: 'exit_case', entityId: exitCaseId, summary: action.replaceAll('.', ' '), actor: { userId: ctx.userId, membershipId: ctx.membershipId, role: ctx.role }, metadata });
 
+const reopenCompletedClearanceWhenNeeded = async (tx: Prisma.TransactionClient, exitCaseId: string, tenantId: string, ctx: ClearanceContext) => {
+  const clearance = await tx.exitClearance.findFirst({
+    where: { exitCaseId, tenantId },
+    include: {
+      assets: { select: { isMandatory: true, status: true } },
+      departments: { select: { status: true } },
+      accessItems: { select: { isMandatory: true, status: true } }
+    }
+  });
+  if (!clearance || clearance.status !== ExitClearanceStatus.completed) return;
+  const mandatoryItems = [
+    ...clearance.assets,
+    ...clearance.departments.map((item) => ({ ...item, isMandatory: true })),
+    ...clearance.accessItems
+  ];
+  if (!hasIncompleteMandatoryClearanceItem(mandatoryItems)) return;
+  await tx.exitClearance.update({
+    where: { id: clearance.id },
+    data: { status: ExitClearanceStatus.in_progress, blockedReason: null, completedAt: null, completedByMembershipId: null }
+  });
+  await tx.exitCase.update({ where: { id: exitCaseId }, data: { status: ExitCaseStatus.pending_clearance } });
+  await audit(tx, tenantId, 'exit.clearance.reopened_after_item_change', exitCaseId, ctx);
+};
+
 const findClearance = async (exitCaseId: string, tenantId: string) => {
   const exitCase = await findCase(exitCaseId, tenantId);
   const clearance = await prisma.exitClearance.findFirst({ where: { exitCaseId, tenantId }, include: includeClearance });
   if (!clearance) throw new NotFoundError('Exit clearance', exitCaseId);
+  const normalizeEvidence = <T extends { evidence: Array<{ id: string; fileName: string | null; fileUrl: string | null; document: { id: string; fileName: string; fileUrl: string } | null }> }>(items: T[]) =>
+    items.map((item) => ({
+      ...item,
+      // The UI keeps one stable shape while old TenantDocument-linked evidence
+      // is being backfilled. New files already live directly on this Exit row.
+      evidence: item.evidence.flatMap((entry) => {
+        const fileName = entry.fileName ?? entry.document?.fileName;
+        const fileUrl = entry.fileUrl ?? entry.document?.fileUrl;
+        return fileName && fileUrl ? [{ ...entry, document: { id: entry.id, fileName, fileUrl } }] : [];
+      })
+    }));
+
   return {
     ...clearance,
+    assets: normalizeEvidence(clearance.assets),
     departments: [...clearance.departments].sort(
       (left, right) =>
         departmentClearanceOrder.indexOf(left.departmentKey) -
         departmentClearanceOrder.indexOf(right.departmentKey)
-    ),
+    ).map((item) => normalizeEvidence([item])[0]),
+    accessItems: normalizeEvidence(clearance.accessItems),
     employeeId: exitCase.employeeId,
     exitReason: exitCase.exitReason
   };
@@ -104,7 +144,7 @@ export const generateExitClearanceChecklist = async (exitCaseId: string, tenantI
   ensureAdmin(ctx);
   const exitCase = await findCase(exitCaseId, tenantId);
   if (exitCase.status === ExitCaseStatus.completed || exitCase.status === ExitCaseStatus.cancelled) throw new ConflictError('Closed exit cases cannot be changed');
-  return prisma.$transaction(async (tx) => {
+  await prisma.$transaction(async (tx) => {
     const clearance = await tx.exitClearance.upsert({
       where: { exitCaseId },
       create: { tenantId, exitCaseId, status: ExitClearanceStatus.in_progress },
@@ -123,8 +163,11 @@ export const generateExitClearanceChecklist = async (exitCaseId: string, tenantI
     await tx.exitClearanceAccess.updateMany({ where: { exitClearanceId: clearance.id, systemKey: 'client_system_access' }, data: { isMandatory: exitCase.clientInvolved } });
     await tx.exitCase.update({ where: { id: exitCaseId }, data: { status: ExitCaseStatus.pending_clearance } });
     await audit(tx, tenantId, 'exit.clearance.checklist_generated', exitCaseId, ctx, { activeAllocationCount: allocations.length });
-    return tx.exitClearance.findUniqueOrThrow({ where: { id: clearance.id }, include: includeClearance });
   });
+  // Always return the same normalized evidence shape as GET. New Exit-owned
+  // evidence has file fields directly on the evidence record, while older
+  // records are TenantDocument-linked.
+  return findClearance(exitCaseId, tenantId);
 };
 
 export const getExitClearance = async (exitCaseId: string, tenantId: string, ctx: ClearanceContext) => {
@@ -179,6 +222,7 @@ export const recordExitAssetRecovery = async (exitCaseId: string, tenantId: stri
   }
   return prisma.$transaction(async (tx) => {
     const updated = await tx.exitClearanceAsset.update({ where: { id: item.id }, data: { status: persistedStatus, isMandatory: notApplicable ? false : undefined, recoveryNote: parsed.note === undefined ? undefined : parsed.note?.trim() || null, recoveredAt: parsed.status === ExitClearanceStatus.completed ? new Date() : null, recoveredByMembershipId: parsed.status === ExitClearanceStatus.completed ? ctx.membershipId : null } });
+    await reopenCompletedClearanceWhenNeeded(tx, exitCaseId, tenantId, ctx);
     await audit(tx, tenantId, notApplicable ? 'exit.clearance.asset_not_applicable' : 'exit.clearance.asset_recorded', exitCaseId, ctx, { clearanceAssetId: item.id, status: parsed.status, reason: parsed.note?.trim() || null, mandatory: item.isMandatory });
     return updated;
   });
@@ -199,6 +243,7 @@ const recordCheckpoint = async (kind: 'department' | 'access', exitCaseId: strin
   const data = { status: persistedStatus, note: parsed.note === undefined ? undefined : parsed.note?.trim() || null, completedAt: parsed.status === ExitClearanceStatus.completed ? new Date() : null, completedByMembershipId: parsed.status === ExitClearanceStatus.completed ? ctx.membershipId : null };
   const updated = await prisma.$transaction(async (tx) => {
     const updated = kind === 'department' ? await tx.exitClearanceDepartment.update({ where: { id: parsed.id }, data }) : await tx.exitClearanceAccess.update({ where: { id: parsed.id }, data });
+    await reopenCompletedClearanceWhenNeeded(tx, exitCaseId, tenantId, ctx);
     await audit(tx, tenantId, notApplicable ? `exit.clearance.${kind}_not_applicable` : `exit.clearance.${kind}_recorded`, exitCaseId, ctx, { id: parsed.id, status: parsed.status, reason: parsed.note?.trim() || null });
     return updated;
   });
@@ -233,19 +278,24 @@ export const completeExitClearance = async (exitCaseId: string, tenantId: string
     ...clearance.accessItems.filter((item) => item.isMandatory && item.status !== ExitClearanceStatus.completed).map((item) => `access:${item.systemKey}`)
   ];
   if (incomplete.length) throw new ConflictError(`Clearance has unresolved mandatory items: ${incomplete.join(', ')}`);
-  return prisma.$transaction(async (tx) => {
-    const updated = await tx.exitClearance.update({ where: { id: clearance.id }, data: { status: ExitClearanceStatus.completed, blockedReason: null, completedAt: new Date(), completedByMembershipId: ctx.membershipId }, include: includeClearance });
+  await prisma.$transaction(async (tx) => {
+    await tx.exitClearance.update({ where: { id: clearance.id }, data: { status: ExitClearanceStatus.completed, blockedReason: null, completedAt: new Date(), completedByMembershipId: ctx.membershipId } });
     await tx.exitCase.update({ where: { id: exitCaseId }, data: { status: ExitCaseStatus.pending_settlement } });
     await audit(tx, tenantId, 'exit.clearance.completed', exitCaseId, ctx);
-    return updated;
   });
+  return findClearance(exitCaseId, tenantId);
 };
 
 export const setExitClearanceBlocked = async (exitCaseId: string, tenantId: string, blockedReason: string, ctx: ClearanceContext) => {
   ensureAdmin(ctx);
   const reason = z.string().trim().min(2).max(2_000).parse(blockedReason);
   const clearance = await findClearance(exitCaseId, tenantId);
-  return prisma.exitClearance.update({ where: { id: clearance.id }, data: { status: ExitClearanceStatus.blocked, blockedReason: reason } });
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.exitClearance.update({ where: { id: clearance.id }, data: { status: ExitClearanceStatus.blocked, blockedReason: reason, completedAt: null, completedByMembershipId: null } });
+    await tx.exitCase.update({ where: { id: exitCaseId }, data: { status: ExitCaseStatus.pending_clearance } });
+    await audit(tx, tenantId, 'exit.clearance.blocked', exitCaseId, ctx, { blockedReason: reason });
+    return updated;
+  });
 };
 
 export const attachClearanceEvidence = async (
@@ -339,6 +389,54 @@ export const addExitClearanceEvidence = async (exitCaseId: string, tenantId: str
   return prisma.$transaction(async (tx) => {
     const evidence = await tx.exitClearanceEvidence.create({ data: parsed.itemType === 'asset' ? { tenantId, documentId: parsed.documentId, assetId: parsed.itemId } : parsed.itemType === 'department' ? { tenantId, documentId: parsed.documentId, departmentId: parsed.itemId } : { tenantId, documentId: parsed.documentId, accessId: parsed.itemId } });
     await audit(tx, tenantId, `exit.clearance.${parsed.itemType}_evidence_attached`, exitCaseId, ctx, { itemId: parsed.itemId, documentId: parsed.documentId });
+    return evidence;
+  });
+};
+
+export const uploadExitClearanceEvidence = async (
+  exitCaseId: string,
+  tenantId: string,
+  input: { itemType: 'asset' | 'department' | 'access'; itemId: string; file: File },
+  ctx: ClearanceContext
+) => {
+  ensureAdmin(ctx);
+  const parsed = z.object({ itemType: z.enum(['asset', 'department', 'access']), itemId: z.string().min(1) }).parse(input);
+  const clearance = await findClearance(exitCaseId, tenantId);
+  const exists = parsed.itemType === 'asset'
+    ? clearance.assets.some((item) => item.id === parsed.itemId)
+    : parsed.itemType === 'department'
+      ? clearance.departments.some((item) => item.id === parsed.itemId)
+      : clearance.accessItems.some((item) => item.id === parsed.itemId);
+  if (!exists) throw new NotFoundError(`Exit clearance ${parsed.itemType}`, parsed.itemId);
+
+  const uploaded = await uploadDocumentFile({
+    tenantId,
+    scope: `exit-clearance/${exitCaseId}/${parsed.itemType}/${parsed.itemId}`,
+    file: input.file,
+    fallbackName: 'clearance-evidence'
+  });
+
+  return prisma.$transaction(async (tx) => {
+    const evidence = await tx.exitClearanceEvidence.create({
+      data: {
+        tenantId,
+        fileName: uploaded.fileName,
+        fileUrl: uploaded.fileUrl,
+        storagePath: uploaded.storagePath,
+        mimeType: uploaded.mimeType,
+        fileSizeBytes: uploaded.fileSizeBytes,
+        ...(parsed.itemType === 'asset'
+          ? { assetId: parsed.itemId }
+          : parsed.itemType === 'department'
+            ? { departmentId: parsed.itemId }
+            : { accessId: parsed.itemId })
+      }
+    });
+    await audit(tx, tenantId, `exit.clearance.${parsed.itemType}_evidence_uploaded`, exitCaseId, ctx, {
+      itemId: parsed.itemId,
+      evidenceId: evidence.id,
+      fileName: uploaded.fileName
+    });
     return evidence;
   });
 };

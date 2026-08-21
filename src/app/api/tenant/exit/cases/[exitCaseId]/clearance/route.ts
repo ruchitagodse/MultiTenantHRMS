@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { assertTenantSession, getCurrentSessionFromRequest } from '@/modules/auth-session';
-import { completeExitClearance, generateExitClearanceChecklist, getExitClearance, recordAccessDeprovision, recordDepartmentClearance, recordExitAssetRecovery, setExitClearanceBlocked, addExitClearanceEvidence, deallocateExitClearanceAsset } from '@/modules/exit-clearance';
+import { completeExitClearance, generateExitClearanceChecklist, getExitClearance, recordAccessDeprovision, recordDepartmentClearance, recordExitAssetRecovery, setExitClearanceBlocked, addExitClearanceEvidence, deallocateExitClearanceAsset, uploadExitClearanceEvidence } from '@/modules/exit-clearance';
 import { getTenantContextFromRequest } from '@/modules/tenant-resolution';
 import { ValidationError } from '@/shared/errors';
 import { toErrorResponse } from '@/shared/http/error-response';
@@ -24,6 +24,24 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const { session, tenantId, exitCaseId } = await context(request, params);
+    if (request.headers.get('content-type')?.includes('multipart/form-data')) {
+      const form = await request.formData();
+      const action = form.get('action');
+      const itemType = form.get('itemType');
+      const itemId = form.get('itemId');
+      const file = form.get('file');
+      if (action !== 'evidence' || typeof itemType !== 'string' || typeof itemId !== 'string' || !(file instanceof File)) {
+        throw new ValidationError('Evidence upload requires an item type, item, and file');
+      }
+      return NextResponse.json({
+        evidence: await uploadExitClearanceEvidence(
+          exitCaseId,
+          tenantId,
+          { itemType: itemType as 'asset' | 'department' | 'access', itemId, file },
+          session
+        )
+      });
+    }
     const body = await request.json() as { action?: string; id?: string; status?: string; note?: string | null; blockedReason?: string; documentId?: string };
     if (body.action === 'generate') return NextResponse.json({ clearance: await generateExitClearanceChecklist(exitCaseId, tenantId, session) });
     if (body.action === 'complete') return NextResponse.json({ clearance: await completeExitClearance(exitCaseId, tenantId, session) });

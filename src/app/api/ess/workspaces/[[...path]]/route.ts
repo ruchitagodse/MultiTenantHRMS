@@ -36,7 +36,7 @@ const parsePageNumber = (value: string | null, fallback: number) => {
 };
 
 const parseTaskView = (value: string | null) =>
-  value === 'completed' || value === 'all' || value === 'bucket' ? value : 'assigned';
+  value === 'completed' || value === 'all' || value === 'bucket' || value === 'archived' ? value : 'assigned';
 
 export async function GET(request: NextRequest, { params }: Params) {
   try {

@@ -63,3 +63,7 @@ next-env.d.ts
 next-env.d.ts
 # Generated attendance seeder script
 /scripts/mark-attendance.mjs
+
+# Local code-review reports and working files
+/code review/
+   

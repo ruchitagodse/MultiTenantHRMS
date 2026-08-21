@@ -62,6 +62,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     const { requestId } = await params;
     const body = (await request.json()) as ReviewLeaveRequestBody;
+    if (body.action !== 'approve' && body.action !== 'decline') {
+      throw new ValidationError('Review action must be approve or decline');
+    }
     const leaveRequest = await reviewLeaveRequest(
       {
         requestId,

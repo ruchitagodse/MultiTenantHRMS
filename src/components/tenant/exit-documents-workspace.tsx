@@ -57,7 +57,8 @@ export function ExitDocumentsWorkspace({ exitCaseId, onBack }: { exitCaseId: str
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [archiveTarget, setArchiveTarget] = useState<string | null>(null);
+  const [uploadingDocumentType, setUploadingDocumentType] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const load = async () => {
@@ -76,47 +77,60 @@ export function ExitDocumentsWorkspace({ exitCaseId, onBack }: { exitCaseId: str
     load();
   }, [exitCaseId]);
 
-  const upload = (documentType: string) => {
-    const file = files[documentType];
-    if (!file) {
-      setError('Choose a file first.');
+  const uploadSelectedDocuments = () => {
+    const selectedDocuments = Object.entries(files).filter((entry): entry is [string, File] => Boolean(entry[1]));
+    if (!selectedDocuments.length) {
+      setError('Choose at least one file first.');
       return;
     }
     startTransition(async () => {
+      const uploadedTypes: string[] = [];
+      const failures: string[] = [];
       try {
-        const form = new FormData();
-        form.append('file', file);
-        form.append('documentType', documentType);
-        const response = await fetch(`/api/tenant/exit/cases/${exitCaseId}/documents`, {
-          method: 'POST',
-          credentials: 'include',
-          body: form
-        });
-        const created = await response.json();
-        if (!response.ok) throw new Error(created?.error?.message ?? 'Upload failed');
+        for (const [documentType, file] of selectedDocuments) {
+          setUploadingDocumentType(documentType);
+          const form = new FormData();
+          form.append('file', file);
+          form.append('documentType', documentType);
+          const response = await fetch(`/api/tenant/exit/cases/${exitCaseId}/documents`, {
+            method: 'POST',
+            credentials: 'include',
+            body: form
+          });
+          const created = await response.json();
+          if (!response.ok) {
+            failures.push(`${documentType.replaceAll('_', ' ')}: ${created?.error?.message ?? 'upload failed'}`);
+            continue;
+          }
+          uploadedTypes.push(documentType);
+        }
+        setFiles((current) => Object.fromEntries(Object.entries(current).filter(([documentType]) => !uploadedTypes.includes(documentType))));
         setError(null);
-        setNotice('Document uploaded and linked successfully.');
-        load();
+        setNotice(uploadedTypes.length ? `${uploadedTypes.length} document${uploadedTypes.length === 1 ? '' : 's'} uploaded and linked successfully.` : null);
+        if (failures.length) setError(`Some uploads could not be completed: ${failures.join('; ')}`);
+        await load();
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Unable to upload document.');
+        setError(e instanceof Error ? e.message : 'Unable to upload the selected documents.');
+      } finally {
+        setUploadingDocumentType(null);
       }
     });
   };
 
-  const deleteDocument = (documentType: string) => {
-    setDeleteTarget(null);
+  const archiveDocument = (documentType: string) => {
+    setArchiveTarget(null);
     setError(null);
     setNotice(null);
     startTransition(async () => {
       try {
         await api(`/api/tenant/exit/cases/${exitCaseId}/documents`, {
           method: 'POST',
-          body: JSON.stringify({ action: 'delete', documentType })
+          body: JSON.stringify({ action: 'archive', documentType })
         });
-        setNotice('Document deleted from this exit case.');
+        setNotice('Document archived. Its file and audit history have been preserved.');
         load();
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Unable to delete document.');
+        setError(e instanceof Error ? e.message : 'Unable to archive document.');
       }
     });
   };
@@ -165,6 +179,7 @@ export function ExitDocumentsWorkspace({ exitCaseId, onBack }: { exitCaseId: str
             Loading exit documents...
           </div>
         ) : <div className="space-y-3">
+          {Object.values(files).some(Boolean) ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 bg-blue-50 p-4"><p className="text-sm text-blue-900">{Object.values(files).filter(Boolean).length} document{Object.values(files).filter(Boolean).length === 1 ? '' : 's'} queued for upload.</p><button type="button" className="btn-primary" disabled={pending} onClick={uploadSelectedDocuments}>{uploadingDocumentType ? `Uploading ${uploadingDocumentType.replaceAll('_', ' ')}...` : 'Upload selected documents'}</button></div> : null}
           {items.map((item) => (
             <div key={item.documentType} className="rounded-xl border border-[color:var(--border)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -185,7 +200,7 @@ export function ExitDocumentsWorkspace({ exitCaseId, onBack }: { exitCaseId: str
                       >
                         📄 View File: {item.document.fileName}
                       </a>
-                      <button type="button" className="inline-flex size-6 items-center justify-center rounded-full text-lg leading-none text-red-600 hover:bg-red-50" aria-label={`Delete ${item.document.fileName}`} title="Delete this document" disabled={pending} onClick={() => setDeleteTarget(item.documentType)}>×</button>
+                      <button type="button" className="inline-flex size-6 items-center justify-center rounded-full text-lg leading-none text-amber-700 hover:bg-amber-50" aria-label={`Archive ${item.document.fileName}`} title="Archive this document while preserving its record" disabled={pending} onClick={() => setArchiveTarget(item.documentType)}>×</button>
                     </p>
                   ) : null}
                 </div>
@@ -201,14 +216,7 @@ export function ExitDocumentsWorkspace({ exitCaseId, onBack }: { exitCaseId: str
                           setFiles({ ...files, [item.documentType]: e.target.files?.[0] ?? null })
                         }
                       />
-                      <button
-                        className="btn-secondary"
-                        disabled={pending}
-                        onClick={() => upload(item.documentType)}
-                        title="Upload the selected file and link it to this exit case."
-                      >
-                        Upload
-                      </button>
+                      {files[item.documentType] ? <span className="max-w-48 truncate text-xs font-medium text-blue-800" title={files[item.documentType]?.name}>Queued: {files[item.documentType]?.name}</span> : null}
                       {item.documentId && (
                         <button
                           className="btn-primary"
@@ -231,14 +239,14 @@ export function ExitDocumentsWorkspace({ exitCaseId, onBack }: { exitCaseId: str
         </div>}
       </SectionCard>
       <ConfirmModal
-        open={Boolean(deleteTarget)}
-        title="Delete document?"
-        message="This document will be removed from the exit case and archived safely. You can upload a replacement afterwards."
-        confirmLabel="Delete document"
-        confirmButtonClassName="btn-danger"
+        open={Boolean(archiveTarget)}
+        title="Archive document?"
+        message="This preserves the document file and audit history. You can upload a replacement afterwards."
+        confirmLabel="Archive document"
+        confirmButtonClassName="btn-secondary"
         pending={pending}
-        onCancel={() => setDeleteTarget(null)}
-        onConfirm={() => { if (deleteTarget) deleteDocument(deleteTarget); }}
+        onCancel={() => setArchiveTarget(null)}
+        onConfirm={() => { if (archiveTarget) archiveDocument(archiveTarget); }}
       />
     </div>
   );

@@ -3,7 +3,7 @@
 
 **Module:** `exit-documents`
 **Project:** UJustGrow
-**Depends On:** `module/ssot/05_SSOT_exit-cases.md`, `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_employees.md`
+**Depends On:** `module/ssot/05_SSOT_exit-cases.md`, `module/ssot/05_SSOT_employees.md`
 
 ## 1. Purpose
 This module defines the exit-document workspace for employee separation paperwork.
@@ -26,7 +26,7 @@ Exit documents support:
 - showing issued vs pending document readiness
 - generating supported exit letters where templates exist
 - uploading externally prepared exit files
-- archiving and historical visibility through the document backbone
+- Exit-owned document metadata, archiving, and historical visibility
 - easy download / retrieval of exit paperwork
 
 Minimum exit-document types in scope:
@@ -48,18 +48,20 @@ Future-ready but deferred:
 
 ## 3. Data Ownership
 Primary references:
-- document entities from `document-management`
-- HR document metadata from `hr-documents`
 - exit-case linkage from `exit-cases`
+- Exit-owned document records and file metadata
+- the approved platform storage provider for the binary file
 
-This module should not create a separate document storage system in v1.
+Exit owns the exit-document record and its history. It does not replace the platform storage provider or template governance.
 
-If an exit-document linkage entity is introduced, minimum fields should include:
+Minimum exit-document record fields include:
 - `id`
 - `tenant_id`
 - `exit_case_id`
-- `document_id`
 - `document_type`
+- `file_name`
+- `file_url`
+- `storage_path`
 - `is_generated`
 - `issued_at` (nullable)
 - `archived_at` (nullable)
@@ -96,10 +98,12 @@ Tenant admin / HR UI surfaces:
 - every exit document must remain linked to the relevant exit case and employee context
 - generated documents must be traceable to the template / generation action that produced them
 - archiving must preserve historical readability and must not hard-delete issued exit paperwork in v1
-- required document sets may vary by exit reason or policy, but readiness state must still be deterministic
-- tenant settings define Required or Optional for each supported applicable document type; optional documents remain uploadable but never block completion
+- the applicable document set is selected from the normalized exit reason, and readiness state must be deterministic
+- every applicable supported document is **Required by default**
+- a tenant administrator may mark an individual applicable document Optional only when that exception is approved by the company’s documented exit policy; optional documents remain uploadable but do not block completion
+- a tenant policy must not make every applicable document Optional for an exit reason
 - a required applicable document must be ready or issued before completion; unsupported document types must not be shown for that exit type
-- document presence tracking at the exit surface must not replace the document repository's version and audit responsibilities
+- document presence tracking and archive history are owned by the Exit module; storage-provider files remain retrievable through the stored file metadata
 
 ## 6. Failure Cases
 - cross-tenant exit-document access -> not found
@@ -124,4 +128,4 @@ Audit events required for:
 - invalid generation without required source data is rejected
 
 ## 9. SSOT Rule
-Exit-document code must use the platform document backbone as the only storage and history system, keep every file traceably linked to its exit case, and provide deterministic readiness visibility without inventing a parallel document repository.
+Exit-document code must own the metadata and audit history for exit paperwork, keep every file traceably linked to its exit case, use the approved platform storage provider for file binaries, and block completion until required applicable documents are ready or issued.

@@ -168,7 +168,8 @@ const findTaxConfigForClient = async (
       id: true,
       billingConfig: {
         select: {
-          paymentTermsDays: true
+          paymentTermsDays: true,
+          gstin: true
         }
       },
       locations: {
@@ -214,6 +215,7 @@ const findTaxConfigForClient = async (
 
   return {
     paymentTermsDays: hireClient.billingConfig?.paymentTermsDays ?? 30,
+    gstin: hireClient.billingConfig?.gstin ?? null,
     state,
     taxConfig
   };
@@ -809,7 +811,7 @@ const createInvoiceFromFeeEventsTx = async (
   }
 
   const invoiceDate = new Date();
-  const { paymentTermsDays, taxConfig } = await findTaxConfigForClient(
+  const { paymentTermsDays, gstin, taxConfig } = await findTaxConfigForClient(
     tenantId,
     distinctClientIds[0],
     client
@@ -820,8 +822,82 @@ const createInvoiceFromFeeEventsTx = async (
   );
   const gstRate = taxConfig?.gstRate ? toDecimal(taxConfig.gstRate) : decimalZero;
   const gstAmount = subtotalInr.mul(gstRate).div(100);
-  const tdsRate = taxConfig?.tdsRate ? toDecimal(taxConfig.tdsRate) : decimalZero;
-  const tdsAmount = subtotalInr.mul(tdsRate).div(100);
+
+  const getFinancialYearRange = (date: Date) => {
+    const year = date.getFullYear();
+    const month = date.getMonth();
+    let startYear = year;
+    if (month < 3) {
+      startYear = year - 1;
+    }
+    const startDate = new Date(Date.UTC(startYear, 3, 1, 0, 0, 0, 0));
+    const endDate = new Date(Date.UTC(startYear + 1, 2, 31, 23, 59, 59, 999));
+    return { startDate, endDate };
+  };
+
+  const validatePAN = (panVal: string | null): boolean => {
+    if (!panVal) return false;
+    return /^[A-Z]{5}[0-9]{4}[A-Z]$/.test(panVal.trim().toUpperCase());
+  };
+
+  const extractPANFromGSTIN = (gstinStr: string | null): string | null => {
+    if (!gstinStr) return null;
+    const trimmed = gstinStr.trim();
+    if (trimmed.length !== 15) return null;
+    return trimmed.substring(2, 12).toUpperCase();
+  };
+
+  const { startDate: fyStart, endDate: fyEnd } = getFinancialYearRange(invoiceDate);
+
+  const pastInvoices = await client.hireInvoice.findMany({
+    where: {
+      tenantId,
+      clientId: distinctClientIds[0],
+      status: {
+        notIn: ['draft']
+      },
+      invoiceDate: {
+        gte: fyStart,
+        lte: fyEnd
+      }
+    },
+    select: {
+      subtotalInr: true,
+      tdsAmountInr: true
+    }
+  });
+
+  const pastSubtotalSum = pastInvoices.reduce(
+    (sum, inv) => sum.plus(toDecimal(inv.subtotalInr)),
+    decimalZero
+  );
+
+  const pastTdsSum = pastInvoices.reduce(
+    (sum, inv) => sum.plus(toDecimal(inv.tdsAmountInr)),
+    decimalZero
+  );
+
+  const cumulativeSubtotal = pastSubtotalSum.plus(subtotalInr);
+  const threshold = new Prisma.Decimal(30000);
+
+  const pan = extractPANFromGSTIN(gstin);
+  const hasValidPan = validatePAN(pan);
+
+  let activeTdsRate = decimalZero;
+  if (taxConfig && taxConfig.tdsRate && toDecimal(taxConfig.tdsRate).gt(decimalZero)) {
+    activeTdsRate = hasValidPan ? toDecimal(taxConfig.tdsRate) : new Prisma.Decimal(20);
+  }
+
+  let tdsAmount = decimalZero;
+  if (activeTdsRate.gt(decimalZero)) {
+    if (cumulativeSubtotal.gte(threshold)) {
+      const cumulativeTds = cumulativeSubtotal.mul(activeTdsRate).div(100);
+      tdsAmount = cumulativeTds.minus(pastTdsSum);
+      if (tdsAmount.lt(decimalZero)) {
+        tdsAmount = decimalZero;
+      }
+    }
+  }
 
   const gstSplitKind = taxConfig?.gstSplitKind === 'cgst_sgst' ? 'cgst_sgst' : 'igst';
   const cgstInr = gstSplitKind === 'cgst_sgst' ? gstAmount.div(2) : decimalZero;

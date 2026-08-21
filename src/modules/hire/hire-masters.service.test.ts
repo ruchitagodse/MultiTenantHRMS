@@ -9,6 +9,7 @@ describe('hireMastersUtils', () => {
     expect(registry.masters.map((master) => master.key)).toEqual([
       'cities',
       'designations',
+      'roles',
       'skills',
       'internal-departments',
       'source-channels',

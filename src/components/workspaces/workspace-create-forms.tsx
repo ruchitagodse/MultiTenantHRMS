@@ -5,8 +5,10 @@ import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 /* eslint-disable @typescript-eslint/no-deprecated, @typescript-eslint/no-misused-promises -- React form submit handlers await API requests and use the stable form event shape. */
 
 import { useState, useEffect, useRef, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { FormLabel, PageHeader } from '@/components/ui/workspace-primitives';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 
 type Option = { id: string; label: string };
 const inputClass = 'mt-2 w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-400 focus:ring-4 focus:ring-blue-50';
@@ -36,7 +38,7 @@ function FormShell({ title, subtitle, children, unified = false }: { title: stri
 
 export function CreateClientForm() {
   const router = useRouter(); const [pending, setPending] = useState(false); const [error, setError] = useState<string | null>(null);
-  const onSubmit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setPending(true); setError(null); const form = new FormData(event.currentTarget); try { const row = await send('/api/tenant/workspaces/clients', { clientCode: form.get('clientCode'), displayName: form.get('displayName'), legalName: form.get('legalName') || null, industry: form.get('industry') || null, primaryEmail: form.get('primaryEmail') || null, primaryPhone: form.get('primaryPhone') || null, description: form.get('description') || null }); router.push(`/app/workspaces/clients/${String(row?.id)}`); router.refresh(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to create client'); setPending(false); } };
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setPending(true); setError(null); const form = new FormData(event.currentTarget); try { const row = await send('/api/tenant/workspaces/clients', { clientCode: form.get('clientCode'), displayName: form.get('displayName'), clientType: form.get('clientType'), legalName: form.get('legalName') || null, industry: form.get('industry') || null, primaryEmail: form.get('primaryEmail') || null, primaryPhone: form.get('primaryPhone') || null, description: form.get('description') || null }); router.push(`/app/workspaces/clients/${String(row?.id)}`); router.refresh(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to create client'); } finally { setPending(false); } };
   return <FormShell unified title="Add project client" subtitle="Create a project-delivery client. This does not create a Hire client.">
     <form onSubmit={onSubmit} className="grid gap-x-8 gap-y-6 sm:grid-cols-2">
       <label>
@@ -47,6 +49,7 @@ export function CreateClientForm() {
         <FormLabel required>Client code</FormLabel>
         <input name="clientCode" required className={inputClass} placeholder="ACME" />
       </label>
+      <label><FormLabel required>Client type</FormLabel><select name="clientType" required defaultValue="customer" className={inputClass}><option value="prospect">Prospect</option><option value="customer">Customer</option></select></label>
       <label><FormLabel>Legal name</FormLabel><input name="legalName" className={inputClass} /></label>
       <label><FormLabel>Industry</FormLabel><input name="industry" className={inputClass} /></label><label>
         <FormLabel>Primary email</FormLabel><input name="primaryEmail" type="email" className={inputClass} />
@@ -61,6 +64,32 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
   const [maxUnlockedStage, setMaxUnlockedStage] = useState(1);
   const [loadedManagers, setLoadedManagers] = useState<Option[]>(managers);
   const [managerVal, setManagerVal] = useState('');
+  const [currentEmployeeId, setCurrentEmployeeId] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
+  const formRef = useRef<HTMLFormElement | null>(null);
+  const projectMemberCandidates = apiBase.startsWith('/api/ess')
+    ? (currentEmployeeId ? loadedManagers.filter((item) => item.id !== currentEmployeeId) : [])
+    : loadedManagers;
+
+  useEffect(() => {
+    if (apiBase.startsWith('/api/ess')) {
+      void fetch('/api/ess/profile', { credentials: 'include' })
+        .then((res) => res.ok ? res.json() as Promise<{ profile?: { employeeId?: string } }> : null)
+        .then((result) => setCurrentEmployeeId(result?.profile?.employeeId ?? null))
+        .catch(() => setCurrentEmployeeId(null));
+    }
+  }, [apiBase]);
+
+  useEffect(() => {
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (!dirty || pending) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [dirty, pending]);
 
   useEffect(() => {
     if (managers && managers.length > 0) {
@@ -201,9 +230,12 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
     if (managerRequired || finalManagerId) {
       payload.managerEmployeeId = finalManagerId || null;
     }
+    payload.projectMemberEmployeeIds = form.getAll('projectMemberEmployeeIds');
     try {
       const row = await send(`${apiBase}/projects`, payload);
-      router.push(`${returnBase}/projects/${String(row?.id)}`);
+      setDirty(false);
+      const canOpenCreatedProject = !apiBase.startsWith('/api/ess') || currentEmployeeId === managerVal;
+      router.push(canOpenCreatedProject ? `${returnBase}/projects/${String(row?.id)}` : `${returnBase}/projects`);
       router.refresh();
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Unable to create project');
@@ -240,6 +272,7 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
 
   return (
     <div className="space-y-6 max-w-6xl mx-auto pb-12">
+      <Link href={`${returnBase}/projects`} onClick={(event) => { if (dirty && !pending) { event.preventDefault(); setDiscardOpen(true); } }} className="inline-flex items-center text-sm font-semibold text-blue-700 hover:underline">← Back to projects</Link>
       <PageHeader
         label="Workspaces"
         title="Create project"
@@ -425,7 +458,7 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
 
         {/* Right Column: Scrollable Card Sections */}
         <div className="md:col-span-3">
-          <form onSubmit={onSubmit} className="space-y-8">
+          <form ref={formRef} onSubmit={onSubmit} onInput={() => { setDirty(true); }} className="space-y-8">
             {/* Stage 1: Client Selection */}
             <div id="stage-1" className={getCardClass(1)}>
               <div className="flex items-center gap-3 border-b border-slate-100 pb-4 mb-5">
@@ -591,6 +624,13 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
                     Loading manager profile details...
                   </p>
                 )}
+                <div className="mt-6">
+                  <FormLabel>Project members</FormLabel>
+                  <p className="mt-1 text-xs text-slate-500">Selected employees are added to this project. Their active line-manager chain is added automatically.</p>
+                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
+                    {projectMemberCandidates.map((item) => <label key={item.id} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" name="projectMemberEmployeeIds" value={item.id} />{item.label}</label>)}
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -620,14 +660,15 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
           </form>
         </div>
       </div>
+      <ConfirmModal open={discardOpen} title="Discard project changes?" message="Your unsaved project changes will be lost." confirmLabel="Discard changes" confirmButtonClassName="btn-secondary text-rose-700" onCancel={() => { setDiscardOpen(false); }} onConfirm={() => { setDiscardOpen(false); router.push(`${returnBase}/projects`); }} />
     </div>
   );
 }
 
 export function CreateCategoryForm({ apiBase, returnBase, projectId }: { apiBase: string; returnBase: string; projectId: string }) {
   const router = useRouter(); const [error, setError] = useState<string | null>(null); const [pending, setPending] = useState(false);
-  const onSubmit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setPending(true); const form = new FormData(event.currentTarget); try { await send(`${apiBase}/projects/${projectId}/categories`, { name: form.get('name'), description: form.get('description') || null }); router.push(`${returnBase}/projects/${projectId}#categories`); router.refresh(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to create category'); setPending(false); } };
-  return <FormShell title="Add work category" subtitle="Create the activity classification used by this project's work-management tasks."><form onSubmit={onSubmit} className="space-y-5"><label><FormLabel required>Name</FormLabel><input name="name" required className={inputClass} /></label><label><FormLabel>Description or note</FormLabel><textarea name="description" rows={4} className={inputClass} /></label>{error ? <p className="text-sm text-rose-600">{error}</p> : null}<button disabled={pending} className={submitClass}>{pending ? 'Creating...' : 'Create category'}</button></form></FormShell>;
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => { event.preventDefault(); setPending(true); const form = new FormData(event.currentTarget); try { await send(`${apiBase}/projects/${projectId}/categories`, { name: form.get('name'), categoryType: form.get('categoryType'), description: form.get('description') || null }); router.push(`${returnBase}/projects/${projectId}#categories`); router.refresh(); } catch (caught) { setError(caught instanceof Error ? caught.message : 'Unable to create category'); setPending(false); } };
+  return <FormShell title="Add work category" subtitle="Create the activity classification used by this project's work-management tasks."><form onSubmit={onSubmit} className="space-y-5"><label><FormLabel required>Name</FormLabel><input name="name" required className={inputClass} /></label><label><FormLabel required>Category type</FormLabel><select name="categoryType" defaultValue="work" className={inputClass}><option value="presales">Presales</option><option value="work">Work</option></select></label><label><FormLabel>Description or note</FormLabel><textarea name="description" rows={4} className={inputClass} /></label>{error ? <p className="text-sm text-rose-600">{error}</p> : null}<button disabled={pending} className={submitClass}>{pending ? 'Creating...' : 'Create category'}</button></form></FormShell>;
 }
 
 export function AddMemberForm({ apiBase, returnBase, projectId, employees }: { apiBase: string; returnBase: string; projectId: string; employees: Option[] }) {

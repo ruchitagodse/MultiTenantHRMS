@@ -95,7 +95,11 @@ Representative HTTP surfaces:
 
 Tenant admin / HR UI surfaces:
 - `/app/exit/cases`
-- `/app/exit/cases/[exitCaseId]`
+
+Accepted interaction design:
+- `/app/exit/cases` is the primary case-management workspace.
+- The selected case’s details, retention decision, clearance, settlement, and documents open in side drawers from this workspace.
+- Separate full-page stage workspaces are not required for the current approved product design.
 
 ## 5. Business Rules
 - every exit case must be tenant-scoped
@@ -104,6 +108,7 @@ Tenant admin / HR UI surfaces:
 - confirmed last working day must be historically preserved once set, with audit on later changes
 - case-owner assignment must reference an active tenant member with permitted HR/admin authority
 - status progression must not bypass mandatory downstream obligations such as clearance, settlement, or required documents
+- the applicable document set is selected by normalized exit reason; all applicable documents are required by default, with only individually approved tenant-policy exceptions allowed
 - case notes are internal operational records and must not replace formal audit events
 - retention is required only for resignation; termination and absconding treat it as not applicable
 - exit-interview appointment, completion, and summary are applicable only to resignation

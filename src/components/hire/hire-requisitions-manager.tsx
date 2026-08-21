@@ -495,6 +495,13 @@ const RequisitionInterviewTimeline = ({ link }: { link: CandidateLink }) => (
 const defaultCommercialForPayroll = (payrollRelationship: string) =>
   (commercialOptionsByPayroll[payrollRelationship] ?? [])[0]?.value ?? 'commission_placement';
 
+const payrollRelationshipForCommercialModel = (commercialModel: string) =>
+  commercialModel === 'commission_placement'
+    ? 'client_payroll'
+    : commercialModel === 'none'
+      ? 'internal'
+      : 'agency_payroll_at_client';
+
 const normalizeCommercialForPayroll = (payrollRelationship: string, commercialModel: string) =>
   (commercialOptionsByPayroll[payrollRelationship] ?? []).some((option) => option.value === commercialModel)
     ? commercialModel
@@ -542,12 +549,7 @@ const applyClientBillingDefaultsToForm = (
   }
 
   const billing = client.billingConfig;
-  const payrollRelationship =
-    billing.defaultCommercialModel === 'commission_placement'
-      ? 'client_payroll'
-      : billing.defaultCommercialModel === 'none'
-        ? 'internal'
-        : 'agency_payroll_at_client';
+  const payrollRelationship = payrollRelationshipForCommercialModel(billing.defaultCommercialModel);
 
   return normalizeCommercialTermsForModel(
     {
@@ -730,6 +732,7 @@ export function HireRequisitionsManager() {
   const [filters, setFilters] = useState(emptyFilters);
   const [showConvertedRequirements, setShowConvertedRequirements] = useState(false);
   const [form, setForm] = useState(emptyForm);
+  const [showRequisitionValidation, setShowRequisitionValidation] = useState(false);
   const [skillIds, setSkillIds] = useState<string[]>([]);
   const [skillSearchQuery, setSkillSearchQuery] = useState('');
 
@@ -774,8 +777,9 @@ export function HireRequisitionsManager() {
 
   const selectedClient = referenceData.clients.find((client) => client.id === form.clientId);
   const selectedViewRequisition = requisitions.find((requisition) => requisition.id === viewRequisitionId) ?? null;
-  const requisitionFormErrors = getRequisitionFormValidation(form);
-  const requisitionFormHasErrors = hasRequisitionFormErrors(requisitionFormErrors);
+  const rawRequisitionFormErrors = getRequisitionFormValidation(form);
+  const requisitionFormErrors = showRequisitionValidation ? rawRequisitionFormErrors : {};
+  const requisitionFormHasErrors = hasRequisitionFormErrors(rawRequisitionFormErrors);
   const commercialRules = getCommercialRules(form.commercialModel);
   const availableRateBasisOptions = getRateBasisOptionsForModel(form.commercialModel);
   const openCount = requisitions.filter((req) => req.status === 'open').length;
@@ -882,6 +886,7 @@ export function HireRequisitionsManager() {
     setSpocContactIds([]);
     setRoundRows([emptyRound()]);
     setEditingRequisitionId(null);
+    setShowRequisitionValidation(false);
     setDrawerOpen(false);
     setSkillSearchQuery('');
   };
@@ -895,6 +900,7 @@ export function HireRequisitionsManager() {
     setSpocContactIds([]);
     setRoundRows(getClientDefaultRoundRows(clientId, ''));
     setEditingRequisitionId(null);
+    setShowRequisitionValidation(false);
     setStatusMessage(null);
     setError(null);
     setDrawerOpen(true);
@@ -947,6 +953,7 @@ export function HireRequisitionsManager() {
         : [emptyRound()]
     );
     setEditingRequisitionId(requisition.id);
+    setShowRequisitionValidation(false);
     setStatusMessage(null);
     setError(null);
     setViewRequisitionId(null);
@@ -1809,7 +1816,7 @@ export function HireRequisitionsManager() {
                 Close
               </button>
             </div>
-            <div className="mt-8 space-y-5">
+            <div className="mt-8 space-y-5" onBlurCapture={() => setShowRequisitionValidation(true)}>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 <FormLabel required>Stream</FormLabel>
                 <select value={form.hiringStream} onChange={(event) => { setHiringStream(event.target.value); }} className="control-input">
@@ -1877,20 +1884,6 @@ export function HireRequisitionsManager() {
                   ))}
                 </select>
               </label>
-              <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Role
-                <select
-                  value={form.roleId}
-                  onChange={(event) => { setForm({ ...form, roleId: event.target.value }); }}
-                  disabled={!form.roleFamilyId}
-                  className="control-input"
-                >
-                  <option value="">Not set</option>
-                  {referenceData.roles.filter((role) => role.roleFamilyId === form.roleFamilyId).map((role) => (
-                    <option key={role.id} value={role.id}>{role.name} ({role.code})</option>
-                  ))}
-                </select>
-              </label>
               <div className="grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                   Min experience years
@@ -1942,11 +1935,19 @@ export function HireRequisitionsManager() {
                     onChange={(event) => {
                       const payrollRelationship = event.target.value;
                       const commercialModel = normalizeCommercialForPayroll(payrollRelationship, form.commercialModel);
-                      setForm(normalizeCommercialTermsForModel({
+                      const nextForm = {
                         ...form,
                         payrollRelationship,
                         commercialModel
-                      }, commercialModel));
+                      };
+                      const defaultPayrollRelationship = selectedClient?.billingConfig
+                        ? payrollRelationshipForCommercialModel(selectedClient.billingConfig.defaultCommercialModel)
+                        : null;
+                      setForm(
+                        defaultPayrollRelationship === payrollRelationship
+                          ? applyClientBillingDefaultsToForm(nextForm, selectedClient)
+                          : normalizeCommercialTermsForModel(nextForm, commercialModel)
+                      );
                     }}
                     className="control-input"
                   >
@@ -1962,7 +1963,14 @@ export function HireRequisitionsManager() {
                   <FormLabel required>Commercial model</FormLabel>
                   <select
                     value={form.commercialModel}
-                    onChange={(event) => { setForm(normalizeCommercialTermsForModel(form, event.target.value)); }}
+                    onChange={(event) => {
+                      const commercialModel = event.target.value;
+                      setForm(
+                        selectedClient?.billingConfig?.defaultCommercialModel === commercialModel
+                          ? applyClientBillingDefaultsToForm({ ...form, commercialModel }, selectedClient)
+                          : normalizeCommercialTermsForModel(form, commercialModel)
+                      );
+                    }}
                     className="control-input"
                   >
                     {(commercialOptionsByPayroll[form.payrollRelationship] ?? []).map((option) => (

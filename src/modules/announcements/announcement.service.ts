@@ -1093,9 +1093,23 @@ export const listAnnouncements = async (
   const [announcements, total] = await Promise.all([
     prisma.announcement.findMany({
       where,
-      include: {
-        audiences: true,
-        attachments: true
+      select: {
+        id: true,
+        title: true,
+        subject: true,
+        announcementType: true,
+        status: true,
+        isActive: true,
+        publishAt: true,
+        publishedAt: true,
+        expiresAt: true,
+        createdAt: true,
+        updatedAt: true,
+        _count: {
+          select: {
+            attachments: true
+          }
+        }
       },
       orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }],
       skip,
@@ -1106,8 +1120,19 @@ export const listAnnouncements = async (
 
   return {
     announcements: announcements.map((item) => ({
-      ...serializeAnnouncement(item),
-      attachmentsCount: item.attachments.length
+      id: item.id,
+      title: item.title,
+      subject: item.subject,
+      announcementType: item.announcementType,
+      status: item.status,
+      isActive: item.isActive,
+      publishAt: item.publishAt?.toISOString() ?? null,
+      publishedAt: item.publishedAt?.toISOString() ?? null,
+      expiresAt: item.expiresAt?.toISOString() ?? null,
+      createdAt: item.createdAt.toISOString(),
+      updatedAt: item.updatedAt.toISOString(),
+      attachmentsCount: item._count.attachments,
+      audiences: []
     })),
     pagination: {
       page: parsed.page,

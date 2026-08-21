@@ -108,7 +108,7 @@ const baseInvoice = {
   clientId: 'client_1',
   invoiceNumber: 'HIR-2026-00002',
   invoiceDate: new Date('2026-07-14T00:00:00.000Z'),
-  dueDate: new Date('2026-08-13T00:00:00.000Z'),
+  dueDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
   subtotalInr: '100000',
   cgstInr: '0',
   sgstInr: '0',

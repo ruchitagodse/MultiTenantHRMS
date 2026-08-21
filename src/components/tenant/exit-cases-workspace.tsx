@@ -1,10 +1,12 @@
 "use client";
 
-import { useMemo, useState, useTransition, type ComponentProps, type ReactNode } from "react";
+import { useMemo, useState, useTransition, type ComponentProps } from "react";
 import Link from "next/link";
 import { ExitSettlementWorkspace } from "@/components/tenant/exit-settlement-workspace";
 import { ExitDocumentsWorkspace } from "@/components/tenant/exit-documents-workspace";
 import { ExitCaseDetailWorkspace } from "@/components/tenant/exit-case-detail-workspace";
+import { ExitWorkflowDrawer } from "@/components/tenant/exit-workflow-drawer";
+import { exitReasonOptions } from "@/modules/exit-cases/exit-reasons";
 import { formatDisplayDate } from "@/shared/config/date-display";
 import {
   PageHeader,
@@ -146,6 +148,8 @@ export function ExitCasesWorkspace({
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [initiateErrors, setInitiateErrors] = useState<Record<string, string>>({});
+  const [initiateFormError, setInitiateFormError] = useState<string | null>(null);
   const [caseErrors, setCaseErrors] = useState<Record<string, string>>({});
   const [activeClearanceTab, setActiveClearanceTab] = useState<'asset' | 'department' | 'access'>('asset');
   const [pending, startTransition] = useTransition();
@@ -176,6 +180,9 @@ export function ExitCasesWorkspace({
   );
   const [selectedCaseId, setSelectedCaseId] = useState<string | null>(null);
   const [clearance, setClearance] = useState<Clearance | null>(null);
+  const [clearanceError, setClearanceError] = useState<string | null>(null);
+  const [uploadingEvidenceItemId, setUploadingEvidenceItemId] = useState<string | null>(null);
+  const [clearanceUploadErrors, setClearanceUploadErrors] = useState<Record<string, string>>({});
   const [detailCase, setDetailCase] = useState<ExitCaseDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailInitialTab, setDetailInitialTab] = useState<'details' | 'notes' | 'sop'>('details');
@@ -217,13 +224,34 @@ export function ExitCasesWorkspace({
       clearance.departments.every((item) => item.status === "completed") &&
       clearance.accessItems.every((item) => item.isMandatory === false || item.status === "completed"),
   );
+  const activeClearanceUploadError = Object.values(clearanceUploadErrors).find(Boolean) ?? null;
+
+  const updateInitiateField = (field: keyof typeof form, value: string) => {
+    setForm((current) => ({ ...current, [field]: value }));
+    setInitiateErrors((current) => {
+      if (!current[field]) return current;
+      const next = { ...current };
+      delete next[field];
+      return next;
+    });
+  };
 
   const createCase = () => {
     setError(null);
+    setInitiateFormError(null);
     setNotice(null);
     const isAbsconding = form.exitReason === "absconding";
-    if (!form.employeeId || !form.exitReason || !(isAbsconding ? form.resignationDate : form.proposedLastWorkingDay)) {
-      setError(isAbsconding ? "Select an employee, exit type, and last-contact date." : "Select an employee, exit type, and proposed last working day.");
+    const validationErrors: Record<string, string> = {};
+    if (!form.employeeId) validationErrors.employeeId = "Select an employee.";
+    if (!form.exitReason) validationErrors.exitReason = "Select an exit type.";
+    if (!form.resignationDate) validationErrors.resignationDate = isAbsconding ? "Choose the last-contact date." : "Choose the date.";
+    if (!isAbsconding && !form.noticePeriodDays) validationErrors.noticePeriodDays = "Enter the notice period, including 0 if waived.";
+    if (!isAbsconding && !form.proposedLastWorkingDay) validationErrors.proposedLastWorkingDay = "Choose the proposed last working day.";
+    if (!isAbsconding && form.resignationDate && form.proposedLastWorkingDay && form.proposedLastWorkingDay < form.resignationDate) validationErrors.proposedLastWorkingDay = "Proposed last working day cannot be earlier than the resignation date.";
+    if (!isAbsconding && form.noticeTreatment === "early_release" && !form.earlyReleaseReason.trim()) validationErrors.earlyReleaseReason = "Enter the early-release reason.";
+    setInitiateErrors(validationErrors);
+    if (Object.keys(validationErrors).length > 0) {
+      setInitiateFormError("Complete the highlighted required fields before creating the exit case.");
       return;
     }
     startTransition(async () => {
@@ -262,7 +290,7 @@ export function ExitCasesWorkspace({
           "Exit case created. Confirm the last working day to begin the downstream workflow.",
         );
       } catch (requestError) {
-        setError(
+        setInitiateFormError(
           requestError instanceof Error
             ? requestError.message
             : "Unable to create exit case.",
@@ -369,7 +397,7 @@ export function ExitCasesWorkspace({
     note?: string,
   ) => {
     if (!selectedCaseId) return;
-    setError(null);
+    setClearanceError(null);
     setNotice(null);
     startTransition(async () => {
       try {
@@ -382,7 +410,7 @@ export function ExitCasesWorkspace({
         );
         await loadClearance(selectedCaseId);
       } catch (requestError) {
-        setError(
+        setClearanceError(
           requestError instanceof Error
             ? requestError.message
             : "Unable to update clearance.",
@@ -397,48 +425,37 @@ export function ExitCasesWorkspace({
     file: File
   ) => {
     if (!selectedCaseId) return;
-    setError(null);
+    setClearanceUploadErrors({});
     setNotice(null);
+    setUploadingEvidenceItemId(itemId);
     startTransition(async () => {
       try {
         const form = new FormData();
         form.append('file', file);
-        form.append('title', `Evidence - ${action} - ${itemId}`);
-        form.append('description', `Clearance evidence for exit case ${selectedCaseId}`);
-        form.append('visibleToEmployee', 'false');
-        form.append('documentKind', 'exit');
+        form.append('action', 'evidence');
+        form.append('itemType', action);
+        form.append('itemId', itemId);
 
-        const response = await fetch('/api/tenant/hr-documents', {
+        const response = await fetch(`/api/tenant/exit/cases/${selectedCaseId}/clearance`, {
           method: 'POST',
           credentials: 'include',
           body: form
         });
-        const created = await response.json();
-        if (!response.ok) throw new Error(created?.error?.message ?? 'Upload failed');
-
-        await requestJson(
-          `/api/tenant/exit/cases/${selectedCaseId}/clearance`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              action: 'evidence',
-              id: itemId,
-              status: action,
-              documentId: created.document.id
-            })
-          }
-        );
+        const result = await response.json();
+        if (!response.ok) throw new Error(result?.error?.message ?? 'Upload failed');
         setNotice("Evidence uploaded successfully.");
         await loadClearance(selectedCaseId);
       } catch (uploadError) {
-        setError(uploadError instanceof Error ? uploadError.message : "Unable to upload evidence.");
+        setClearanceUploadErrors((current) => ({ ...current, [itemId]: uploadError instanceof Error ? uploadError.message : "Unable to upload evidence." }));
+      } finally {
+        setUploadingEvidenceItemId(null);
       }
     });
   };
 
   const deallocateClearanceAsset = (id: string, note: string) => {
     if (!selectedCaseId) return;
-    setError(null);
+    setClearanceError(null);
     setNotice(null);
     startTransition(async () => {
       try {
@@ -446,14 +463,14 @@ export function ExitCasesWorkspace({
         setNotice("Asset deallocated and made available.");
         await loadClearance(selectedCaseId);
       } catch (requestError) {
-        setError(requestError instanceof Error ? requestError.message : "Unable to deallocate asset.");
+        setClearanceError(requestError instanceof Error ? requestError.message : "Unable to deallocate asset.");
       }
     });
   };
 
   const completeClearance = () => {
     if (!selectedCaseId) return;
-    setError(null);
+    setClearanceError(null);
     setNotice(null);
     startTransition(async () => {
       try {
@@ -473,7 +490,7 @@ export function ExitCasesWorkspace({
           "Clearance completed. The exit case is ready for final-settlement approval.",
         );
       } catch (requestError) {
-        setError(
+        setClearanceError(
           requestError instanceof Error
             ? requestError.message
             : "Clearance cannot be completed yet.",
@@ -550,15 +567,15 @@ export function ExitCasesWorkspace({
             title="Initiate exit case"
             description="This creates the operational case; it does not complete settlement or change asset history."
           >
+          {initiateFormError ? <div className="feedback-error mb-4" role="alert">{initiateFormError}</div> : null}
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm">
-              Employee
+              <span>Employee <span className="text-red-600">*</span></span>
               <select
-                className="control-input"
+                className={`control-input ${initiateErrors.employeeId ? "border-red-500" : ""}`}
                 value={form.employeeId}
-                onChange={(event) =>
-                  setForm({ ...form, employeeId: event.target.value })
-                }
+                aria-invalid={Boolean(initiateErrors.employeeId)}
+                onChange={(event) => updateInitiateField("employeeId", event.target.value)}
               >
                 <option value="">Select employee</option>
                 {employees.map((employee) => (
@@ -568,48 +585,56 @@ export function ExitCasesWorkspace({
                   </option>
                 ))}
               </select>
+              {initiateErrors.employeeId ? <span className="text-xs text-red-600">{initiateErrors.employeeId}</span> : null}
             </label>
             <label className="grid gap-2 text-sm">
-              Exit type
+              <span>Exit type <span className="text-red-600">*</span></span>
               <select
-                className="control-input"
+                className={`control-input ${initiateErrors.exitReason ? "border-red-500" : ""}`}
                 value={form.exitReason}
-                onChange={(event) =>
-                  setForm({ ...form, exitReason: event.target.value })
-                }
-              ><option value="">Select exit type</option><option value="resignation">Resignation</option><option value="termination">Termination</option><option value="absconding">Absconding</option></select>
+                aria-invalid={Boolean(initiateErrors.exitReason)}
+                onChange={(event) => updateInitiateField("exitReason", event.target.value)}
+              ><option value="">Select exit type</option>{exitReasonOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+              {initiateErrors.exitReason ? <span className="text-xs text-red-600">{initiateErrors.exitReason}</span> : null}
             </label>
             <label className="grid gap-2 text-sm">
-              {form.exitReason === "termination" ? "Termination effective date" : form.exitReason === "absconding" ? "Absconding / last-contact date" : "Resignation date"}
+              <span>{form.exitReason === "termination" ? "Termination effective date" : form.exitReason === "absconding" ? "Absconding / last-contact date" : "Resignation date"} <span className="text-red-600">*</span></span>
               <input
-                className="control-input"
+                className={`control-input ${initiateErrors.resignationDate ? "border-red-500" : ""}`}
                 type="date"
                 value={form.resignationDate}
-                onChange={(event) => setForm({ ...form, resignationDate: event.target.value })}
+                aria-invalid={Boolean(initiateErrors.resignationDate)}
+                onChange={(event) => updateInitiateField("resignationDate", event.target.value)}
               />
+              {initiateErrors.resignationDate ? <span className="text-xs text-red-600">{initiateErrors.resignationDate}</span> : null}
             </label>
             {form.exitReason !== "absconding" ? <label className="grid gap-2 text-sm">
-              Notice period (days)
+              <span>Notice period (days) <span className="text-red-600">*</span></span>
               <input
-                className="control-input"
+                className={`control-input ${initiateErrors.noticePeriodDays ? "border-red-500" : ""}`}
                 type="number"
                 min="0"
                 max="730"
                 value={form.noticePeriodDays}
-                onChange={(event) => setForm({ ...form, noticePeriodDays: event.target.value })}
+                aria-invalid={Boolean(initiateErrors.noticePeriodDays)}
+                onChange={(event) => updateInitiateField("noticePeriodDays", event.target.value)}
               />
+              {initiateErrors.noticePeriodDays ? <span className="text-xs text-red-600">{initiateErrors.noticePeriodDays}</span> : null}
             </label> : null}
             {form.exitReason !== "absconding" ? <label className="grid gap-2 text-sm">
-              Proposed last working day
+              <span>Proposed last working day <span className="text-red-600">*</span></span>
               <input
-                className="control-input"
+                className={`control-input ${initiateErrors.proposedLastWorkingDay ? "border-red-500" : ""}`}
                 type="date"
+                min={form.resignationDate || undefined}
                 value={form.proposedLastWorkingDay}
-                onChange={(event) => setForm({ ...form, proposedLastWorkingDay: event.target.value })}
+                aria-invalid={Boolean(initiateErrors.proposedLastWorkingDay)}
+                onChange={(event) => updateInitiateField("proposedLastWorkingDay", event.target.value)}
               />
+              {initiateErrors.proposedLastWorkingDay ? <span className="text-xs text-red-600">{initiateErrors.proposedLastWorkingDay}</span> : null}
             </label> : null}
             {form.exitReason !== "absconding" ? <label className="grid gap-2 text-sm">Notice treatment<select className="control-input" value={form.noticeTreatment} onChange={(event) => setForm({ ...form, noticeTreatment: event.target.value, earlyReleaseReason: event.target.value === "early_release" ? form.earlyReleaseReason : "" })}><option value="normal">Normal notice</option><option value="early_release">Early release</option><option value="waived">Notice waived</option><option value="extended">Extended notice</option></select></label> : null}
-            {form.exitReason !== "absconding" && form.noticeTreatment === "early_release" ? <label className="grid gap-2 text-sm md:col-span-2">Early release reason<textarea className="control-input min-h-20" value={form.earlyReleaseReason} onChange={(event) => setForm({ ...form, earlyReleaseReason: event.target.value })} placeholder="Reason for early release and approval context" /></label> : null}
+            {form.exitReason !== "absconding" && form.noticeTreatment === "early_release" ? <label className="grid gap-2 text-sm md:col-span-2"><span>Early release reason <span className="text-red-600">*</span></span><textarea className={`control-input min-h-20 ${initiateErrors.earlyReleaseReason ? "border-red-500" : ""}`} value={form.earlyReleaseReason} aria-invalid={Boolean(initiateErrors.earlyReleaseReason)} onChange={(event) => updateInitiateField("earlyReleaseReason", event.target.value)} placeholder="Reason for early release and approval context" />{initiateErrors.earlyReleaseReason ? <span className="text-xs text-red-600">{initiateErrors.earlyReleaseReason}</span> : null}</label> : null}
             <label className="grid gap-2 text-sm">
               Internal remarks
               <textarea
@@ -765,6 +790,7 @@ export function ExitCasesWorkspace({
                               disabled={pending}
                               onClick={() => {
                                 setSelectedCaseId(entry.id);
+                                setClearanceError(null);
                                 setCaseErrors((current) => ({ ...current, [entry.id]: "" }));
                                 setDrawer("clearance");
                                 void loadClearance(entry.id).catch((loadError) =>
@@ -832,6 +858,7 @@ export function ExitCasesWorkspace({
               description="Complete every mandatory recovery, department no-dues, and access deprovision step before final settlement."
             >
               <div className="space-y-4">
+                {clearanceError ? <div className="feedback-error" role="alert">{clearanceError}</div> : null}
                 <div className="surface-card p-2 rounded-xl flex flex-wrap gap-2 border border-[color:var(--border)] mb-4" role="tablist">
                   <button
                     type="button"
@@ -869,6 +896,8 @@ export function ExitCasesWorkspace({
                       items={clearance.assets}
                       action="asset"
                       pending={pending}
+                      uploadingEvidenceItemId={uploadingEvidenceItemId}
+                      uploadErrors={clearanceUploadErrors}
                       onComplete={updateClearanceItem}
                       onUploadEvidence={uploadClearanceEvidence}
                       onDeallocate={deallocateClearanceAsset}
@@ -884,6 +913,8 @@ export function ExitCasesWorkspace({
                       items={clearance.departments}
                       action="department"
                       pending={pending}
+                      uploadingEvidenceItemId={uploadingEvidenceItemId}
+                      uploadErrors={clearanceUploadErrors}
                       onComplete={updateClearanceItem}
                       onUploadEvidence={uploadClearanceEvidence}
                       onDeallocate={deallocateClearanceAsset}
@@ -899,6 +930,8 @@ export function ExitCasesWorkspace({
                       items={clearance.accessItems}
                       action="access"
                       pending={pending}
+                      uploadingEvidenceItemId={uploadingEvidenceItemId}
+                      uploadErrors={clearanceUploadErrors}
                       onComplete={updateClearanceItem}
                       onUploadEvidence={uploadClearanceEvidence}
                       onDeallocate={deallocateClearanceAsset}
@@ -930,6 +963,8 @@ export function ExitCasesWorkspace({
               </div>
             ) : null}
           </aside>
+          {uploadingEvidenceItemId ? <div className="fixed bottom-6 right-6 z-[60] flex items-center gap-2 rounded-lg border border-blue-100 bg-white px-4 py-3 text-sm font-medium text-blue-800 shadow-lg" role="status"><span className="size-4 animate-spin rounded-full border-2 border-blue-200 border-t-blue-700" aria-hidden="true" />Uploading evidence file… Please wait.</div> : null}
+          {activeClearanceUploadError ? <div className="fixed bottom-6 right-6 z-[60] max-w-md rounded-lg border border-red-200 bg-white px-4 py-3 text-sm text-red-800 shadow-lg" role="alert">{activeClearanceUploadError}</div> : null}
         </div>
       ) : null}
       {drawer === "settlement" && selectedCaseId ? (
@@ -942,15 +977,13 @@ export function ExitCasesWorkspace({
   );
 }
 
-function ExitWorkflowDrawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  return <div className="fixed inset-0 z-50 bg-slate-950/20 p-3 sm:p-6" onClick={onClose}><aside className="ml-auto h-full w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-4 shadow-2xl sm:p-6" role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()}><div className="mb-4 flex items-center justify-between"><h2 className="text-lg font-semibold text-slate-900">{title}</h2><button type="button" className="btn-secondary" onClick={onClose}>Close</button></div>{children}</aside></div>;
-}
-
 function ClearanceTable({
   title,
   items,
   action,
   pending,
+  uploadingEvidenceItemId,
+  uploadErrors,
   onComplete,
   onUploadEvidence,
   onDeallocate,
@@ -961,6 +994,8 @@ function ClearanceTable({
   items: ClearanceItem[];
   action: "asset" | "department" | "access";
   pending: boolean;
+  uploadingEvidenceItemId: string | null;
+  uploadErrors: Record<string, string>;
   onComplete: (action: "asset" | "department" | "access", id: string, status?: string, note?: string) => void;
   onUploadEvidence: (action: "asset" | "department" | "access", id: string, file: File) => void;
   onDeallocate: (id: string, note: string) => void;
@@ -968,13 +1003,13 @@ function ClearanceTable({
   renderLabel: (item: ClearanceItem) => string;
 }) {
   if (action === "department") {
-    return <DepartmentNoDuesCards items={items} pending={pending} onComplete={onComplete} onUploadEvidence={onUploadEvidence} renderLabel={renderLabel} />;
+    return <DepartmentNoDuesCards items={items} pending={pending} uploadingEvidenceItemId={uploadingEvidenceItemId} uploadErrors={uploadErrors} onComplete={onComplete} onUploadEvidence={onUploadEvidence} renderLabel={renderLabel} />;
   }
   if (action === "access") {
-    return <AccessDeprovisionCards items={items} pending={pending} onComplete={onComplete} onUploadEvidence={onUploadEvidence} renderLabel={renderLabel} />;
+    return <AccessDeprovisionCards items={items} pending={pending} uploadingEvidenceItemId={uploadingEvidenceItemId} uploadErrors={uploadErrors} onComplete={onComplete} onUploadEvidence={onUploadEvidence} renderLabel={renderLabel} />;
   }
   if (action === "asset") {
-    return <AssetRecoveryCards items={items} pending={pending} onComplete={onComplete} onUploadEvidence={onUploadEvidence} onDeallocate={onDeallocate} renderLabel={renderLabel} />;
+    return <AssetRecoveryCards items={items} pending={pending} uploadingEvidenceItemId={uploadingEvidenceItemId} uploadErrors={uploadErrors} onComplete={onComplete} onUploadEvidence={onUploadEvidence} onDeallocate={onDeallocate} renderLabel={renderLabel} />;
   }
   return (
     <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
@@ -995,22 +1030,22 @@ function ClearanceTable({
   );
 }
 
-function DepartmentNoDuesCards({ items, pending, onComplete, onUploadEvidence, renderLabel }: Pick<Parameters<typeof ClearanceTable>[0], 'items' | 'pending' | 'onComplete' | 'onUploadEvidence' | 'renderLabel'>) {
-  return <div className="space-y-4">{items.map((item) => <DepartmentNoDuesCard key={item.id} item={item} pending={pending} onComplete={onComplete} onUploadEvidence={onUploadEvidence} renderLabel={renderLabel} />)}</div>;
+function DepartmentNoDuesCards({ items, pending, uploadingEvidenceItemId, uploadErrors, onComplete, onUploadEvidence, renderLabel }: Pick<Parameters<typeof ClearanceTable>[0], 'items' | 'pending' | 'uploadingEvidenceItemId' | 'uploadErrors' | 'onComplete' | 'onUploadEvidence' | 'renderLabel'>) {
+  return <div className="space-y-4">{items.map((item) => <DepartmentNoDuesCard key={item.id} item={item} pending={pending} isUploading={uploadingEvidenceItemId === item.id} uploadError={uploadErrors[item.id]} onComplete={onComplete} onUploadEvidence={onUploadEvidence} renderLabel={renderLabel} />)}</div>;
 }
 
-function DepartmentNoDuesCard({ item, pending, onComplete, onUploadEvidence, renderLabel }: { item: ClearanceItem; pending: boolean; onComplete: (action: "asset" | "department" | "access", id: string, status?: string, note?: string) => void; onUploadEvidence: (action: "asset" | "department" | "access", id: string, file: File) => void; renderLabel: (item: ClearanceItem) => string }) {
+function DepartmentNoDuesCard({ item, pending, isUploading, uploadError, onComplete, onUploadEvidence, renderLabel }: { item: ClearanceItem; pending: boolean; isUploading: boolean; uploadError?: string; onComplete: (action: "asset" | "department" | "access", id: string, status?: string, note?: string) => void; onUploadEvidence: (action: "asset" | "department" | "access", id: string, file: File) => void; renderLabel: (item: ClearanceItem) => string }) {
   const [note, setNote] = useState(item.note ?? '');
   const evidence = item.evidence ?? (item.document ? [{ id: item.document.id, document: item.document }] : []);
   const completed = item.status === 'completed';
   return <article className="rounded-xl border border-[color:var(--border)] bg-white p-5 shadow-sm"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-base font-semibold capitalize text-slate-900">{renderLabel(item)}</h3><p className="mt-1 text-sm leading-6 text-[color:var(--text-muted)]">{item.departmentKey ? departmentNoDuesTips[item.departmentKey] ?? 'Confirm there are no pending obligations owned by this department.' : 'Confirm there are no pending obligations owned by this department.'}</p></div><span className={completed ? 'status-pill-success' : item.status === 'blocked' ? 'status-pill-danger' : 'status-pill-warning'}>{labels[item.status] ?? item.status.replaceAll('_', ' ')}</span></div><div className="mt-4 grid gap-4 md:grid-cols-[1fr_auto]"><div><p className="text-sm font-medium text-slate-800">Evidence</p>{evidence.length ? <div className="mt-1 space-y-1">{evidence.map((entry, index) => <a key={entry.id} href={entry.document.fileUrl} target="_blank" rel="noreferrer" className="block text-sm font-medium text-emerald-700 hover:underline">Evidence {index + 1}: {entry.document.fileName}</a>)}</div> : <p className="mt-1 text-sm text-slate-500">No evidence attached.</p>}<label className="mt-2 inline-block cursor-pointer text-sm font-semibold text-[color:var(--brand)] hover:underline">Attach file<input type="file" className="hidden" disabled={pending} onChange={(event) => { const file = event.target.files?.[0]; if (file) onUploadEvidence('department', item.id, file); }} /></label></div><button type="button" className="btn-primary self-end" disabled={pending || completed} onClick={() => onComplete('department', item.id, 'completed', note)}>{completed ? 'Completed' : 'Mark complete'}</button></div><label className="mt-4 grid gap-2 text-sm font-medium text-slate-800">Note<textarea aria-label={`Note for ${renderLabel(item)}`} value={note} onChange={(event) => setNote(event.target.value)} disabled={pending} rows={3} placeholder="Add a note" className="control-input text-sm" /></label><button type="button" className="mt-2 text-sm font-semibold text-[color:var(--brand)] hover:underline" disabled={pending} onClick={() => onComplete('department', item.id, item.status, note)}>Save note</button></article>;
 }
 
-function AccessDeprovisionCards({ items, pending, onComplete, onUploadEvidence, renderLabel }: Pick<Parameters<typeof ClearanceTable>[0], 'items' | 'pending' | 'onComplete' | 'onUploadEvidence' | 'renderLabel'>) {
-  return <div className="space-y-4">{items.map((item) => <AccessDeprovisionCard key={item.id} item={item} pending={pending} onComplete={onComplete} onUploadEvidence={onUploadEvidence} renderLabel={renderLabel} />)}</div>;
+function AccessDeprovisionCards({ items, pending, uploadingEvidenceItemId, uploadErrors, onComplete, onUploadEvidence, renderLabel }: Pick<Parameters<typeof ClearanceTable>[0], 'items' | 'pending' | 'uploadingEvidenceItemId' | 'uploadErrors' | 'onComplete' | 'onUploadEvidence' | 'renderLabel'>) {
+  return <div className="space-y-4">{items.map((item) => <AccessDeprovisionCard key={item.id} item={item} pending={pending} isUploading={uploadingEvidenceItemId === item.id} uploadError={uploadErrors[item.id]} onComplete={onComplete} onUploadEvidence={onUploadEvidence} renderLabel={renderLabel} />)}</div>;
 }
 
-function AccessDeprovisionCard({ item, pending, onComplete, onUploadEvidence, renderLabel }: { item: ClearanceItem; pending: boolean; onComplete: (action: "asset" | "department" | "access", id: string, status?: string, note?: string) => void; onUploadEvidence: (action: "asset" | "department" | "access", id: string, file: File) => void; renderLabel: (item: ClearanceItem) => string }) {
+function AccessDeprovisionCard({ item, pending, isUploading, uploadError, onComplete, onUploadEvidence, renderLabel }: { item: ClearanceItem; pending: boolean; isUploading: boolean; uploadError?: string; onComplete: (action: "asset" | "department" | "access", id: string, status?: string, note?: string) => void; onUploadEvidence: (action: "asset" | "department" | "access", id: string, file: File) => void; renderLabel: (item: ClearanceItem) => string }) {
   const [note, setNote] = useState(item.note ?? '');
   const evidence = item.evidence ?? (item.document ? [{ id: item.document.id, document: item.document }] : []);
   const completed = item.status === 'completed';
@@ -1018,11 +1053,11 @@ function AccessDeprovisionCard({ item, pending, onComplete, onUploadEvidence, re
   return <article className="rounded-xl border border-[color:var(--border)] bg-white p-5 shadow-sm"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="text-base font-semibold capitalize text-slate-900">{renderLabel(item)}</h3>{item.isMandatory === false ? <p className="mt-1 text-sm text-slate-500">Optional access item</p> : null}<p className="mt-2 text-sm leading-6 text-[color:var(--text-muted)]">{details}</p></div><span className={completed ? 'status-pill-success' : item.status === 'blocked' ? 'status-pill-danger' : 'status-pill-warning'}>{labels[item.status] ?? item.status.replaceAll('_', ' ')}</span></div><div className="mt-4 grid gap-4 md:grid-cols-[1fr_auto]"><div><p className="text-sm font-medium text-slate-800">Evidence</p>{evidence.length ? <div className="mt-1 space-y-1">{evidence.map((entry, index) => <a key={entry.id} href={entry.document.fileUrl} target="_blank" rel="noreferrer" className="block text-sm font-medium text-emerald-700 hover:underline">Evidence {index + 1}: {entry.document.fileName}</a>)}</div> : <p className="mt-1 text-sm text-slate-500">No evidence attached.</p>}<label className="mt-2 inline-block cursor-pointer text-sm font-semibold text-[color:var(--brand)] hover:underline">Attach file<input type="file" className="hidden" disabled={pending} onChange={(event) => { const file = event.target.files?.[0]; if (file) onUploadEvidence('access', item.id, file); }} /></label></div><button type="button" className="btn-primary self-end" disabled={pending || completed} onClick={() => onComplete('access', item.id, 'completed', note)}>{completed ? 'Completed' : 'Mark complete'}</button></div><label className="mt-4 grid gap-2 text-sm font-medium text-slate-800">Note<textarea aria-label={`Note for ${renderLabel(item)}`} value={note} onChange={(event) => setNote(event.target.value)} disabled={pending} rows={3} placeholder="Add a note" className="control-input text-sm" /></label><button type="button" className="mt-2 text-sm font-semibold text-[color:var(--brand)] hover:underline" disabled={pending} onClick={() => onComplete('access', item.id, item.status, note)}>Save note</button></article>;
 }
 
-function AssetRecoveryCards({ items, pending, onComplete, onUploadEvidence, onDeallocate, renderLabel }: Pick<Parameters<typeof ClearanceTable>[0], 'items' | 'pending' | 'onComplete' | 'onUploadEvidence' | 'onDeallocate' | 'renderLabel'>) {
-  return <div className="space-y-4">{items.map((item) => <AssetRecoveryCard key={item.id} item={item} pending={pending} onComplete={onComplete} onUploadEvidence={onUploadEvidence} onDeallocate={onDeallocate} renderLabel={renderLabel} />)}</div>;
+function AssetRecoveryCards({ items, pending, uploadingEvidenceItemId, uploadErrors, onComplete, onUploadEvidence, onDeallocate, renderLabel }: Pick<Parameters<typeof ClearanceTable>[0], 'items' | 'pending' | 'uploadingEvidenceItemId' | 'uploadErrors' | 'onComplete' | 'onUploadEvidence' | 'onDeallocate' | 'renderLabel'>) {
+  return <div className="space-y-4">{items.map((item) => <AssetRecoveryCard key={item.id} item={item} pending={pending} isUploading={uploadingEvidenceItemId === item.id} uploadError={uploadErrors[item.id]} onComplete={onComplete} onUploadEvidence={onUploadEvidence} onDeallocate={onDeallocate} renderLabel={renderLabel} />)}</div>;
 }
 
-function AssetRecoveryCard({ item, pending, onComplete, onUploadEvidence, onDeallocate, renderLabel }: { item: ClearanceItem; pending: boolean; onComplete: (action: "asset" | "department" | "access", id: string, status?: string, note?: string) => void; onUploadEvidence: (action: "asset" | "department" | "access", id: string, file: File) => void; onDeallocate: (id: string, note: string) => void; renderLabel: (item: ClearanceItem) => string }) {
+function AssetRecoveryCard({ item, pending, isUploading, uploadError, onComplete, onUploadEvidence, onDeallocate, renderLabel }: { item: ClearanceItem; pending: boolean; isUploading: boolean; uploadError?: string; onComplete: (action: "asset" | "department" | "access", id: string, status?: string, note?: string) => void; onUploadEvidence: (action: "asset" | "department" | "access", id: string, file: File) => void; onDeallocate: (id: string, note: string) => void; renderLabel: (item: ClearanceItem) => string }) {
   const [note, setNote] = useState(item.recoveryNote ?? item.note ?? '');
   const evidence = item.evidence ?? (item.document ? [{ id: item.document.id, document: item.document }] : []);
   const completed = item.status === 'completed';
@@ -1037,149 +1072,4 @@ function ClearanceTableRow({ item, action, pending, onComplete, onUploadEvidence
   const detail = item.allocation ? `Code ${item.allocation.asset.assetCode} · Allocated ${displayDate(item.allocation.allocationDate)} · Condition ${item.allocation.asset.conditionStatus.replaceAll('_', ' ')}` : action === 'access' && item.systemKey === 'hrms_attendance' ? 'Mark this row complete to disable the employee HRMS login and attendance access.' : action === 'department' && item.departmentKey ? departmentNoDuesTips[item.departmentKey] ?? 'Confirm there are no pending obligations owned by this department.' : 'Record the clearance outcome for this item.';
   const assetIsDeallocated = action === 'asset' && item.allocation?.status !== 'active';
   return <tr className="align-top text-slate-700"><td className="border-b border-slate-200 px-3 py-4 font-semibold text-slate-900"><p className="capitalize">{renderLabel(item)}</p>{item.isMandatory === false ? <p className="mt-1 font-normal text-slate-500">Optional</p> : null}</td><td className="min-w-56 border-b border-slate-200 px-3 py-4 leading-5 text-[color:var(--text-muted)]">{detail}</td><td className="min-w-44 border-b border-slate-200 px-3 py-4">{evidence.length ? <div className="space-y-1">{evidence.map((entry, index) => <a key={entry.id} href={entry.document.fileUrl} target="_blank" rel="noreferrer" className="block font-semibold text-emerald-700 hover:underline">Evidence {index + 1}: {entry.document.fileName}</a>)}</div> : <span className="text-slate-500">Not attached</span>}<label className="mt-2 block cursor-pointer font-medium text-[color:var(--brand)] hover:underline">Attach another file<input type="file" className="hidden" disabled={pending} onChange={(event) => { const file = event.target.files?.[0]; if (file) onUploadEvidence(action, item.id, file); }} /></label></td><td className="min-w-52 border-b border-slate-200 px-3 py-4"><textarea aria-label={`Note for ${renderLabel(item)}`} value={note} onChange={(event) => setNote(event.target.value)} disabled={pending} rows={3} placeholder="Add a note" className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-[color:var(--brand)]" /><button type="button" className="mt-2 font-semibold text-[color:var(--brand)] hover:underline" disabled={pending} onClick={() => onComplete(action, item.id, item.status, note)}>Save note</button></td><td className="border-b border-slate-200 px-3 py-4"><span className={item.status === 'completed' ? 'font-semibold text-emerald-700' : item.status === 'blocked' ? 'font-semibold text-red-700' : 'font-semibold text-slate-600'}>{labels[item.status] ?? item.status.replaceAll('_', ' ')}</span></td><td className="border-b border-slate-200 px-3 py-4"><div className="flex flex-col items-start gap-2">{action === 'asset' ? assetIsDeallocated ? <span className="font-semibold text-emerald-700">Asset available</span> : <button type="button" className="btn-secondary whitespace-nowrap text-xs" disabled={pending} onClick={() => onDeallocate(item.id, note)}>Deallocate asset</button> : null}{item.status === 'completed' ? <span className="font-semibold text-emerald-700">Completed</span> : <><button type="button" className="btn-secondary whitespace-nowrap text-xs" disabled={pending} onClick={() => onComplete(action, item.id, 'completed', note)}>Mark complete</button>{allowNotApplicable ? <button type="button" className="text-xs font-semibold text-slate-600 underline" disabled={pending} onClick={() => { const reason = window.prompt('Reason this item is not applicable for the absconding case:'); if (reason?.trim()) onComplete(action, item.id, 'not_applicable', reason.trim()); }}>Not applicable</button> : null}</>}</div></td></tr>;
-}
-
-function LegacyClearanceTableRow({ item, action, pending, onComplete, onUploadEvidence, renderLabel }: { item: ClearanceItem; action: "asset" | "department" | "access"; pending: boolean; onComplete: (action: "asset" | "department" | "access", id: string, status?: string, note?: string) => void; onUploadEvidence: (action: "asset" | "department" | "access", id: string, file: File) => void; renderLabel: (item: ClearanceItem) => string }) {
-  const [note, setNote] = useState(item.note ?? item.recoveryNote ?? '');
-  const detail = item.allocation ? `Code ${item.allocation.asset.assetCode} · Allocated ${displayDate(item.allocation.allocationDate)} · Condition ${item.allocation.asset.conditionStatus.replaceAll('_', ' ')}` : action === 'department' && item.departmentKey ? departmentNoDuesTips[item.departmentKey] ?? 'Confirm there are no pending obligations owned by this department.' : 'Record the clearance outcome for this item.';
-  return <tr className="align-top text-slate-700"><td className="border-b border-slate-200 px-3 py-4 font-semibold text-slate-900"><p className="capitalize">{renderLabel(item)}</p>{item.isMandatory === false ? <p className="mt-1 font-normal text-slate-500">Optional</p> : null}</td><td className="min-w-56 border-b border-slate-200 px-3 py-4 leading-5 text-[color:var(--text-muted)]">{detail}</td><td className="min-w-40 border-b border-slate-200 px-3 py-4">{item.document ? <a href={item.document.fileUrl} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 hover:underline">View evidence</a> : <span className="text-slate-500">Not attached</span>}<label className="mt-2 block cursor-pointer font-medium text-[color:var(--brand)] hover:underline">Attach file<input type="file" className="hidden" disabled={pending} onChange={(event) => { const file = event.target.files?.[0]; if (file) onUploadEvidence(action, item.id, file); }} /></label></td><td className="min-w-52 border-b border-slate-200 px-3 py-4"><textarea aria-label={`Note for ${renderLabel(item)}`} value={note} onChange={(event) => setNote(event.target.value)} disabled={pending} rows={3} placeholder="Add a note" className="w-full rounded-md border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-[color:var(--brand)]" /><button type="button" className="mt-2 font-semibold text-[color:var(--brand)] hover:underline" disabled={pending} onClick={() => onComplete(action, item.id, item.status, note)}>Save note</button></td><td className="border-b border-slate-200 px-3 py-4"><span className={item.status === 'completed' ? 'font-semibold text-emerald-700' : item.status === 'blocked' ? 'font-semibold text-red-700' : 'font-semibold text-slate-600'}>{labels[item.status] ?? item.status.replaceAll('_', ' ')}</span></td><td className="border-b border-slate-200 px-3 py-4">{item.status === 'completed' ? <span className="font-semibold text-emerald-700">Completed</span> : <button type="button" className="btn-secondary whitespace-nowrap text-xs" disabled={pending} onClick={() => onComplete(action, item.id, 'completed', note)}>Mark complete</button>}</td></tr>;
-}
-
-function LegacyClearanceTable({
-  title,
-  items,
-  action,
-  pending,
-  onComplete,
-  onUploadEvidence,
-  renderLabel,
-}: {
-  title: string;
-  items: ClearanceItem[];
-  action: "asset" | "department" | "access";
-  pending: boolean;
-  onComplete: (action: "asset" | "department" | "access", id: string, status?: string, note?: string) => void;
-  onUploadEvidence: (action: "asset" | "department" | "access", id: string, file: File) => void;
-  renderLabel: (item: ClearanceItem) => string;
-}) {
-  const details = (item: ClearanceItem) => {
-    if (item.allocation) {
-      const asset = item.allocation.asset;
-      return <><p>Code {asset.assetCode}{asset.assetTag ? ` · Tag ${asset.assetTag}` : ""}{asset.serialNumber ? ` · S/N ${asset.serialNumber}` : ""}</p><p className="mt-1">Allocated {displayDate(item.allocation.allocationDate)} · Condition {asset.conditionStatus.replaceAll("_", " ")}</p></>;
-    }
-    if (action === "department" && item.departmentKey) return <p>{departmentNoDuesTips[item.departmentKey] ?? "Confirm there are no pending obligations owned by this department."}</p>;
-    if (action === "access" && item.systemKey === "hrms_attendance") return <p className="text-amber-700">Disables HRMS and attendance sign-in immediately.</p>;
-    if (action === "access" && item.systemKey === "client_system_access") return <p>Confirm the client revoked all relevant access by the LWD.</p>;
-    return <p>Record the clearance outcome for this item.</p>;
-  };
-
-  return <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"><h3 className="font-semibold text-slate-900">{title}</h3>{items.length ? <div className="mt-3 overflow-x-auto"><table className="min-w-full border-separate border-spacing-0 text-left text-xs"><thead><tr className="bg-slate-100 text-slate-600"><th className="rounded-l-lg px-3 py-3 font-semibold">Item</th><th className="px-3 py-3 font-semibold">Details</th><th className="px-3 py-3 font-semibold">Evidence</th><th className="px-3 py-3 font-semibold">Note</th><th className="px-3 py-3 font-semibold">Status</th><th className="rounded-r-lg px-3 py-3 font-semibold">Actions</th></tr></thead><tbody>{items.map((item) => <tr key={item.id} className="align-top text-slate-700"><td className="border-b border-slate-200 px-3 py-4 font-semibold text-slate-900"><p className="capitalize">{renderLabel(item)}</p>{item.isMandatory === false ? <p className="mt-1 font-normal text-slate-500">Optional</p> : null}</td><td className="min-w-56 border-b border-slate-200 px-3 py-4 leading-5 text-[color:var(--text-muted)]">{details(item)}</td><td className="min-w-40 border-b border-slate-200 px-3 py-4">{item.document ? <a href={item.document.fileUrl} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 hover:underline">View evidence</a> : <span className="text-slate-500">Not attached</span>}<label className="mt-2 block cursor-pointer font-medium text-[color:var(--brand)] hover:underline">Attach file<input type="file" className="hidden" disabled={pending} onChange={(event) => { const file = event.target.files?.[0]; if (file) onUploadEvidence(action, item.id, file); }} /></label></td><td className="min-w-44 border-b border-slate-200 px-3 py-4 leading-5 text-[color:var(--text-muted)]">{item.note ?? item.recoveryNote ?? "No note added."}</td><td className="border-b border-slate-200 px-3 py-4"><span className={item.status === "completed" ? "font-semibold text-emerald-700" : item.status === "blocked" ? "font-semibold text-red-700" : "font-semibold text-slate-600"}>{labels[item.status] ?? item.status.replaceAll("_", " ")}</span></td><td className="border-b border-slate-200 px-3 py-4">{item.status === "completed" ? <span className="font-semibold text-emerald-700">Completed</span> : <button type="button" className="btn-secondary whitespace-nowrap text-xs" disabled={pending} onClick={() => onComplete(action, item.id)}>Mark complete</button>}</td></tr>)}</tbody></table></div> : <p className="mt-3 text-sm text-[color:var(--text-muted)]">No items found.</p>}</div>;
-}
-
-function ClearanceGroup({
-  title,
-  items,
-  action,
-  pending,
-  onComplete,
-  onUploadEvidence,
-  renderLabel,
-}: {
-  title: string;
-  items: ClearanceItem[];
-  action: "asset" | "department" | "access";
-  pending: boolean;
-  onComplete: (action: "asset" | "department" | "access", id: string) => void;
-  onUploadEvidence: (action: "asset" | "department" | "access", id: string, file: File) => void;
-  renderLabel: (item: ClearanceItem) => string;
-}) {
-  return (
-    <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-      <h3 className="font-semibold text-slate-900">{title}</h3>
-      <div className="mt-3 space-y-3">
-        {items.length ? (
-          items.map((item) => (
-            <div key={item.id} className="rounded-xl bg-slate-50 p-3">
-              <p className="capitalize text-sm font-medium text-slate-800">
-                {renderLabel(item)}
-              </p>
-              <p className="mt-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Details</p>
-              {item.allocation ? (
-                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                  Code {item.allocation.asset.assetCode}{item.allocation.asset.assetTag ? ` · tag ${item.allocation.asset.assetTag}` : ""}{item.allocation.asset.serialNumber ? ` · S/N ${item.allocation.asset.serialNumber}` : ""}
-                  <br />
-                  Allocated {displayDate(item.allocation.allocationDate)} · condition {item.allocation.asset.conditionStatus.replaceAll("_", " ")}
-                  {item.allocation.expectedReturnDate ? ` · expected return ${displayDate(item.allocation.expectedReturnDate)}` : ""}
-                </p>
-              ) : null}
-              {action === "access" && item.systemKey === "hrms_attendance" ? (
-                <p className="mt-1 text-xs font-medium text-amber-700">Completing this disables the employee’s HRMS and attendance sign-in immediately.</p>
-              ) : null}
-              {action === "access" && item.systemKey === "client_system_access" ? (
-                <p className="mt-1 text-xs text-[color:var(--text-muted)]">Optional: confirm the client revoked software, email, and portal access by the LWD.</p>
-              ) : null}
-              {action === "access" && item.systemKey === "official_communication_groups" ? (
-                <p className="mt-1 text-xs text-[color:var(--text-muted)]">Optional: confirm removal from official WhatsApp and other communication groups.</p>
-              ) : null}
-              {action === "department" && item.departmentKey ? (
-                <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                  Tip: {departmentNoDuesTips[item.departmentKey] ?? "Confirm there are no pending obligations owned by this department."}
-                </p>
-              ) : null}
-              <p className="mt-3 text-xs font-semibold uppercase tracking-wide text-slate-500">Evidence</p>
-              {item.document ? (
-                <p className="mt-1 text-xs">
-                  <a href={item.document.fileUrl} target="_blank" rel="noreferrer" className="font-semibold text-emerald-700 hover:underline">
-                    📄 View Evidence ({item.document.fileName})
-                  </a>
-                </p>
-              ) : null}
-              <div className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-2">
-                <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Note</p>
-                <p className="mt-1 text-xs text-[color:var(--text-muted)]">{item.note ?? item.recoveryNote ?? "No note added."}</p>
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-2">
-                <span className="text-xs text-[color:var(--text-muted)]">
-                  <span className="mr-1 font-semibold uppercase tracking-wide text-slate-500">Status:</span>
-                  {labels[item.status] ?? item.status.replaceAll("_", " ")}
-                </span>
-                {item.status === "completed" ? (
-                  <span className="text-xs font-semibold text-emerald-700">
-                    Completed
-                  </span>
-                ) : (
-                  <div className="flex flex-col gap-2 w-full items-end">
-                    <button
-                      type="button"
-                      className="btn-secondary text-xs"
-                      disabled={pending}
-                      onClick={() => onComplete(action, item.id)}
-                    >
-                      Mark complete
-                    </button>
-                    <label className="text-[10px] text-slate-500 cursor-pointer hover:text-brand flex flex-col items-end">
-                      <span>Attach evidence file</span>
-                      <input
-                        type="file"
-                        className="hidden"
-                        disabled={pending}
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (file) onUploadEvidence(action, item.id, file);
-                        }}
-                      />
-                    </label>
-                  </div>
-                )}
-              </div>
-            </div>
-          ))
-        ) : (
-          <p className="text-sm text-[color:var(--text-muted)]">
-            No items found.
-          </p>
-        )}
-      </div>
-    </div>
-  );
 }

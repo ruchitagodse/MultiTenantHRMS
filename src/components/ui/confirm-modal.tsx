@@ -78,8 +78,9 @@ export function ConfirmModal({
         role="dialog"
         aria-modal="true"
         aria-label={title}
+        onClick={pending ? undefined : onCancel}
       >
-        <section dir="ltr" className="flex max-h-[calc(100vh-3rem)] w-full max-w-xl flex-col rounded-3xl border border-[color:var(--border)] bg-white p-6 text-left shadow-xl">
+        <section dir="ltr" className="flex max-h-[calc(100vh-3rem)] w-full max-w-xl flex-col rounded-3xl border border-[color:var(--border)] bg-white p-6 text-left shadow-xl" onClick={(event) => { event.stopPropagation(); }}>
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
             <p className="section-label">Warning</p>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{title}</h2>

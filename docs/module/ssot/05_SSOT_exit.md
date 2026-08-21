@@ -3,7 +3,7 @@
 
 **Module:** `exit` (program overview / family spine)
 **Project:** UJustGrow
-**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_offices.md`, `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_payroll-management-mvp.md`, `module/ssot/05_SSOT_payroll-management-continuation.md`, `04_PRD.md`, `03B_CROSS_CUTTING.md`, `06_DEV_STANDARDS.md`
+**Depends On:** `module/ssot/05_SSOT_shared-platform.md`, `module/ssot/05_SSOT_tenant-resolution.md`, `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_offices.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_payroll-management-mvp.md`, `module/ssot/05_SSOT_payroll-management-continuation.md`, `04_PRD.md`, `03B_CROSS_CUTTING.md`, `06_DEV_STANDARDS.md`
 
 ## 0. SSOT Family Index
 This module is documented as a focused family. This file is the program spine; each sub-SSOT is the implementation contract for its area.
@@ -42,7 +42,7 @@ The workspace coordinates:
 - employee exit metadata from `employees`
 - recoveries and asset state from `asset-management`
 - settlement and closure amounts from `payroll-management`
-- file storage and document history from `document-management` / `hr-documents`
+- Exit-owned document records and history, with files stored through the approved platform storage provider
 
 ### 2.2 Case-Driven Progression
 Every continuous employee exit event should be managed through one primary exit case.
@@ -120,9 +120,11 @@ Exit is a tenant operational workspace for HR/admin-led handling.
 Primary route direction:
 - `/app/exit` - dashboard
 - `/app/exit/cases`
-- `/app/exit/clearance`
-- `/app/exit/settlement`
-- `/app/exit/documents`
+
+Accepted workspace design:
+- Exit Cases is the primary operational workspace.
+- Case details, retention, clearance, settlement, and documents are opened in stage-specific side drawers from the case workspace.
+- Full-page routes for individual stages are not required in the current approved design.
 
 Employee-detail relationship:
 - the employee detail `Exit` tab remains part of the employee hub
@@ -138,7 +140,7 @@ Key handoff rules:
 - employee-side exit facts originate from employee-owned exit fields and approved exit-case updates
 - clearance reads recoverable items from `asset-management`
 - settlement reads recoveries and payroll inputs from source modules, not manual duplication by default
-- documents use the platform document backbone for storage and history
+- documents are owned and tracked by the Exit module; it stores file metadata and uses the approved platform storage provider for the binary file
 - dashboard is always downstream of all the above operational surfaces
 
 ## 6. Reports And Monitoring
@@ -172,4 +174,4 @@ Reason:
 - the dashboard should summarize stable operational entities rather than define them first
 
 ## 9. SSOT Rule
-Exit code must operate as a tenant-scoped orchestration family over employee exit facts, recovery readiness, settlement closure, and document completeness, while preserving clear source-of-truth ownership in the underlying modules and blocking closure when mandatory obligations remain unresolved.
+Exit code must operate as a tenant-scoped orchestration family over employee exit facts, recovery readiness, settlement closure, and Exit-owned document completeness. It must block closure when mandatory obligations remain unresolved and present the approved drawer-based workflow from Exit Cases.

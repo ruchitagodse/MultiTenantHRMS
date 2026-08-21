@@ -1139,6 +1139,24 @@ export const updateHireCandidate = async (
 
   await validateCandidatePayload(tenantId, payload);
   const duplicates = await assertNoRecentDuplicate(tenantId, payload, candidateId);
+  const changedFields: string[] = [
+    ['Full name', existing.fullName, payload.fullName],
+    ['Phone', existing.phone, payload.phone],
+    ['Email', existing.email, payload.email],
+    ['Target position', existing.positionTitle, payload.positionTitle],
+    ['Candidate date', existing.candidateDate?.toISOString(), payload.candidateDate?.toISOString()],
+    ['Source', existing.defaultSourceChannelId, payload.defaultSourceChannelId],
+    ['Current city', existing.currentCityId, payload.currentCityId],
+    ['Current CTC', String(existing.currentCtcMonthlyInr ?? ''), String(payload.currentCtcMonthlyInr ?? '')],
+    ['Expected CTC', String(existing.expectedCtcMonthlyInr ?? ''), String(payload.expectedCtcMonthlyInr ?? '')],
+    ['Total experience', String(existing.totalExperienceYears ?? ''), String(payload.totalExperienceYears ?? '')],
+    ['Relevant experience', String(existing.relevantExperienceYears ?? ''), String(payload.relevantExperienceYears ?? '')],
+    ['Notice period', existing.noticePeriodId, payload.noticePeriodId],
+    ['Recruiter', existing.ownerMembershipId, payload.ownerMembershipId],
+    ['Remarks', existing.remarks, payload.remarks],
+    ['Flagged status', String(existing.isFlagged), String(payload.isFlagged)],
+    ['Skills', existing.skills.map((skill) => skill.skillId).sort().join(','), [...new Set(payload.skillIds)].sort().join(',')]
+  ].filter(([, before, after]) => String(before ?? '') !== String(after ?? '')).map(([label]) => String(label));
 
   await prisma.$transaction(async (tx) => {
     await tx.hireCandidate.update({
@@ -1186,7 +1204,7 @@ export const updateHireCandidate = async (
       action: 'hire_candidate_updated',
       entityType: 'hire_candidate',
       entityId: candidateId,
-      metadata: { hasDuplicateOverride: duplicates.length > 0 }
+      metadata: { hasDuplicateOverride: duplicates.length > 0, changedFields }
     },
     ctx
   );
@@ -1197,7 +1215,7 @@ export const updateHireCandidate = async (
       entityType: 'hire_candidate',
       entityId: candidateId,
       eventType: 'hire_candidate_updated',
-      metadata: { hasDuplicateOverride: duplicates.length > 0 }
+      metadata: { hasDuplicateOverride: duplicates.length > 0, changedFields }
     },
     ctx
   );

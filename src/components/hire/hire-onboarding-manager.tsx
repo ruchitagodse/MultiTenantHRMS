@@ -1948,7 +1948,7 @@ export function HireOnboardingManager() {
                       <div className="mt-5 flex flex-wrap gap-3">
                         <button type="button" onClick={savePrejoining} disabled={actionLoading !== null} className="btn-primary inline-flex items-center gap-2">
                           {actionLoading === 'prejoining' ? <InlineSpinner /> : null}
-                          Save pre-joining
+                          {selectedCase.prejoining ? 'Update pre-joining' : 'Save pre-joining'}
                         </button>
                       </div>
                     </section>
@@ -2780,15 +2780,18 @@ export function HireOnboardingManager() {
                                     {asset.status !== 'acknowledged' ? (
                                       <button
                                         type="button"
-                                        onClick={() =>
+                                        onClick={() => {
+                                          if (asset.status !== 'allocated') {
+                                            setDetailError('Mark the asset as allocated before recording acknowledgement.');
+                                            return;
+                                          }
                                           updateAssetStatus(asset.id, {
                                             status: 'acknowledged',
                                             issuedAt: toDateInputValue(asset.issuedAt) || toDateInputValue(new Date().toISOString()),
                                             acknowledgedAt: toDateInputValue(new Date().toISOString())
-                                          })
-                                        }
-                                        disabled={actionLoading !== null || asset.status !== 'allocated'}
-                                        title={asset.status !== 'allocated' ? 'Mark the asset as allocated before recording acknowledgement.' : undefined}
+                                          });
+                                        }}
+                                        disabled={actionLoading !== null}
                                         className="btn-secondary inline-flex items-center gap-2"
                                       >
                                         {actionLoading === `asset:${asset.id}` ? <InlineSpinner /> : null}
