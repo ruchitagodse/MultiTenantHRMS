@@ -10,6 +10,7 @@ import {
   copyWorkspaceProjectCategories,
   getWorkspaceClient,
   getWorkspaceProject,
+  getWorkspaceDashboardView,
   getWorkspaceProjectPageView,
   getWorkspaceProjectsView,
   getWorkspaceProjectMemberTaskView,
@@ -54,6 +55,17 @@ const parseClientType = (value: string | null) => value === 'prospect' || value 
 const parseClientSort = (value: string | null) =>
   value === 'name_desc' || value === 'updated_desc' || value === 'updated_asc' ? value : 'name_asc';
 
+const parseHasActiveProjects = (value: string | null) => value === 'yes' || value === 'no' ? value : 'all';
+
+const parseUpdatedWithin = (value: string | null) =>
+  value === '7d' || value === '30d' || value === '90d' ? value : 'all';
+
+const parseProjectStatus = (value: string | null) =>
+  value === 'planned' || value === 'active' || value === 'completed' || value === 'on_hold' ? value : 'all';
+
+const parseActivityAction = (value: string | null) =>
+  value === 'created' || value === 'updated' ? value : undefined;
+
 export async function GET(request: NextRequest, { params }: Params) {
   try {
     const ctx = await getContext(request);
@@ -66,6 +78,8 @@ export async function GET(request: NextRequest, { params }: Params) {
         search: request.nextUrl.searchParams.get('search') || undefined,
         status: parseClientStatus(request.nextUrl.searchParams.get('status')),
         clientType: parseClientType(request.nextUrl.searchParams.get('clientType')),
+        hasActiveProjects: parseHasActiveProjects(request.nextUrl.searchParams.get('hasActiveProjects')),
+        updatedWithin: parseUpdatedWithin(request.nextUrl.searchParams.get('updatedWithin')),
         sort: parseClientSort(request.nextUrl.searchParams.get('sort'))
       }));
     }
@@ -78,12 +92,21 @@ export async function GET(request: NextRequest, { params }: Params) {
       return NextResponse.json({ data: await listWorkspaceAssignableEmployees(ctx) });
     }
 
+    if (path[0] === 'dashboard' && path.length === 1) {
+      return NextResponse.json(await getWorkspaceDashboardView(ctx, {
+        activityPage: parsePageNumber(request.nextUrl.searchParams.get('activityPage'), 1),
+        activityAction: parseActivityAction(request.nextUrl.searchParams.get('activityAction')),
+        projectStatus: parseProjectStatus(request.nextUrl.searchParams.get('projectStatus'))
+      }));
+    }
+
     if (path[0] === 'projects' && path.length === 1) {
       return NextResponse.json(await getWorkspaceProjectsView(ctx, {
         page: parsePageNumber(request.nextUrl.searchParams.get('page'), 1),
         pageSize: parsePageNumber(request.nextUrl.searchParams.get('pageSize'), 25),
         search: request.nextUrl.searchParams.get('search') || undefined,
-        memberIds: (request.nextUrl.searchParams.get('members') || '').split(',').filter(Boolean)
+        memberIds: (request.nextUrl.searchParams.get('members') || '').split(',').filter(Boolean),
+        status: parseProjectStatus(request.nextUrl.searchParams.get('status'))
       }));
     }
 

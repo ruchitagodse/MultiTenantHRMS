@@ -544,7 +544,7 @@ const summarizeTask = (
       status: WorkTaskReviewStatus;
       reviewerEmployeeId: string;
       reviewerMembershipId: string;
-      comments: Array<{
+      comments?: Array<{
         id: string;
         authorMembershipId: string;
       }>;
@@ -1744,7 +1744,6 @@ const tenantListTasksSchema = z.object({
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   workLogDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-  includeAllTasks: z.boolean().default(false),
   quickFilter: z.enum(['all', 'active', 'hold', 'overdue', 'today', 'awaiting_review', 'completed', 'time_logged_today']).default('all'),
   dueState: z.enum(['all', 'today', 'overdue', 'upcoming', 'none']).default('all')
 });
@@ -1825,11 +1824,23 @@ const buildTenantTaskWhere = (
   }
 
   if (input.startDate) {
-    where.startDate = dateRangeForKey(input.startDate);
+    const startRange = dateRangeForKey(input.startDate);
+    addCondition({
+      OR: [
+        { dueDate: { gte: startRange.gte } },
+        { dueDate: null, startDate: { gte: startRange.gte } }
+      ]
+    });
   }
 
   if (input.endDate) {
-    where.dueDate = dateRangeForKey(input.endDate);
+    const endRange = dateRangeForKey(input.endDate);
+    addCondition({
+      OR: [
+        { startDate: { lt: endRange.lt } },
+        { startDate: null, dueDate: { lt: endRange.lt } }
+      ]
+    });
   }
 
   if (input.workLogDate) {
@@ -1897,12 +1908,8 @@ const listAllTasks = async (
     where: buildTenantTaskWhere(ctx.tenantId, input),
     include: workTaskInclude,
     orderBy: [{ dueDate: 'asc' }, { updatedAt: 'desc' }],
-    ...(input.includeAllTasks
-      ? {}
-      : {
-          skip: (input.page - 1) * input.pageSize,
-          take: input.pageSize
-        })
+    skip: (input.page - 1) * input.pageSize,
+    take: input.pageSize
   });
 
   return tasks.map((task) =>
@@ -2000,6 +2007,93 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
     taskMeta: { page: parsedInput.page, pageSize: parsedInput.pageSize, total: totalTasks, totalPages: Math.max(1, Math.ceil(totalTasks / parsedInput.pageSize)) },
     holdTaskCount,
     workspaceProjects
+  };
+};
+
+const teamActivitySchema = z.object({
+  workLogDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  projectIds: z.array(z.string().min(1)).default([])
+});
+
+export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, input: unknown) => {
+  assertTenantAdmin(ctx);
+  const parsedInput = teamActivitySchema.parse(input);
+  const workLogRange = dateRangeForKey(parsedInput.workLogDate);
+  const taskWhere: Prisma.WorkTaskWhereInput = {
+    tenantId: ctx.tenantId,
+    archivedAt: null,
+    ...(parsedInput.projectIds.length > 0
+      ? { workspaceProjectId: { in: parsedInput.projectIds } }
+      : {}),
+    OR: [
+      { completedAt: null },
+      { completedAt: { gte: workLogRange.gte } },
+      { timeLogs: { some: { logDate: workLogRange } } }
+    ]
+  };
+
+  const [tasks, employees, workspaceProjects] = await Promise.all([
+    prisma.workTask.findMany({
+      where: taskWhere,
+      include: {
+        ...workTaskInclude,
+        timeLogs: {
+          where: { logDate: workLogRange },
+          select: { minutesSpent: true, logDate: true }
+        },
+        reviews: {
+          select: {
+            id: true,
+            cycleNumber: true,
+            status: true,
+            reviewerEmployeeId: true,
+            reviewerMembershipId: true
+          }
+        }
+      },
+      orderBy: [{ dueDate: 'asc' }, { updatedAt: 'desc' }]
+    }),
+    getTenantAssignableEmployees(ctx),
+    prisma.workspaceProject.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        ...(parsedInput.projectIds.length > 0 ? { id: { in: parsedInput.projectIds } } : {})
+      },
+      select: {
+        id: true,
+        projectCode: true,
+        name: true,
+        managerEmployeeId: true,
+        client: { select: { id: true, clientCode: true, displayName: true } },
+        members: { where: { removedAt: null }, select: { employeeId: true } },
+        workCategories: {
+          where: { archivedAt: null },
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' }
+        }
+      },
+      orderBy: { name: 'asc' }
+    })
+  ]);
+
+  const taskLogTotals = tasks.length
+    ? await prisma.workTimeLog.groupBy({
+        by: ['taskId'],
+        where: { tenantId: ctx.tenantId, taskId: { in: tasks.map((task) => task.id) } },
+        _sum: { minutesSpent: true }
+      })
+    : [];
+  const totalMinutesByTaskId = new Map(
+    taskLogTotals.map((item) => [item.taskId, item._sum.minutesSpent ?? 0])
+  );
+
+  return {
+    employees,
+    workspaceProjects,
+    tasks: tasks.map((task) => ({
+      ...summarizeTask(task, computeTaskPermissions(task, actorPermissionInput(ctx, null)), parsedInput.workLogDate),
+      totalTimeLoggedMinutes: totalMinutesByTaskId.get(task.id) ?? 0
+    }))
   };
 };
 

@@ -1310,6 +1310,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     return project?.members ?? [];
   }, [taskForm.workspaceProjectId, workspace.workspaceProjects]);
 
+  const defaultAssigneeForProject = useCallback(
+    (workspaceProjectId: string, fallback = '') => {
+      if (!workspaceProjectId) return '';
+      const project = workspace.workspaceProjects.find((item) => item.id === workspaceProjectId);
+      return project?.members.some((member) => member.employee.id === workspace.currentEmployee.id)
+        ? workspace.currentEmployee.id
+        : fallback;
+    },
+    [workspace.currentEmployee.id, workspace.workspaceProjects]
+  );
+
   const bucketStartCategories = useMemo(() => {
     if (!bucketStartTask?.workspaceProjectId) return [];
     const project = workspace.workspaceProjects.find((item) => item.id === bucketStartTask.workspaceProjectId);
@@ -3627,9 +3638,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         taskType,
                         assigneeEmployeeId: taskType === 'bucket'
                           ? ''
-                          : (workspace.currentEmployee.directReportsCount > 0
-                            ? current.assigneeEmployeeId
-                            : workspace.currentEmployee.id)
+                          : defaultAssigneeForProject(current.workspaceProjectId, current.assigneeEmployeeId)
                       }));
                     }}
                   >
@@ -3665,7 +3674,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     clientId,
                     workspaceProjectId: projectStillMatches ? current.workspaceProjectId : '',
                     categoryId: projectStillMatches ? current.categoryId : '',
-                    assigneeEmployeeId: projectStillMatches ? current.assigneeEmployeeId : ''
+                    assigneeEmployeeId: projectStillMatches
+                      ? defaultAssigneeForProject(current.workspaceProjectId, current.assigneeEmployeeId)
+                      : ''
                   };
                 });
               }}>
@@ -3683,7 +3694,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   clientId: project?.client.id ?? current.clientId,
                   workspaceProjectId,
                   categoryId: '',
-                  assigneeEmployeeId: ''
+                  assigneeEmployeeId: current.taskType === 'bucket'
+                    ? ''
+                    : defaultAssigneeForProject(workspaceProjectId)
                 }));
               }}>
                 <option value="">Choose project</option>
@@ -3700,7 +3713,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setTaskForm((current) => ({
                     ...current,
                     categoryId: event.target.value,
-                    workspaceProjectId: current.workspaceProjectId || category?.workspaceProjectId || ''
+                    workspaceProjectId: current.workspaceProjectId || category?.workspaceProjectId || '',
+                    assigneeEmployeeId: current.taskType === 'bucket'
+                      ? ''
+                      : defaultAssigneeForProject(
+                        current.workspaceProjectId || category?.workspaceProjectId || '',
+                        current.assigneeEmployeeId
+                      )
                   }));
                 }}
               >

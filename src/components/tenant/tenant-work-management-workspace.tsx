@@ -155,6 +155,8 @@ type TenantWorkspacePayload = {
   }>;
 };
 
+type TeamActivityPayload = Pick<TenantWorkspacePayload, 'employees' | 'workspaceProjects' | 'tasks'>;
+
 type TenantWorkManagementWorkspaceProps = {
   initialData: TenantWorkspacePayload;
 };
@@ -366,6 +368,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const [dateFilterType, setDateFilterType] = useState<'work_log' | 'work_date'>('work_log');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
+  const [appliedWorkLogDate, setAppliedWorkLogDate] = useState('');
 
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
   const [timeLogModalOpen, setTimeLogModalOpen] = useState(false);
@@ -434,29 +437,22 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
       setWorkspace(payload);
       setPageSize(payload.taskMeta.pageSize);
       setPageError(null);
+      return true;
     } catch (loadError) {
       setPageError(loadError instanceof Error ? loadError.message : 'Unable to load workspace');
+      return false;
     } finally {
       setPending(false);
     }
   };
 
-  const loadComplianceWorkspace = useCallback(async (workLogDate?: string) => {
-    const params = new URLSearchParams(window.location.search);
-    if (workLogDate) {
-      params.set('workLogDate', workLogDate);
-    } else {
-      params.delete('workLogDate');
-    }
-    params.delete('page');
-    params.delete('includeAllTasks');
-
-    const requestParams = new URLSearchParams(params);
-    requestParams.set('includeAllTasks', 'true');
+  const loadComplianceWorkspace = useCallback(async (workLogDate: string, projectIds: string[]) => {
+    const requestParams = new URLSearchParams({ workLogDate });
+    if (projectIds.length > 0) requestParams.set('projectIds', projectIds.join(','));
     setPending(true);
     try {
-      const payload = await requestJson<TenantWorkspacePayload>(
-        `/api/tenant/work-management/workspace?${requestParams.toString()}`
+      const payload = await requestJson<TeamActivityPayload>(
+        `/api/tenant/work-management/team-activity?${requestParams.toString()}`
       );
       setPageError(null);
       return payload;
@@ -498,6 +494,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setDateFilterType(startDate ? 'work_date' : 'work_log');
     setDateFrom(workLogDate ?? startDate ?? '');
     setDateTo(endDate ?? workLogDate ?? '');
+    setAppliedWorkLogDate(workLogDate ?? '');
     if (taskId) {
       void loadTaskDetail(taskId);
     }
@@ -507,20 +504,17 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   }, []);
 
   const activeTasks = workspace.tasks;
-  const hasDateRange = Boolean(dateFrom || dateTo);
+  const hasAppliedWorkLogDate = Boolean(appliedWorkLogDate);
 
-  const isDateInSelectedRange = (date: string) => {
-    const dateKey = date.slice(0, 10);
-    return (!dateFrom || dateKey >= dateFrom) && (!dateTo || dateKey <= dateTo);
-  };
+  const isOnAppliedWorkLogDate = (date: string) => date.slice(0, 10) === appliedWorkLogDate;
 
   const matchingWorkLogEntries = (task: TaskSummary) =>
-    dateFilterType === 'work_log' && hasDateRange
-      ? task.workLogEntries.filter((entry) => isDateInSelectedRange(entry.logDate))
+    hasAppliedWorkLogDate
+      ? task.workLogEntries.filter((entry) => isOnAppliedWorkLogDate(entry.logDate))
       : task.workLogEntries;
 
   const displayedLoggedMinutes = (task: TaskSummary) =>
-    dateFilterType === 'work_log' && hasDateRange
+    hasAppliedWorkLogDate
       ? matchingWorkLogEntries(task).reduce((total, entry) => total + entry.minutesSpent, 0)
       : task.totalTimeLoggedMinutes;
 
@@ -647,26 +641,6 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
         return false;
       }
 
-      if (hasDateRange && dateFilterType === 'work_log') {
-        if (!task.workLogEntries.some((entry) => isDateInSelectedRange(entry.logDate))) {
-          return false;
-        }
-      }
-
-      if (hasDateRange && dateFilterType === 'work_date') {
-        const taskStartDate = (task.startDate ?? task.dueDate)?.slice(0, 10);
-        const taskEndDate = (task.dueDate ?? task.startDate)?.slice(0, 10);
-        if (!taskStartDate || !taskEndDate) {
-          return false;
-        }
-        if (dateFrom && taskEndDate < dateFrom) {
-          return false;
-        }
-        if (dateTo && taskStartDate > dateTo) {
-          return false;
-        }
-      }
-
       return true;
     });
   }, [
@@ -674,10 +648,6 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     assigneeFilter,
     categoryFilter,
     clientFilter,
-    dateFilterType,
-    dateFrom,
-    dateTo,
-    hasDateRange,
     projectFilter,
     workspace.workspaceProjects
   ]);
@@ -712,6 +682,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setDateFilterType('work_log');
     setDateFrom('');
     setDateTo('');
+    setAppliedWorkLogDate('');
   };
 
   const resetFiltersAndReload = () => {
@@ -733,8 +704,15 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     if (pageSize !== 25) params.set('pageSize', String(pageSize));
     params.delete('page');
     const query = params.toString();
+    const previousUrl = `${window.location.pathname}${window.location.search}`;
     window.history.replaceState(null, '', query ? `${window.location.pathname}?${query}` : window.location.pathname);
-    void loadWorkspace();
+    void (async () => {
+      if (await loadWorkspace()) {
+        setAppliedWorkLogDate(dateFilterType === 'work_log' ? dateFrom : '');
+      } else {
+        window.history.replaceState(null, '', previousUrl);
+      }
+    })();
   };
 
   const goToTaskPage = (page: number) => {
@@ -1175,7 +1153,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                         <th className="px-3 py-3">Status</th>
                         <th className="px-3 py-3">Priority</th>
                         <th className="px-3 py-3">
-                          {dateFilterType === 'work_log' && hasDateRange ? 'Time Logged (Range)' : 'Time Logged'}
+                          Time Logged
                         </th>
                         <th className="px-3 py-3">Actions</th>
                       </tr>
@@ -1594,11 +1572,15 @@ function TeamComplianceView({
   onLoadTaskDetail
 }: {
   workspace: TenantWorkspacePayload;
-  onLoadComplianceWorkspace: (workLogDate?: string) => Promise<TenantWorkspacePayload>;
+  onLoadComplianceWorkspace: (workLogDate: string, projectIds: string[]) => Promise<TeamActivityPayload>;
   isPending: boolean;
   onLoadTaskDetail: (taskId: string) => Promise<void>;
 }) {
-  const [workspace, setWorkspace] = useState(initialWorkspace);
+  const [workspace, setWorkspace] = useState<TeamActivityPayload>(() => ({
+    employees: initialWorkspace.employees,
+    workspaceProjects: initialWorkspace.workspaceProjects,
+    tasks: initialWorkspace.tasks
+  }));
   const [selectedDate, setSelectedDate] = useState(() => {
     return new Date().toISOString().slice(0, 10);
   });
@@ -1609,7 +1591,7 @@ function TeamComplianceView({
 
   useEffect(() => {
     let active = true;
-    void onLoadComplianceWorkspace(selectedDate || undefined)
+    void onLoadComplianceWorkspace(selectedDate, selectedProjects)
       .then((payload) => {
         if (active) setWorkspace(payload);
       })
@@ -1617,7 +1599,7 @@ function TeamComplianceView({
     return () => {
       active = false;
     };
-  }, [onLoadComplianceWorkspace, selectedDate]);
+  }, [onLoadComplianceWorkspace, selectedDate, selectedProjects]);
 
   const shiftDate = (offsetDays: number) => {
     if (!selectedDate) return;
@@ -1900,13 +1882,13 @@ function TeamComplianceView({
           return (
             <div
               key={emp.id}
-              className={`surface-card p-5 transition duration-200 hover:shadow-md ${isExpanded ? 'ring-2 ring-[color:var(--brand)] xl:col-span-3 md:col-span-2' : ''}`}
+              className={`surface-card min-w-0 overflow-hidden p-5 transition duration-200 hover:shadow-md ${isExpanded ? 'ring-2 ring-[color:var(--brand)] xl:col-span-3 md:col-span-2' : ''}`}
             >
               <div
-                className="flex items-center justify-between gap-4 cursor-pointer"
+                className="flex min-w-0 items-center justify-between gap-4 cursor-pointer"
                 onClick={() => setExpandedEmployeeId(isExpanded ? null : emp.id)}
               >
-                <div className="flex items-center gap-4">
+                <div className="flex min-w-0 flex-1 items-center gap-4">
                   {/* Avatar */}
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-soft)] font-semibold text-[color:var(--brand)]">
                     {emp.displayName.split(' ').map((p) => p[0]).join('').slice(0, 2)}

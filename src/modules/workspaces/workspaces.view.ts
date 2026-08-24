@@ -495,7 +495,7 @@ const summarizeMemberTaskDetail = (
 
 export const getWorkspaceProjectsView = async (ctx: TenantScopedSession, options: WorkspaceProjectListOptions = {}) => {
   const response = await listWorkspaceProjectPage(ctx, options);
-  return { data: response.data.map(projectListSummary), meta: response.meta };
+  return { data: response.data.map(projectListSummary), meta: response.meta, summary: response.summary };
 };
 
 export const getWorkspaceClientsView = async (ctx: TenantScopedSession) => {
@@ -525,37 +525,47 @@ export const getWorkspaceClientPageView = async (
       createdAt: client.createdAt.toISOString(),
       updatedAt: client.updatedAt.toISOString()
     })),
-    meta: response.meta
+    meta: response.meta,
+    summary: response.summary
   };
 };
 
 export const getWorkspaceDashboardView = async (
   ctx: TenantScopedSession,
-  options: { activityPage?: number; activityAction?: string } = {}
+  options: { activityPage?: number; activityAction?: string; projectStatus?: WorkspaceProjectListOptions['status'] } = {}
 ): Promise<WorkspaceDashboardResponse> => {
   const activityPage = Math.max(1, Math.floor(options.activityPage ?? 1));
   const activityPageSize = 8;
-  const activityWhere = { tenantId: ctx.tenantId, module: 'workspaces', entityType: { in: ['workspace_client', 'workspace_project'] }, ...(options.activityAction ? { action: { contains: options.activityAction, mode: 'insensitive' as const } } : {}) };
-  const [projects, activeClientCount, projectStatusCounts, memberRows, activityRows] = await Promise.all([
-    listWorkspaceProjects(ctx),
-    prisma.workspaceClient.count({ where: { tenantId: ctx.tenantId, status: 'active' } }),
-    prisma.workspaceProject.groupBy({ by: ['status'], where: { tenantId: ctx.tenantId }, _count: { _all: true } }),
-    prisma.workspaceProjectMember.findMany({ where: { tenantId: ctx.tenantId, removedAt: null }, distinct: ['employeeId'], select: { employeeId: true } })
-    ,prisma.auditEvent.findMany({ where: activityWhere, orderBy: { createdAt: 'desc' }, skip: (activityPage - 1) * activityPageSize, take: activityPageSize })
+  const activityAction = options.activityAction === 'created' || options.activityAction === 'updated'
+    ? options.activityAction
+    : null;
+  const projectStatus = options.projectStatus ?? 'all';
+  const activityWhere = { tenantId: ctx.tenantId, module: 'workspaces', entityType: { in: ['workspace_client', 'workspace_project'] }, ...(activityAction ? { action: activityAction } : {}) };
+  const [projectPage, activeCustomerCount, memberRows, activityRows, activityTotal] = await Promise.all([
+    listWorkspaceProjectPage(ctx, { page: 1, pageSize: 6, status: projectStatus }),
+    prisma.workspaceClient.count({ where: { tenantId: ctx.tenantId, clientType: 'customer', status: 'active' } }),
+    prisma.workspaceProjectMember.findMany({ where: { tenantId: ctx.tenantId, removedAt: null }, distinct: ['employeeId'], select: { employeeId: true } }),
+    prisma.auditEvent.findMany({ where: activityWhere, orderBy: { createdAt: 'desc' }, skip: (activityPage - 1) * activityPageSize, take: activityPageSize }),
+    prisma.auditEvent.count({ where: activityWhere })
   ]);
-  const activityTotal = await prisma.auditEvent.count({ where: activityWhere });
-  const summaries = projects.map(projectSummary);
-  const countForStatus = (status: string) => projectStatusCounts.find((row) => row.status === status)?._count._all ?? 0;
+  const summaries = projectPage.data.map(projectSummary);
 
   return {
     data: {
       summary: {
-        activeClients: activeClientCount,
-        activeProjects: countForStatus('active'),
-        plannedProjects: countForStatus('planned'),
-        teamMembers: memberRows.length
+        activeCustomers: activeCustomerCount,
+        teamMembers: memberRows.length,
+        totalProjects: projectPage.summary.total,
+        plannedProjects: projectPage.summary.planned,
+        activeProjects: projectPage.summary.active,
+        completedProjects: projectPage.summary.completed,
+        onHoldProjects: projectPage.summary.onHold
       },
       projects: summaries,
+      projectMeta: {
+        status: projectStatus,
+        totalMatching: projectPage.meta.total
+      },
       recentActivity: activityRows.map((row) => ({
         id: row.id,
         eventType: row.action,
@@ -568,7 +578,7 @@ export const getWorkspaceDashboardView = async (
         actor: { membershipId: row.actorMembershipId ?? '', employeeId: null, displayName: row.actorRole ?? 'User', email: '' },
         occurredAt: row.createdAt.toISOString()
       })),
-      activityMeta: { page: activityPage, pageSize: activityPageSize, total: activityTotal, totalPages: Math.max(1, Math.ceil(activityTotal / activityPageSize)) }
+      activityMeta: { page: activityPage, pageSize: activityPageSize, total: activityTotal, totalPages: Math.max(1, Math.ceil(activityTotal / activityPageSize)), action: activityAction }
     }
   };
 };

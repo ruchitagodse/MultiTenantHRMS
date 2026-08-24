@@ -34,6 +34,21 @@ const getEmployeeContext = async (ctx: TenantScopedSession) => {
   return employee;
 };
 
+const getWorkspaceProjectAccessScope = async (ctx: TenantScopedSession) => {
+  if (ctx.role === 'tenant_admin') {
+    return {};
+  }
+
+  const employee = await getEmployeeContext(ctx);
+  return {
+    OR: [
+      { managerEmployeeId: employee!.id },
+      { members: { some: { employeeId: employee!.id, removedAt: null } } },
+      { workTasks: { some: { assigneeEmployeeId: employee!.id, archivedAt: null } } }
+    ]
+  };
+};
+
 const assertTenantAdmin = (ctx: TenantScopedSession) => { if (ctx.role !== 'tenant_admin') throw new ForbiddenError('Tenant admin session required'); };
 const getManagedProject = async (projectId: string, ctx: TenantScopedSession, mutate = false) => {
   const employee = await getEmployeeContext(ctx);
@@ -145,8 +160,18 @@ export const canManageWorkspaceProjectCategories = async (projectId: string, ctx
   getProjectCategoryManagerAccess(projectId, ctx);
 
 export const listWorkspaceProjects = async (ctx: TenantScopedSession) => {
-  const employee = await getEmployeeContext(ctx);
-  return prisma.workspaceProject.findMany({ where: { tenantId: ctx.tenantId, ...(ctx.role === 'tenant_admin' ? {} : { OR: [{ managerEmployeeId: employee!.id }, { members: { some: { employeeId: employee!.id, removedAt: null } } }, { workTasks: { some: { assigneeEmployeeId: employee!.id, archivedAt: null } } }] }) }, include: projectInclude, orderBy: { updatedAt: 'desc' } });
+  const accessScope = await getWorkspaceProjectAccessScope(ctx);
+  return prisma.workspaceProject.findMany({ where: { tenantId: ctx.tenantId, ...accessScope }, include: projectInclude, orderBy: { updatedAt: 'desc' } });
+};
+
+export const listWorkspaceDashboardProjects = async (ctx: TenantScopedSession, take: number) => {
+  const accessScope = await getWorkspaceProjectAccessScope(ctx);
+  return prisma.workspaceProject.findMany({
+    where: { tenantId: ctx.tenantId, ...accessScope },
+    include: projectInclude,
+    orderBy: { updatedAt: 'desc' },
+    take
+  });
 };
 
 export const getWorkspaceProject = async (id: string, ctx: TenantScopedSession) => {
@@ -250,15 +275,22 @@ const projectListInclude = {
   }
 };
 
-export const listWorkspaceProjectPage = async (ctx: TenantScopedSession, options: { page?: number; pageSize?: number; search?: string; memberIds?: string[] } = {}) => {
+export const listWorkspaceProjectPage = async (
+  ctx: TenantScopedSession,
+  options: {
+    page?: number;
+    pageSize?: number;
+    search?: string;
+    memberIds?: string[];
+    status?: 'all' | 'planned' | 'active' | 'completed' | 'on_hold';
+  } = {}
+) => {
   const page = Math.max(1, Math.floor(options.page ?? 1));
   const pageSize = Math.min(100, Math.max(10, Math.floor(options.pageSize ?? 25)));
   const search = options.search?.trim() ?? '';
-  const employee = await getEmployeeContext(ctx);
-  const accessScope = ctx.role === 'tenant_admin'
-    ? {}
-    : { OR: [{ managerEmployeeId: employee!.id }, { members: { some: { employeeId: employee!.id, removedAt: null } } }, { workTasks: { some: { assigneeEmployeeId: employee!.id, archivedAt: null } } }] };
-  const where = {
+  const status = options.status ?? 'all';
+  const accessScope = await getWorkspaceProjectAccessScope(ctx);
+  const baseWhere = {
     tenantId: ctx.tenantId,
     AND: [
       accessScope,
@@ -266,11 +298,35 @@ export const listWorkspaceProjectPage = async (ctx: TenantScopedSession, options
       ...(options.memberIds?.length ? [{ members: { some: { employeeId: { in: options.memberIds }, removedAt: null } } }] : [])
     ]
   };
-  const [rows, total] = await Promise.all([
+  const where = {
+    ...baseWhere,
+    AND: [
+      ...baseWhere.AND,
+      ...(status === 'all' ? [] : [{ status }])
+    ]
+  };
+  const [rows, total, summaryCounts] = await Promise.all([
     prisma.workspaceProject.findMany({ where, include: projectListInclude, orderBy: { updatedAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
-    prisma.workspaceProject.count({ where })
+    prisma.workspaceProject.count({ where }),
+    prisma.workspaceProject.groupBy({
+      by: ['status'],
+      where: baseWhere,
+      _count: { _all: true }
+    })
   ]);
-  return { data: rows, meta: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) } };
+  const countForStatus = (projectStatus: 'planned' | 'active' | 'completed' | 'on_hold') =>
+    summaryCounts.find((row) => row.status === projectStatus)?._count._all ?? 0;
+  return {
+    data: rows,
+    meta: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+    summary: {
+      total: summaryCounts.reduce((sum, row) => sum + row._count._all, 0),
+      planned: countForStatus('planned'),
+      active: countForStatus('active'),
+      completed: countForStatus('completed'),
+      onHold: countForStatus('on_hold')
+    }
+  };
 };
 
 const normalizeClientListOptions = (options: WorkspaceClientListOptions = {}) => {
@@ -278,6 +334,15 @@ const normalizeClientListOptions = (options: WorkspaceClientListOptions = {}) =>
     Number.isFinite(value) && (value ?? 0) > 0 ? Math.floor(value as number) : fallback;
   const page = positiveInteger(options.page, 1);
   const pageSize = Math.min(100, Math.max(10, positiveInteger(options.pageSize, 25)));
+  const updatedWithin = options.updatedWithin ?? 'all';
+  const updatedDays =
+    updatedWithin === '7d'
+      ? 7
+      : updatedWithin === '30d'
+        ? 30
+        : updatedWithin === '90d'
+          ? 90
+          : null;
 
   return {
     page,
@@ -285,6 +350,10 @@ const normalizeClientListOptions = (options: WorkspaceClientListOptions = {}) =>
     search: options.search?.trim() ?? '',
     status: options.status ?? 'all',
     clientType: options.clientType ?? 'all',
+    hasActiveProjects: options.hasActiveProjects ?? 'all',
+    updatedWithin,
+    updatedSince: updatedDays ? new Date(Date.now() - updatedDays * 24 * 60 * 60 * 1000) : null,
+    kpi: options.kpi ?? 'all',
     sort: options.sort ?? 'name_asc'
   };
 };
@@ -293,7 +362,17 @@ export const listWorkspaceClientPage = async (
   ctx: TenantScopedSession,
   options: WorkspaceClientListOptions = {}
 ) => {
-  const { page, pageSize, search, status, clientType, sort } = normalizeClientListOptions(options);
+  const {
+    page,
+    pageSize,
+    search,
+    status,
+    clientType,
+    hasActiveProjects,
+    updatedSince,
+    kpi,
+    sort
+  } = normalizeClientListOptions(options);
   const employee = await getEmployeeContext(ctx);
   const accessibleProjects = ctx.role === 'tenant_admin'
     ? {}
@@ -304,11 +383,23 @@ export const listWorkspaceClientPage = async (
           { workTasks: { some: { assigneeEmployeeId: employee!.id, archivedAt: null } } }
         ]
       };
+  const activeProjectsScope = {
+    ...accessibleProjects,
+    status: 'active' as const
+  };
   const clientScope = {
     tenantId: ctx.tenantId,
-    ...(ctx.role === 'tenant_admin' ? {} : { projects: { some: accessibleProjects } }),
+    AND: [
+      ...(ctx.role === 'tenant_admin' ? [] : [{ projects: { some: accessibleProjects } }]),
+      ...(hasActiveProjects === 'yes'
+        ? [{ projects: { some: activeProjectsScope } }]
+        : hasActiveProjects === 'no'
+          ? [{ projects: { none: activeProjectsScope } }]
+          : [])
+    ],
     ...(status === 'all' ? {} : { status }),
     ...(clientType === 'all' ? {} : { clientType }),
+    ...(updatedSince ? { updatedAt: { gte: updatedSince } } : {}),
     ...(search
       ? {
           OR: [
@@ -320,6 +411,16 @@ export const listWorkspaceClientPage = async (
         }
       : {})
   };
+  const focusedClientScope = {
+    ...clientScope,
+    ...(kpi === 'customer'
+      ? { clientType: 'customer' as const }
+      : kpi === 'prospect'
+        ? { clientType: 'prospect' as const }
+        : kpi === 'active_customer'
+          ? { clientType: 'customer' as const, status: 'active' as const }
+          : {})
+  };
   const orderBy = sort === 'name_desc'
     ? { displayName: 'desc' as const }
     : sort === 'updated_desc'
@@ -328,9 +429,9 @@ export const listWorkspaceClientPage = async (
         ? { updatedAt: 'asc' as const }
         : { displayName: 'asc' as const };
 
-  const [clients, total] = await Promise.all([
+  const [clients, total, totalClients, customerClients, prospectClients, activeCustomerClients] = await Promise.all([
     prisma.workspaceClient.findMany({
-      where: clientScope,
+      where: focusedClientScope,
       select: {
         id: true,
         clientCode: true,
@@ -353,7 +454,11 @@ export const listWorkspaceClientPage = async (
       skip: (page - 1) * pageSize,
       take: pageSize
     }),
-    prisma.workspaceClient.count({ where: clientScope })
+    prisma.workspaceClient.count({ where: focusedClientScope }),
+    prisma.workspaceClient.count({ where: clientScope }),
+    prisma.workspaceClient.count({ where: { ...clientScope, clientType: 'customer' } }),
+    prisma.workspaceClient.count({ where: { ...clientScope, clientType: 'prospect' } }),
+    prisma.workspaceClient.count({ where: { ...clientScope, clientType: 'customer', status: 'active' } })
   ]);
   const clientIds = clients.map((client) => client.id);
   const projectScope = { tenantId: ctx.tenantId, clientId: { in: clientIds }, ...accessibleProjects };
@@ -372,7 +477,13 @@ export const listWorkspaceClientPage = async (
       projectCount: projectCountByClientId.get(client.id) ?? 0,
       activeProjectCount: activeProjectCountByClientId.get(client.id) ?? 0
     })),
-    meta: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) }
+    meta: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+    summary: {
+      total: totalClients,
+      customer: customerClients,
+      prospect: prospectClients,
+      activeCustomer: activeCustomerClients
+    }
   };
 };
 

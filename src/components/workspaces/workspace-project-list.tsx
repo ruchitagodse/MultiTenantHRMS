@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useMemo, useEffect, type SyntheticEvent, useTransition } from 'react';
+import { useState, useMemo, useEffect, type SyntheticEvent } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import type { WorkspaceProjectListSummary, WorkspaceProjectsResponse } from '@/modules/workspaces';
 import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
 import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
@@ -17,30 +17,52 @@ const formatDate = (value: string | null) => value
 const label = (value: string) => value.replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase());
 
 const visibleMemberCount = 3;
+type ProjectStatusFilter = 'all' | 'planned' | 'active' | 'completed' | 'on_hold';
+
+const fetchWorkspaceProjects = async (query: string): Promise<WorkspaceProjectsResponse> => {
+  const response = await fetch(`/api/tenant/workspaces/projects${query ? `?${query}` : ''}`, {
+    credentials: 'include'
+  });
+
+  if (!response.ok) {
+    throw new Error('Unable to load projects');
+  }
+
+  return response.json() as Promise<WorkspaceProjectsResponse>;
+};
+
+const setUrlQuery = (pathname: string, query: string) => {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  const nextUrl = query ? `${pathname}?${query}` : pathname;
+  window.history.replaceState(null, '', nextUrl);
+};
 
 
 export function WorkspaceProjects({ response, memberOptions: availableMembers }: { response: WorkspaceProjectsResponse; memberOptions: Array<{ id: string; displayName: string }> }) {
-  const { data: projects, meta } = response;
-  const router = useRouter();
+  const [projectResponse, setProjectResponse] = useState(response);
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const [isPending, startTransition] = useTransition();
   const initialSearch = searchParams.get('search') ?? '';
   const initialMemberIds = (searchParams.get('members') ?? '').split(',').filter(Boolean);
+  const initialStatus = searchParams.get('status') === 'planned' || searchParams.get('status') === 'active' || searchParams.get('status') === 'completed' || searchParams.get('status') === 'on_hold'
+    ? (searchParams.get('status') as ProjectStatusFilter)
+    : 'all';
+  const { data: projects, meta } = projectResponse;
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [searchInput, setSearchInput] = useState(initialSearch);
   const [memberFilter, setMemberFilter] = useState<string[]>([]);
   const [memberInput, setMemberInput] = useState<string[]>([]);
   const [initializedMembers, setInitializedMembers] = useState(false);
   const [memberListProject, setMemberListProject] = useState<WorkspaceProjectListSummary | null>(null);
+  const [pageSizeInput, setPageSizeInput] = useState(String(response.meta.pageSize));
+  const [isPending, setIsPending] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<ProjectStatusFilter>(initialStatus);
+  const [error, setError] = useState<string | null>(null);
 
-  const stats = useMemo(() => {
-    const total = projects.length;
-    const active = projects.filter((p) => p.status === 'active').length;
-    const completed = projects.filter((p) => p.status === 'completed').length;
-    const onHold = projects.filter((p) => p.status === 'on_hold').length;
-    return { total, active, completed, onHold };
-  }, [projects]);
+  const stats = projectResponse.summary;
 
   const uniqueMembers = availableMembers;
 
@@ -69,52 +91,109 @@ export function WorkspaceProjects({ response, memberOptions: availableMembers }:
         project.projectCode.toLowerCase().includes(searchQuery.toLowerCase());
       
       const matchesMember =
-        memberFilter.length === 0
-          ? false
+        uniqueMembers.length === 0 || memberFilter.length === 0
+          ? true
           : (memberFilter.length === uniqueMembers.length ||
              project.members.some((m) => memberFilter.includes(m.employee.id)));
-      
+
       return matchesSearch && matchesMember;
     });
   }, [projects, searchQuery, memberFilter, uniqueMembers.length]);
 
+  const buildQueryString = ({
+    search,
+    members,
+    page,
+    pageSize,
+    status
+  }: {
+    search: string;
+    members: string[];
+    page: number;
+    pageSize: number;
+    status: ProjectStatusFilter;
+  }) => {
+    const params = new URLSearchParams();
+
+    if (search) {
+      params.set('search', search);
+    }
+
+    if (members.length && members.length < uniqueMembers.length) {
+      params.set('members', members.join(','));
+    }
+
+    if (status !== 'all') {
+      params.set('status', status);
+    }
+
+    if (page > 1) {
+      params.set('page', String(page));
+    }
+
+    if (pageSize !== 25) {
+      params.set('pageSize', String(pageSize));
+    }
+
+    return params.toString();
+  };
+
+  const loadProjects = async ({
+    search,
+    members,
+    page,
+    pageSize,
+    status
+  }: {
+    search: string;
+    members: string[];
+    page: number;
+    pageSize: number;
+    status: ProjectStatusFilter;
+  }) => {
+    const query = buildQueryString({ search, members, page, pageSize, status });
+
+    setIsPending(true);
+    setError(null);
+    try {
+      const nextResponse = await fetchWorkspaceProjects(query);
+      setProjectResponse(nextResponse);
+      setSearchQuery(search);
+      setMemberFilter(members);
+      setPageSizeInput(String(pageSize));
+      setStatusFilter(status);
+      setUrlQuery(pathname, query);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to load projects');
+    } finally {
+      setIsPending(false);
+    }
+  };
+
   const applyFilters = (event: SyntheticEvent<HTMLFormElement>) => {
     event.preventDefault();
     const nextSearch = searchInput.trim();
-    setSearchQuery(nextSearch);
-    setMemberFilter(memberInput);
-    const params = new URLSearchParams(searchParams.toString());
-    if (nextSearch) params.set('search', nextSearch);
-    else params.delete('search');
-    if (memberInput.length && memberInput.length < uniqueMembers.length) params.set('members', memberInput.join(','));
-    else params.delete('members');
-    const pageSize = Number(new FormData(event.currentTarget).get('pageSize') ?? meta.pageSize);
-    if (pageSize !== 25) params.set('pageSize', String(pageSize));
-    else params.delete('pageSize');
-    params.delete('page');
-    const query = params.toString();
-    startTransition(() => { router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false }); });
+    const nextPageSize = Number(pageSizeInput) || meta.pageSize;
+    void loadProjects({
+      search: nextSearch,
+      members: memberInput,
+      page: 1,
+      pageSize: nextPageSize,
+      status: statusFilter
+    });
   };
 
   const resetFilters = () => {
     const allMembers = uniqueMembers.map((member) => member.id);
     setSearchInput('');
-    setSearchQuery('');
     setMemberInput(allMembers);
-    setMemberFilter(allMembers);
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete('search');
-    params.delete('members');
-    const query = params.toString();
-    startTransition(() => { router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false }); });
-  };
-
-  const pageHref = (page: number) => {
-    const params = new URLSearchParams(searchParams.toString());
-    if (page > 1) params.set('page', String(page));
-    else params.delete('page');
-    const query = params.toString();
-    return query ? `${pathname}?${query}` : pathname;
+    void loadProjects({
+      search: '',
+      members: allMembers,
+      page: 1,
+      pageSize: 25,
+      status: 'all'
+    });
   };
 
   return (
@@ -127,33 +206,72 @@ export function WorkspaceProjects({ response, memberOptions: availableMembers }:
         actions={<Link href="/app/workspaces/projects/new" className="rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white">Add project</Link>}
       />
 
+      {error ? <p className="feedback-error">{error}</p> : null}
+
       {/* KPI Stats Cards */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <button
+          type="button"
+          onClick={() => {
+            void loadProjects({ search: searchQuery, members: memberFilter, page: 1, pageSize: meta.pageSize, status: 'all' });
+          }}
+          className={`rounded-2xl border p-5 text-left shadow-sm transition ${statusFilter === 'all' ? 'border-rose-400 bg-rose-50/70' : 'border-slate-200 bg-white hover:border-slate-300'}`}
+        >
           <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Total Projects</span>
           <p className="mt-2 text-2xl font-bold text-slate-900">{stats.total}</p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void loadProjects({ search: searchQuery, members: memberFilter, page: 1, pageSize: meta.pageSize, status: 'planned' });
+          }}
+          className={`rounded-2xl border p-5 text-left shadow-sm transition ${statusFilter === 'planned' ? 'border-violet-300 bg-violet-50/70' : 'border-slate-200 bg-white hover:border-violet-200'}`}
+        >
+          <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Planned</span>
+          <p className="mt-2 flex items-center gap-2 text-2xl font-bold text-slate-900">
+            <span className="h-2 w-2 rounded-full bg-violet-500" />
+            {stats.planned}
+          </p>
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void loadProjects({ search: searchQuery, members: memberFilter, page: 1, pageSize: meta.pageSize, status: 'active' });
+          }}
+          className={`rounded-2xl border p-5 text-left shadow-sm transition ${statusFilter === 'active' ? 'border-emerald-300 bg-emerald-50/70' : 'border-slate-200 bg-white hover:border-emerald-200'}`}
+        >
           <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Active</span>
-          <p className="mt-2 text-2xl font-bold text-slate-900 flex items-center gap-2">
+          <p className="mt-2 flex items-center gap-2 text-2xl font-bold text-slate-900">
             <span className="h-2 w-2 rounded-full bg-blue-500 animate-pulse" />
             {stats.active}
           </p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void loadProjects({ search: searchQuery, members: memberFilter, page: 1, pageSize: meta.pageSize, status: 'completed' });
+          }}
+          className={`rounded-2xl border p-5 text-left shadow-sm transition ${statusFilter === 'completed' ? 'border-sky-300 bg-sky-50/70' : 'border-slate-200 bg-white hover:border-sky-200'}`}
+        >
           <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">Completed</span>
-          <p className="mt-2 text-2xl font-bold text-slate-900 flex items-center gap-2">
+          <p className="mt-2 flex items-center gap-2 text-2xl font-bold text-slate-900">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
             {stats.completed}
           </p>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void loadProjects({ search: searchQuery, members: memberFilter, page: 1, pageSize: meta.pageSize, status: 'on_hold' });
+          }}
+          className={`rounded-2xl border p-5 text-left shadow-sm transition ${statusFilter === 'on_hold' ? 'border-amber-300 bg-amber-50/70' : 'border-slate-200 bg-white hover:border-amber-200'}`}
+        >
           <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">On Hold / Delayed</span>
-          <p className="mt-2 text-2xl font-bold text-slate-900 flex items-center gap-2">
+          <p className="mt-2 flex items-center gap-2 text-2xl font-bold text-slate-900">
             <span className="h-2 w-2 rounded-full bg-amber-500" />
             {stats.onHold}
           </p>
-        </div>
+        </button>
       </div>
 
       <SectionCard title="All projects" description="Each project opens into its own dedicated workspace.">
@@ -162,7 +280,7 @@ export function WorkspaceProjects({ response, memberOptions: availableMembers }:
           <form onSubmit={applyFilters} className="grid gap-4 lg:grid-cols-3">
             <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Search projects<input type="text" placeholder="Name or project code" value={searchInput} onChange={(event) => { setSearchInput(event.target.value); }} disabled={isPending} className="control-input normal-case tracking-normal font-medium" /></label>
             <div className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500"><span>Members</span><div className="normal-case tracking-normal font-medium"><CheckboxDropdown label="" placeholder="Select members" selectedValues={memberInput} onChange={setMemberInput} options={memberOptions} clearable disabled={isPending} /></div></div>
-            <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Rows per page<select name="pageSize" defaultValue={String(meta.pageSize)} disabled={isPending} className="control-input normal-case tracking-normal font-medium"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
+            <label className="grid gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">Rows per page<select name="pageSize" value={pageSizeInput} onChange={(event) => { setPageSizeInput(event.target.value); }} disabled={isPending} className="control-input normal-case tracking-normal font-medium"><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option></select></label>
             <div className="flex items-end justify-end gap-3 lg:col-span-3"><button type="submit" disabled={isPending} className="btn-primary">{isPending ? 'Applying…' : 'Apply filters'}</button><button type="button" onClick={resetFilters} disabled={isPending} className="btn-secondary">Reset</button></div>
           </form>
 
@@ -276,9 +394,9 @@ export function WorkspaceProjects({ response, memberOptions: availableMembers }:
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4 text-sm text-slate-600">
             <p>{meta.total === 0 ? 'No projects to show' : `Showing ${(meta.page - 1) * meta.pageSize + 1}–${Math.min(meta.page * meta.pageSize, meta.total)} of ${meta.total}`}</p>
             <div className="flex items-center gap-3">
-              <Link href={meta.page > 1 ? pageHref(meta.page - 1) : '#'} aria-disabled={isPending || meta.page <= 1} onClick={(event) => { if (isPending || meta.page <= 1) { event.preventDefault(); return; } event.preventDefault(); startTransition(() => { router.push(pageHref(meta.page - 1)); }); }} className="btn-secondary aria-disabled:pointer-events-none aria-disabled:opacity-50">Previous</Link>
+              <button type="button" disabled={isPending || meta.page <= 1} onClick={() => { void loadProjects({ search: searchQuery, members: memberFilter, page: meta.page - 1, pageSize: meta.pageSize, status: statusFilter }); }} className="btn-secondary disabled:pointer-events-none disabled:opacity-50">Previous</button>
               <span>Page {meta.page} of {meta.totalPages}</span>
-              <Link href={meta.page < meta.totalPages ? pageHref(meta.page + 1) : '#'} aria-disabled={isPending || meta.page >= meta.totalPages} onClick={(event) => { if (isPending || meta.page >= meta.totalPages) { event.preventDefault(); return; } event.preventDefault(); startTransition(() => { router.push(pageHref(meta.page + 1)); }); }} className="btn-secondary aria-disabled:pointer-events-none aria-disabled:opacity-50">Next</Link>
+              <button type="button" disabled={isPending || meta.page >= meta.totalPages} onClick={() => { void loadProjects({ search: searchQuery, members: memberFilter, page: meta.page + 1, pageSize: meta.pageSize, status: statusFilter }); }} className="btn-secondary disabled:pointer-events-none disabled:opacity-50">Next</button>
             </div>
           </div>
         </div>

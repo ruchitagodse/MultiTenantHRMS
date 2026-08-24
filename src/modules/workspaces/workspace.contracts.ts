@@ -38,6 +38,9 @@ export type WorkspaceClientListOptions = {
   search?: string;
   status?: WorkspaceClientStatus | 'all';
   clientType?: WorkspaceClientType | 'all';
+  hasActiveProjects?: 'all' | 'yes' | 'no';
+  updatedWithin?: 'all' | '7d' | '30d' | '90d';
+  kpi?: 'all' | 'customer' | 'prospect' | 'active_customer';
   sort?: 'name_asc' | 'name_desc' | 'updated_desc' | 'updated_asc';
 };
 
@@ -86,6 +89,7 @@ export type WorkspaceProjectListOptions = {
   pageSize?: number;
   search?: string;
   memberIds?: string[];
+  status?: 'all' | 'planned' | 'active' | 'completed' | 'on_hold';
 };
 
 export type WorkspaceProjectMember = {
@@ -115,15 +119,43 @@ export type WorkspaceActivityEvent = {
 
 export type WorkspaceDashboardResponse = {
   data: {
-    summary: { activeClients: number; activeProjects: number; plannedProjects: number; teamMembers: number };
+    summary: {
+      activeCustomers: number;
+      teamMembers: number;
+      totalProjects: number;
+      plannedProjects: number;
+      activeProjects: number;
+      completedProjects: number;
+      onHoldProjects: number;
+    };
     projects: WorkspaceProjectSummary[];
+    projectMeta: { status: WorkspaceProjectListOptions['status']; totalMatching: number };
     recentActivity: WorkspaceActivityEvent[];
-    activityMeta: { page: number; pageSize: number; total: number; totalPages: number };
+    activityMeta: { page: number; pageSize: number; total: number; totalPages: number; action: 'created' | 'updated' | null };
   };
 };
 
-export type WorkspaceClientsResponse = { data: WorkspaceClientSummary[]; meta: WorkspacePaginationMeta };
-export type WorkspaceProjectsResponse = { data: WorkspaceProjectListSummary[]; meta: WorkspacePaginationMeta };
+export type WorkspaceClientsResponse = {
+  data: WorkspaceClientSummary[];
+  meta: WorkspacePaginationMeta;
+  summary: {
+    total: number;
+    customer: number;
+    prospect: number;
+    activeCustomer: number;
+  };
+};
+export type WorkspaceProjectsResponse = {
+  data: WorkspaceProjectListSummary[];
+  meta: WorkspacePaginationMeta;
+  summary: {
+    total: number;
+    planned: number;
+    active: number;
+    completed: number;
+    onHold: number;
+  };
+};
 export type WorkspaceActivityResponse = { data: WorkspaceActivityEvent[]; meta: { total: number } };
 
 export type WorkspaceClientDetailResponse = {
