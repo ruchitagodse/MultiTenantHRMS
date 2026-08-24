@@ -22,7 +22,7 @@ import {
 type CorrectionRequestList = Awaited<ReturnType<typeof listReviewableAttendanceCorrectionRequests>>;
 type CorrectionRequestSummary = CorrectionRequestList['requests'][number];
 type CorrectionRequestDetail = Awaited<ReturnType<typeof getAttendanceCorrectionRequestForReview>>;
-type CorrectionRequestHistory = CorrectionRequestDetail['history'][number];
+type CorrectionRequestHistory = NonNullable<CorrectionRequestDetail['history']>[number];
 type CorrectionStatus = CorrectionRequestSummary['status'] | 'all';
 type CorrectionSnapshot = NonNullable<CorrectionRequestDetail['requestedSnapshot']>;
 
@@ -71,6 +71,7 @@ function SnapshotPanel({
   snapshot: CorrectionSnapshot | null;
   dateDisplaySettings: DateDisplaySettings;
 }) {
+  const breaks = snapshot?.breaks ?? [];
   const formatDateTime = (value: string | null | undefined) =>
     value ? formatDisplayDateTimeInTimeZone(value, 'Asia/Calcutta', '--', dateDisplaySettings) : '--';
 
@@ -88,9 +89,9 @@ function SnapshotPanel({
         </div>
         <div>
           <p className="font-semibold text-slate-900">Breaks</p>
-          {snapshot?.breaks.length ? (
+          {breaks.length ? (
             <div className="mt-2 space-y-2">
-              {snapshot.breaks.map((attendanceBreak, index) => (
+              {breaks.map((attendanceBreak, index) => (
                 <div
                   key={`${attendanceBreak.id ?? 'break'}-${String(index)}`}
                   className="rounded-xl bg-[color:var(--surface-muted)] px-3 py-2"
@@ -154,6 +155,38 @@ function EditCorrectionDetails({
     breakStartAt && breakEndAt ? `${formatTime(breakStartAt)}–${formatTime(breakEndAt)}` : '--';
   const original = request.originalSnapshot;
   const requested = request.requestedSnapshot;
+  const loginBefore = formatTime(original?.loginAt);
+  const loginAfter = formatTime(requested?.loginAt);
+  const logoutBefore = formatTime(original?.logoutAt);
+  const logoutAfter = formatTime(requested?.logoutAt);
+  const originalBreaks = original?.breaks ?? [];
+  const requestedBreaks = requested?.breaks ?? [];
+  const breakRows = Array.from({ length: Math.max(originalBreaks.length, requestedBreaks.length, 1) }, (_, index) => {
+    const before = formatBreakRange(originalBreaks[index]?.breakStartAt, originalBreaks[index]?.breakEndAt);
+    const after = formatBreakRange(requestedBreaks[index]?.breakStartAt, requestedBreaks[index]?.breakEndAt);
+
+    return {
+      label: `Break ${index + 1}`,
+      before,
+      after,
+      changed: before !== after
+    };
+  });
+  const requestedChangeRows = [
+    {
+      label: 'Login',
+      before: loginBefore,
+      after: loginAfter,
+      changed: loginBefore !== loginAfter
+    },
+    {
+      label: 'Logout',
+      before: logoutBefore,
+      after: logoutAfter,
+      changed: logoutBefore !== logoutAfter
+    },
+    ...breakRows
+  ];
   const initials = request.employee.displayName
     .split(' ')
     .map((part) => part[0])
@@ -216,15 +249,14 @@ function EditCorrectionDetails({
             <span>Before</span>
             <span>After</span>
           </div>
-          {([
-            { label: 'Login', before: formatTime(original?.loginAt), after: formatTime(requested?.loginAt), changed: false },
-            { label: 'Logout', before: formatTime(original?.logoutAt), after: formatTime(requested?.logoutAt), changed: original?.logoutAt !== requested?.logoutAt },
-            { label: 'Break 1', before: formatBreakRange(original?.breaks[0]?.breakStartAt, original?.breaks[0]?.breakEndAt), after: formatBreakRange(requested?.breaks[0]?.breakStartAt, requested?.breaks[0]?.breakEndAt), changed: true }
-          ] as Array<{ label: string; before: string; after: string; changed: boolean }>).map(({ label, before, after, changed }) => (
-            <div key={label} className={`grid grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 border-t border-[color:var(--border)] px-3 py-3 text-sm ${changed ? 'bg-amber-100' : 'bg-white'}`}>
+          {requestedChangeRows.map(({ label, before, after, changed }) => (
+            <div
+              key={label}
+              className={`grid grid-cols-[5.5rem_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 border-t border-[color:var(--border)] px-3 py-3 text-sm ${changed ? 'bg-amber-100' : 'bg-white'}`}
+            >
               <span className="font-medium text-slate-700">{label}</span>
-              <span className={`whitespace-nowrap  ${changed ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{before}</span>
-              <span className={`whitespace-nowrap  font-semibold ${changed ? 'text-amber-800' : 'text-slate-900'}`}>{after}</span>
+              <span className={`whitespace-nowrap ${changed ? 'text-slate-500 line-through' : 'text-slate-900'}`}>{before}</span>
+              <span className={`whitespace-nowrap font-semibold ${changed ? 'text-amber-800' : 'text-slate-900'}`}>{after}</span>
             </div>
           ))}
         </div>
@@ -667,7 +699,7 @@ export function AttendanceCorrectionReviewWorkspace({
                     request={selectedRequest}
                     dateDisplaySettings={dateDisplaySettings}
                     mode={modalMode}
-                    history={selectedRequest.history}
+                    history={selectedRequest.history ?? []}
                     selectedRequestId={selectedRequestSummary.id}
                     onSelectHistoryRequest={(request) => { void openRequestModal(request, modalMode); }}
                     rejectRemarks={rejectRemarks}
