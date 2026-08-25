@@ -225,8 +225,6 @@ const getHalfDayPlacementLabel = (halfDayPlacement: LeaveRequest['halfDayPlaceme
       ? 'Last day half-day'
       : 'All full days';
 
-const getTodayKey = () => new Date().toISOString().slice(0, 10);
-
 const addDaysToDateKey = (dateKey: string, days: number) => {
   const date = new Date(`${dateKey}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
@@ -250,14 +248,13 @@ const getWeekdayLabel = (dateKey: string) =>
     new Date(`${dateKey}T00:00:00.000Z`)
   );
 
-const canCancelLeaveRequest = (request: LeaveRequest) => {
-  const todayKey = getTodayKey();
-  const graceEndKey = addDaysToDateKey(request.endDateKey, 7);
+const canCancelLeaveRequest = (request: LeaveRequest, todayDateKey: string) => {
+  const graceEndKey = addDaysToDateKey(request.startDateKey, 7);
 
   return (
     (request.status === 'pending' || request.status === 'approved') &&
-    todayKey >= request.endDateKey &&
-    todayKey <= graceEndKey
+    todayDateKey >= request.startDateKey &&
+    todayDateKey <= graceEndKey
   );
 };
 
@@ -300,6 +297,7 @@ type LeaveConfirmation = {
 };
 
 type LeaveListResponse = {
+  todayDateKey: string;
   leaveRequests: LeaveRequest[];
   pagination: {
     page: number;
@@ -346,6 +344,7 @@ export function LeaveManager({
     cancelled: 0
   });
   const [availableLeaveTypes, setAvailableLeaveTypes] = useState<string[]>([]);
+  const [todayDateKey, setTodayDateKey] = useState('');
   const [leaveTypeColors, setLeaveTypeColors] = useState<Record<string, string>>({});
   const [leaveRequestsLoading, setLeaveRequestsLoading] = useState(false);
   const [reviewNotes, setReviewNotes] = useState<Record<string, string>>({});
@@ -499,6 +498,7 @@ export function LeaveManager({
         setPagination(response.pagination);
         setStatusCounts(response.statusCounts);
         setAvailableLeaveTypes(response.leaveTypes);
+        setTodayDateKey(response.todayDateKey);
       } catch (loadError) {
         if (loadError instanceof DOMException && loadError.name === 'AbortError') {
           return;
@@ -1716,7 +1716,7 @@ export function LeaveManager({
                         </div>
                       </div>
                     ) : selectedRequest.status === 'approved' || selectedRequest.status === 'pending' ? (
-                      canCancelLeaveRequest(selectedRequest) ? (
+                      canCancelLeaveRequest(selectedRequest, todayDateKey) ? (
                         <div className="mt-3 space-y-2.5">
                           {selectedRequest.status === 'approved' ? (
                             <p className="text-sm leading-5 text-[color:var(--text-muted)]">
@@ -1761,8 +1761,8 @@ export function LeaveManager({
                         </div>
                       ) : (
                         <p className="mt-4 text-sm text-[color:var(--text-muted)]">
-                          This leave can be cancelled from {selectedRequest.endDateKey} through
-                          {` ${addDaysToDateKey(selectedRequest.endDateKey, 7)}`}. After that,
+                          This leave can be cancelled from {selectedRequest.startDateKey} through
+                          {` ${addDaysToDateKey(selectedRequest.startDateKey, 7)}`}. After that,
                           cancellation is no longer available from this screen.
                         </p>
                       )

@@ -58,7 +58,10 @@ It does not own:
 - tenant-admin backdated entries evaluate sandwich and advance-notice rules against the selected applied date, and the stored created_at mirrors that applied date for the tenant-recorded entry
 - ESS users must still be blocked from submitting backdated leave
 - pending or approved requests may be cancelled by the employee, an authorized manager, or HR/admin according to cancellation authority rules
+- employees may cancel their own pending or approved leave only before the leave start date
+- an authorized direct manager or HR/admin may cancel pending or approved leave from the leave start date through seven calendar days after the start date, inclusive
 - cancelling an approved request releases its balance movement through the leave ledger
+- cancellation status transition and accounting release must be atomic and idempotent so concurrent cancellation attempts cannot release the same balance twice
 
 ## 3. Data Ownership
 
@@ -274,6 +277,8 @@ Implemented tenant-admin leave ledger surfaces:
 - approving already reviewed request -> conflict
 - declining already reviewed request -> conflict
 - cancelling a request that is not pending or approved -> conflict
+- employee cancellation on or after the leave start date -> conflict
+- manager or HR/admin cancellation before the leave start date or more than seven calendar days after it -> conflict
 - cancelling started leave by an unauthorized actor -> conflict/forbidden
 
 ## 7. Audit Requirements
@@ -307,6 +312,9 @@ The current implementation emits leave audit events through application logging.
 - multi-day fractional leave uses first-day half-day or last-day half-day placement
 - current-year leave import rejects past-year rows
 - cancelled leave releases the associated balance movement and remains visible in request history
+- employee cancellation is allowed before the leave start date and blocked on the start date
+- authorized manager and HR/admin cancellation is allowed from the leave start date through start date plus seven calendar days, inclusive
+- concurrent cancellation attempts create at most one cancellation transition and one set of release-ledger movements
 
 ## 9. SSOT Rule
 Leave code must preserve the review workflow and tenant/employee scoping exactly as defined here.

@@ -1841,26 +1841,38 @@ export const releaseLeaveRequestAccounting = async (
     where: {
       tenantId: input.tenantId,
       employeeId: input.employeeId,
-      requestId: input.requestId
+      requestId: input.requestId,
+      status: {
+        in: [
+          LeaveRequestAllocationStatus.reserved,
+          LeaveRequestAllocationStatus.consumed
+        ]
+      }
     }
   });
 
   await Promise.all(
-    allocations.map((allocation) =>
-      tx.leaveRequestAllocation.update({
-        where: { id: allocation.id },
+    allocations.map(async (allocation) => {
+      const transition = await tx.leaveRequestAllocation.updateMany({
+        where: {
+          id: allocation.id,
+          status: {
+            in: [
+              LeaveRequestAllocationStatus.reserved,
+              LeaveRequestAllocationStatus.consumed
+            ]
+          }
+        },
         data: {
           status: LeaveRequestAllocationStatus.released
         }
-      })
-    )
-  );
+      });
 
-  await Promise.all(
-    allocations
-      .filter((allocation) => toNumber(allocation.paidDays) > 0)
-      .map((allocation) =>
-        tx.leaveBalanceLedger.create({
+      if (transition.count !== 1 || toNumber(allocation.paidDays) <= 0) {
+        return;
+      }
+
+      await tx.leaveBalanceLedger.create({
           data: {
             tenantId: input.tenantId,
             employeeId: input.employeeId,
@@ -1875,8 +1887,8 @@ export const releaseLeaveRequestAccounting = async (
               input.reason ??
               (input.source === 'declined' ? 'Leave request declined' : 'Leave request cancelled')
           }
-        })
-      )
+        });
+    })
   );
 };
 

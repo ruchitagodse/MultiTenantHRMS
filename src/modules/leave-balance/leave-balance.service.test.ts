@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { buildLeaveAccountingPlan } from './leave-balance.service';
+import {
+  LeaveAccountingEntryType,
+  LeaveRequestAllocationStatus,
+  type Prisma
+} from '@prisma/client';
+import {
+  buildLeaveAccountingPlan,
+  releaseLeaveRequestAccounting
+} from './leave-balance.service';
 
 const defaultPolicyYear = {
   accrualYearStartMonth: 1,
@@ -87,6 +95,81 @@ describe('leave-balance accounting plan', () => {
         lopDays: 1.5
       })
     ]);
+  });
+});
+
+describe('releaseLeaveRequestAccounting', () => {
+  it('creates only one release ledger entry when two releases race', async () => {
+    const allocation: {
+      id: string;
+      tenantId: string;
+      employeeId: string;
+      requestId: string;
+      bucketId: string;
+      leaveYear: number;
+      startDate: Date;
+      endDate: Date;
+      totalDays: number;
+      paidDays: number;
+      lopDays: number;
+      status: LeaveRequestAllocationStatus;
+      createdAt: Date;
+      updatedAt: Date;
+    } = {
+      id: 'allocation-1',
+      tenantId: 'tenant-1',
+      employeeId: 'employee-1',
+      requestId: 'request-1',
+      bucketId: 'bucket-1',
+      leaveYear: 2026,
+      startDate: new Date('2026-08-08T00:00:00.000Z'),
+      endDate: new Date('2026-08-08T00:00:00.000Z'),
+      totalDays: 1,
+      paidDays: 1,
+      lopDays: 0,
+      status: LeaveRequestAllocationStatus.consumed,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    const ledgerEntries: Array<{ entryType: LeaveAccountingEntryType }> = [];
+    const tx = {
+      leaveRequestAllocation: {
+        findMany: async () => [allocation],
+        updateMany: async () => {
+          if (allocation.status === LeaveRequestAllocationStatus.released) {
+            return { count: 0 };
+          }
+
+          allocation.status = LeaveRequestAllocationStatus.released;
+          return { count: 1 };
+        }
+      },
+      leaveBalanceLedger: {
+        create: async ({ data }: { data: { entryType: LeaveAccountingEntryType } }) => {
+          ledgerEntries.push(data);
+          return data;
+        }
+      }
+    } as unknown as Prisma.TransactionClient;
+
+    await Promise.all([
+      releaseLeaveRequestAccounting(tx, {
+        tenantId: 'tenant-1',
+        employeeId: 'employee-1',
+        requestId: 'request-1',
+        source: 'cancelled'
+      }),
+      releaseLeaveRequestAccounting(tx, {
+        tenantId: 'tenant-1',
+        employeeId: 'employee-1',
+        requestId: 'request-1',
+        source: 'cancelled'
+      })
+    ]);
+
+    expect(allocation.status).toBe(LeaveRequestAllocationStatus.released);
+    expect(ledgerEntries).toHaveLength(1);
+    expect(ledgerEntries[0]?.entryType).toBe(LeaveAccountingEntryType.release);
   });
 });
 

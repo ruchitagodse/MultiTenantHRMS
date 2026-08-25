@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
+import { ConfirmModal } from '@/components/ui/confirm-modal';
 import {
   FormLabel,
   InfoCard,
@@ -100,6 +101,7 @@ export type LeaveBalanceSummary = {
 };
 
 export type LeaveWorkspace = {
+  todayDateKey: string;
   policy: LeavePolicy;
   leaveTypes: LeaveTypeOption[];
   balance: LeaveBalanceSummary;
@@ -194,7 +196,6 @@ type EssLeaveManagerProps = {
   initialData: EssLeaveInitialData;
 };
 
-const todayKey = new Date().toISOString().slice(0, 10);
 const PREVIEW_DEBOUNCE_MS = 350;
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -427,6 +428,7 @@ function LeaveRequestForm({
   onSubmit: () => void;
   onOpenPolicySignals: () => void;
 }) {
+  const todayKey = workspace.todayDateKey;
   const selectedLeaveType = useMemo(
     () =>
       workspace.leaveTypes.find((leaveType) => leaveType.code === formState.leaveType) ?? null,
@@ -1369,13 +1371,17 @@ function LeaveSidebar({
 function LeaveHistory({
   leaveRequests,
   pending,
+  cancellingRequestId,
+  todayDateKey,
   dateDisplaySettings,
   onCancel
 }: {
   leaveRequests: LeaveRequest[];
   pending: boolean;
+  cancellingRequestId: string | null;
+  todayDateKey: string;
   dateDisplaySettings: DateDisplaySettings;
-  onCancel: (requestId: string) => void;
+  onCancel: (request: LeaveRequest) => void;
 }) {
   return (
     <SectionCard
@@ -1401,8 +1407,9 @@ function LeaveHistory({
 
             {leaveRequests.map((request) => {
               const canCancel =
-                request.status === 'pending' ||
-                (request.status === 'approved' && request.startDateKey > todayKey);
+                (request.status === 'pending' || request.status === 'approved') &&
+                request.startDateKey > todayDateKey;
+              const isCancelling = cancellingRequestId === request.id;
 
               return (
                 <div
@@ -1438,12 +1445,12 @@ function LeaveHistory({
                     <button
                       type="button"
                       onClick={() => {
-                        onCancel(request.id);
+                        onCancel(request);
                       }}
-                      disabled={pending}
+                      disabled={pending || isCancelling}
                       className="btn-secondary !rounded-full !px-4 !py-2"
                     >
-                        Cancel
+                        {isCancelling ? 'Cancelling...' : 'Cancel'}
                       </button>
                     ) : (
                       <span className="text-sm text-[color:var(--text-muted)]">No action</span>
@@ -1679,13 +1686,16 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
   const [showPolicySignals, setShowPolicySignals] = useState(false);
   const [formState, setFormState] = useState<LeaveFormState>({
     leaveType: initialWorkspace.leaveTypes[0]?.code ?? '',
-    startDate: todayKey,
-    endDate: todayKey,
+    startDate: initialWorkspace.todayDateKey,
+    endDate: initialWorkspace.todayDateKey,
     halfDayPlacement: 'none',
     reason: ''
   });
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cancelConfirmationRequest, setCancelConfirmationRequest] =
+    useState<LeaveRequest | null>(null);
+  const [cancellingRequestId, setCancellingRequestId] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [previewPending, startPreviewTransition] = useTransition();
   const previewRequestIdRef = useRef(0);
@@ -1809,8 +1819,8 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
         );
         setFormState({
           leaveType: workspace.leaveTypes[0]?.code ?? '',
-          startDate: todayKey,
-          endDate: todayKey,
+          startDate: workspace.todayDateKey,
+          endDate: workspace.todayDateKey,
           halfDayPlacement: 'none',
           reason: ''
         });
@@ -1827,20 +1837,31 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
   const cancelLeaveRequest = (requestId: string) => {
     setStatusMessage(null);
     setError(null);
+    setCancellingRequestId(requestId);
 
     startTransition(async () => {
       try {
-        await requestJson(`/api/tenant/leave-requests/${requestId}`, {
-          method: 'DELETE',
-          body: JSON.stringify({})
-        });
+        const response = await requestJson<{ leaveRequest: LeaveRequest }>(
+          `/api/tenant/leave-requests/${requestId}`,
+          {
+            method: 'DELETE',
+            body: JSON.stringify({})
+          }
+        );
 
+        setLeaveRequests((current) =>
+          current.map((request) =>
+            request.id === response.leaveRequest.id ? response.leaveRequest : request
+          )
+        );
         setStatusMessage('Leave request cancelled.');
         loadLeaveData();
       } catch (cancelError) {
         setError(
           cancelError instanceof Error ? cancelError.message : 'Unable to cancel leave request'
         );
+      } finally {
+        setCancellingRequestId(null);
       }
     });
   };
@@ -1888,8 +1909,10 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
       <LeaveHistory
         leaveRequests={leaveRequests}
         pending={pending}
+        cancellingRequestId={cancellingRequestId}
+        todayDateKey={workspace.todayDateKey}
         dateDisplaySettings={dateDisplaySettings}
-        onCancel={cancelLeaveRequest}
+        onCancel={setCancelConfirmationRequest}
       />
 
       <LeavePolicyModal
@@ -1898,6 +1921,49 @@ export function EssLeaveManager({ initialData }: EssLeaveManagerProps) {
         preview={effectivePreview}
         onClose={() => {
           setShowPolicySignals(false);
+        }}
+      />
+
+      <ConfirmModal
+        open={Boolean(cancelConfirmationRequest)}
+        title="Cancel this leave request?"
+        message={
+          cancelConfirmationRequest ? (
+            <p>
+              Cancel your {cancelConfirmationRequest.leaveType} leave from{' '}
+              <strong className="text-slate-900">
+                {formatDisplayDate(
+                  cancelConfirmationRequest.startDateKey,
+                  '--',
+                  dateDisplaySettings
+                )}
+              </strong>{' '}
+              to{' '}
+              <strong className="text-slate-900">
+                {formatDisplayDate(
+                  cancelConfirmationRequest.endDateKey,
+                  '--',
+                  dateDisplaySettings
+                )}
+              </strong>
+              ? This action cannot be undone.
+            </p>
+          ) : null
+        }
+        confirmLabel="Cancel leave"
+        confirmButtonClassName="btn-secondary text-rose-700"
+        pending={pending}
+        onCancel={() => {
+          setCancelConfirmationRequest(null);
+        }}
+        onConfirm={() => {
+          if (!cancelConfirmationRequest) {
+            return;
+          }
+
+          const requestId = cancelConfirmationRequest.id;
+          setCancelConfirmationRequest(null);
+          cancelLeaveRequest(requestId);
         }}
       />
     </div>

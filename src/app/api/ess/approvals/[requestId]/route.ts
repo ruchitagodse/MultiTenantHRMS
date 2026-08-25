@@ -67,7 +67,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
         tenantId: tenant.tenantId,
         reason: body?.reason ?? null
       },
-      session
+      session,
+      { actingAs: 'manager' }
     );
 
     return NextResponse.json({ leaveRequest });

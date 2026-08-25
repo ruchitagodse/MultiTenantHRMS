@@ -113,6 +113,7 @@ type EmployeeLeaveBucketWorkspace = {
 };
 
 type EmployeeLeaveWorkspace = {
+  todayDateKey: string;
   policy: LeavePolicySummary;
   leaveTypes: ActiveLeaveType[];
   balance: LeaveBalanceSummary;
@@ -159,6 +160,7 @@ type LeaveRequestEmployeeRecord = {
   office: string | null;
 };
 type ManagerApprovalWorkspace = {
+  todayDateKey: string;
   policy: Pick<
     LeavePolicySummary,
     'approvalMode' | 'finalApprovalAuthority'
@@ -364,28 +366,53 @@ const canCancelLeaveRequest = (status: LeaveRequestStatus) =>
 
 const getDateKey = (value: Date) => value.toISOString().slice(0, 10);
 
+const getDateKeyInTimezone = (value: Date, timeZone: string) => {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(value);
+  const year = parts.find((part) => part.type === 'year')?.value;
+  const month = parts.find((part) => part.type === 'month')?.value;
+  const day = parts.find((part) => part.type === 'day')?.value;
+
+  if (!year || !month || !day) {
+    return getDateKey(value);
+  }
+
+  return `${year}-${month}-${day}`;
+};
+
 const addDaysToDateKey = (dateKey: string, days: number) => {
   const date = new Date(`${dateKey}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 };
 
-const canCancelLeaveRequestWithinGracePeriod = (
+const canCancelLeaveRequestForSource = (
   request: {
     status: LeaveRequestStatus;
-    endDate: Date;
+    startDate: Date;
   },
-  referenceNow: Date = new Date()
+  cancelSource: LeaveCancellationSource,
+  referenceNow: Date = new Date(),
+  timeZone = 'UTC'
 ) => {
   if (!canCancelLeaveRequest(request.status)) {
     return false;
   }
 
-  const todayKey = getDateKey(referenceNow);
-  const endDateKey = getDateKey(request.endDate);
-  const graceEndKey = addDaysToDateKey(endDateKey, 7);
+  const todayKey = getDateKeyInTimezone(referenceNow, timeZone);
+  const startDateKey = getDateKey(request.startDate);
 
-  return todayKey >= endDateKey && todayKey <= graceEndKey;
+  if (cancelSource === LeaveCancellationSource.employee) {
+    return todayKey < startDateKey;
+  }
+
+  const graceEndKey = addDaysToDateKey(startDateKey, 7);
+
+  return todayKey >= startDateKey && todayKey <= graceEndKey;
 };
 
 const normalizeBusinessDateInput = (value: string) => {
@@ -1509,9 +1536,10 @@ const buildEmployeeLeaveWorkspace = async (
     throw new NotFoundError('Employee');
   }
 
-  const [policy, leaveTypes] = await Promise.all([
+  const [policy, leaveTypes, tenantTimezone] = await Promise.all([
     getEffectiveLeavePolicy(tenantId),
-    getActiveLeaveTypes(tenantId)
+    getActiveLeaveTypes(tenantId),
+    getTenantDefaultTimezone(tenantId)
   ]);
   const { balance, bucketBalances } = await prisma.$transaction(
     async (tx) => {
@@ -1549,6 +1577,7 @@ const buildEmployeeLeaveWorkspace = async (
   const leaveTypesWithUsage = decorateLeaveTypesWithUsage(leaveTypes, leaveTypeUsage);
 
   return {
+    todayDateKey: getDateKeyInTimezone(new Date(), tenantTimezone),
     policy,
     leaveTypes: leaveTypesWithUsage,
     balance,
@@ -2481,6 +2510,7 @@ export const listTenantLeaveRequests = async (
   ensureTenantAdmin(ctx);
   const parsedInput = listTenantLeaveRequestsSchema.parse(input);
   ensureTenantScope(parsedInput.tenantId, ctx);
+  const tenantTimezone = await getTenantDefaultTimezone(parsedInput.tenantId);
 
   const search = parsedInput.search?.toLowerCase();
   const where: Prisma.LeaveRequestWhereInput = {
@@ -2530,6 +2560,7 @@ export const listTenantLeaveRequests = async (
   ]);
 
   return {
+    todayDateKey: getDateKeyInTimezone(new Date(), tenantTimezone),
     leaveRequests: requests.map(formatLeaveRequest),
     pagination: {
       page: parsedInput.page,
@@ -2557,14 +2588,16 @@ export const getManagerApprovalWorkspace = async (
   const session = ensureEmployeeSession(ctx);
   ensureTenantScope(tenantId, ctx);
 
-  const [manager, policy] = await Promise.all([
+  const [manager, policy, tenantTimezone] = await Promise.all([
     getManagerRecordForSession(session),
-    getEffectiveLeavePolicy(tenantId)
+    getEffectiveLeavePolicy(tenantId),
+    getTenantDefaultTimezone(tenantId)
   ]);
   const directReportIds = manager.directReports.map((report) => report.id);
 
   if (directReportIds.length === 0) {
     return {
+      todayDateKey: getDateKeyInTimezone(new Date(), tenantTimezone),
       policy: {
         approvalMode: policy.approvalMode,
         finalApprovalAuthority: policy.finalApprovalAuthority
@@ -2594,6 +2627,7 @@ export const getManagerApprovalWorkspace = async (
   });
 
   return {
+    todayDateKey: getDateKeyInTimezone(new Date(), tenantTimezone),
     policy: {
       approvalMode: policy.approvalMode,
       finalApprovalAuthority: policy.finalApprovalAuthority
@@ -2886,12 +2920,18 @@ export const reviewLeaveRequest = async (
 
 export const cancelLeaveRequest = async (
   input: z.input<typeof cancelLeaveRequestSchema>,
-  ctx: LeaveContext
+  ctx: LeaveContext,
+  options: {
+    actingAs?: 'self' | 'manager';
+  } = {}
 ) => {
   const session = ensureTenantSession(ctx);
   const parsedInput = cancelLeaveRequestSchema.parse(input);
   ensureTenantScope(parsedInput.tenantId, ctx);
-  const policy = await getEffectiveLeavePolicy(parsedInput.tenantId);
+  const [policy, tenantTimezone] = await Promise.all([
+    getEffectiveLeavePolicy(parsedInput.tenantId),
+    getTenantDefaultTimezone(parsedInput.tenantId)
+  ]);
 
   const request = await prisma.leaveRequest.findFirst({
     where: {
@@ -2905,17 +2945,22 @@ export const cancelLeaveRequest = async (
     throw new NotFoundError('Leave request', parsedInput.requestId);
   }
 
-  if (!canCancelLeaveRequestWithinGracePeriod(request)) {
-    throw new ConflictError(
-      'Leave requests can only be cancelled from the end date through 7 days after the end date'
-    );
-  }
-
   const now = new Date();
-  const isStarted = now.getTime() >= request.startDate.getTime();
+  const isStarted =
+    getDateKeyInTimezone(now, tenantTimezone) >= getDateKey(request.startDate);
   let cancelSource: LeaveCancellationSource;
 
-  if (session.role === 'employee') {
+  if (options.actingAs === 'manager') {
+    if (session.role !== 'employee') {
+      throw new ForbiddenError('Employee manager session required for manager cancellation');
+    }
+    const manager = await getManagerRecordForSession(session);
+    const directReportIds = new Set(manager.directReports.map((report) => report.id));
+    if (!directReportIds.has(request.employeeId)) {
+      throw new ForbiddenError('Managers can cancel leave only for their direct reports');
+    }
+    cancelSource = LeaveCancellationSource.manager;
+  } else if (session.role === 'employee') {
     if (request.employee.membershipId !== session.membershipId) {
       throw new ForbiddenError('Employees can cancel only their own leave requests');
     }
@@ -2923,12 +2968,15 @@ export const cancelLeaveRequest = async (
   } else if (session.role === 'tenant_admin') {
     cancelSource = LeaveCancellationSource.hr_admin;
   } else {
-    const manager = await getManagerRecordForSession(session);
-    const directReportIds = new Set(manager.directReports.map((report) => report.id));
-    if (!directReportIds.has(request.employeeId)) {
-      throw new ForbiddenError('Managers can cancel leave only for their direct reports');
-    }
-    cancelSource = LeaveCancellationSource.manager;
+    throw new ForbiddenError('This session cannot cancel leave requests');
+  }
+
+  if (!canCancelLeaveRequestForSource(request, cancelSource, now, tenantTimezone)) {
+    throw new ConflictError(
+      cancelSource === LeaveCancellationSource.employee
+        ? 'Employees can cancel leave only before the leave start date'
+        : 'Managers and HR/Admin can cancel leave only from the start date through 7 days after the start date'
+    );
   }
 
   if (isStarted) {
@@ -2972,24 +3020,32 @@ export const cancelLeaveRequest = async (
       : cancelSource === LeaveCancellationSource.manager
         ? 'Cancelled by manager'
         : 'Cancelled by HR/Admin');
+  const cancelledAt = new Date();
 
   const cancelledRequest = await prisma.$transaction(async (tx) => {
-    const nextRequest = await tx.leaveRequest.update({
+    const transition = await tx.leaveRequest.updateMany({
       where: {
-        id: request.id
+        id: request.id,
+        tenantId: parsedInput.tenantId,
+        status: {
+          in: [LeaveRequestStatus.pending, LeaveRequestStatus.approved]
+        }
       },
       data: {
-        status: 'cancelled',
+        status: LeaveRequestStatus.cancelled,
         reviewReason: reviewReasonFallback,
-        reviewedAt: new Date(),
+        reviewedAt: cancelledAt,
         reviewedByMembershipId: session.membershipId,
-        cancelledAt: new Date(),
+        cancelledAt,
         cancelledByMembershipId: session.membershipId,
         cancelReason,
         cancelSource
-      },
-      include: leaveRequestInclude
+      }
     });
+
+    if (transition.count !== 1) {
+      throw new ConflictError('This leave request has already been reviewed or cancelled');
+    }
 
     await releaseLeaveRequestAccounting(tx, {
       tenantId: parsedInput.tenantId,
@@ -3006,6 +3062,17 @@ export const cancelLeaveRequest = async (
       new Date(),
       policy
     );
+
+    const nextRequest = await tx.leaveRequest.findUnique({
+      where: {
+        id: request.id
+      },
+      include: leaveRequestInclude
+    });
+
+    if (!nextRequest) {
+      throw new NotFoundError('Leave request', request.id);
+    }
 
     return nextRequest;
   });
@@ -3145,6 +3212,7 @@ export const leaveUtils = {
   isOffDayDate,
   getOccurrenceNumberInMonthFromDate,
   isOffDayByResolvedWorkSchedule,
-  getLeaveTypeUsageAmount
+  getLeaveTypeUsageAmount,
+  canCancelLeaveRequestForSource
 };
 

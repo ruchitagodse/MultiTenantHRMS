@@ -48,6 +48,7 @@ type ApprovalRequest = {
 };
 
 type ApprovalWorkspace = {
+  todayDateKey: string;
   policy: {
     approvalMode: 'manager_only' | 'hr_only' | 'manager_then_hr' | 'manager_and_hr_parallel';
     finalApprovalAuthority: 'manager' | 'hr' | 'both';
@@ -123,22 +124,19 @@ const getApprovalStageClassName = (
 const toCsvValue = (value: string | null | undefined) =>
   `"${(value ?? '').replaceAll('"', '""')}"`;
 
-const getTodayKey = () => new Date().toISOString().slice(0, 10);
-
 const addDaysToDateKey = (dateKey: string, days: number) => {
   const date = new Date(`${dateKey}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
 };
 
-const canCancelLeaveRequest = (request: ApprovalRequest) => {
-  const todayKey = getTodayKey();
-  const graceEndKey = addDaysToDateKey(request.endDateKey, 7);
+const canCancelLeaveRequest = (request: ApprovalRequest, todayDateKey: string) => {
+  const graceEndKey = addDaysToDateKey(request.startDateKey, 7);
 
   return (
     (request.status === 'pending' || request.status === 'approved') &&
-    todayKey >= request.endDateKey &&
-    todayKey <= graceEndKey
+    todayDateKey >= request.startDateKey &&
+    todayDateKey <= graceEndKey
   );
 };
 
@@ -152,7 +150,7 @@ export function EssApprovalsManager() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const todayKey = getTodayKey();
+  const todayKey = workspace?.todayDateKey ?? '';
 
   const loadWorkspace = () => {
     startTransition(() => {
@@ -572,7 +570,7 @@ export function EssApprovalsManager() {
                         >
                           Approve
                         </button>
-                        {canCancelLeaveRequest(request) ? (
+                        {canCancelLeaveRequest(request, todayKey) ? (
                           <button
                             type="button"
                             onClick={() => {
@@ -585,14 +583,14 @@ export function EssApprovalsManager() {
                           </button>
                         ) : (
                           <p className="text-xs text-[color:var(--text-muted)]">
-                            Cancellation is available from {request.endDateKey} through{' '}
-                            {addDaysToDateKey(request.endDateKey, 7)}.
+                            Cancellation is available from {request.startDateKey} through{' '}
+                            {addDaysToDateKey(request.startDateKey, 7)}.
                           </p>
                         )}
                       </div>
                     </div>
                   ) : request.status === 'approved' || request.status === 'pending' ? (
-                    canCancelLeaveRequest(request) ? (
+                    canCancelLeaveRequest(request, todayKey) ? (
                       <div className="w-full max-w-md space-y-3">
                         <button
                           type="button"
@@ -607,8 +605,8 @@ export function EssApprovalsManager() {
                       </div>
                     ) : (
                       <p className="text-sm text-[color:var(--text-muted)]">
-                        This leave can be cancelled from {request.endDateKey} through{' '}
-                        {addDaysToDateKey(request.endDateKey, 7)} on the manager screen.
+                        This leave can be cancelled from {request.startDateKey} through{' '}
+                        {addDaysToDateKey(request.startDateKey, 7)} on the manager screen.
                       </p>
                     )
                   ) : (

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LeaveCancellationSource, LeaveRequestStatus } from '@prisma/client';
 import { leaveUtils } from '@/modules/leave/leave.service';
 
 const buildSchedule = (input: {
@@ -22,6 +23,87 @@ const buildSchedule = (input: {
     occurrenceNumber: rule.occurrenceNumber,
     enabled: rule.enabled
   }))
+});
+
+describe('leaveUtils.canCancelLeaveRequestForSource', () => {
+  const request = {
+    status: LeaveRequestStatus.approved,
+    startDate: new Date('2026-08-08T00:00:00.000Z')
+  };
+
+  it('allows an employee before the leave starts and blocks them on the start date', () => {
+    expect(
+      leaveUtils.canCancelLeaveRequestForSource(
+        request,
+        LeaveCancellationSource.employee,
+        new Date('2026-08-07T12:00:00.000Z')
+      )
+    ).toBe(true);
+    expect(
+      leaveUtils.canCancelLeaveRequestForSource(
+        request,
+        LeaveCancellationSource.employee,
+        new Date('2026-08-08T00:00:00.000Z')
+      )
+    ).toBe(false);
+  });
+
+  it('uses the tenant timezone to decide when the start date begins', () => {
+    const startOfLeaveInIndia = new Date('2026-08-07T18:30:00.000Z');
+
+    expect(
+      leaveUtils.canCancelLeaveRequestForSource(
+        request,
+        LeaveCancellationSource.employee,
+        startOfLeaveInIndia,
+        'Asia/Calcutta'
+      )
+    ).toBe(false);
+    expect(
+      leaveUtils.canCancelLeaveRequestForSource(
+        request,
+        LeaveCancellationSource.manager,
+        startOfLeaveInIndia,
+        'Asia/Calcutta'
+      )
+    ).toBe(true);
+  });
+
+  it('allows manager and HR cancellation from the start date through start plus seven days', () => {
+    for (const source of [LeaveCancellationSource.manager, LeaveCancellationSource.hr_admin]) {
+      expect(
+        leaveUtils.canCancelLeaveRequestForSource(
+          request,
+          source,
+          new Date('2026-08-08T00:00:00.000Z')
+        )
+      ).toBe(true);
+      expect(
+        leaveUtils.canCancelLeaveRequestForSource(
+          request,
+          source,
+          new Date('2026-08-15T23:59:59.999Z')
+        )
+      ).toBe(true);
+      expect(
+        leaveUtils.canCancelLeaveRequestForSource(
+          request,
+          source,
+          new Date('2026-08-16T00:00:00.000Z')
+        )
+      ).toBe(false);
+    }
+  });
+
+  it('does not allow declined requests to be cancelled', () => {
+    expect(
+      leaveUtils.canCancelLeaveRequestForSource(
+        { ...request, status: LeaveRequestStatus.declined },
+        LeaveCancellationSource.manager,
+        new Date('2026-08-08T00:00:00.000Z')
+      )
+    ).toBe(false);
+  });
 });
 
 describe('leaveUtils.isWeekendByResolvedWorkSchedule', () => {
