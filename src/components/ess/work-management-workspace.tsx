@@ -955,7 +955,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     setTimeLogDate(nextDate);
   };
   const timeLoggedTasks = useMemo(
-    () => workspace.timeLoggedTasks,
+    () => workspace.timeLoggedTasks ?? [],
     [workspace.timeLoggedTasks]
   );
   const activeTasks = isTimeView ? timeLoggedTasks : isBucketView ? workspace.bucketTasks : workspace.myTasks;
