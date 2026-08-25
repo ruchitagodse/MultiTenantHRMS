@@ -1,8 +1,8 @@
 # SSOT - work-management Module
-## Status: Approved for date-range, estimated-time, bucket-transition, filtering, and client revalidation behavior
+## Status: Approved for date-range, estimated-time, bucket-transition, employee-owned time logs, filtering, and client revalidation behavior
 
 **Module:** `work-management`  
-**Primary UI:** `/ess/work-management`, `/app/work-management`
+**Primary UI:** `/ess/work-management`, `/ess/work-management/team`, `/app/work-management`
 **Primary data model:** `WorkTask`, `WorkTimeLog`, `WorkActivityEvent`  
 **Related module:** `workspaces`
 
@@ -62,7 +62,8 @@ Date invariant:
 - `completedAt` remains the actual completion timestamp and is not the planned end date
 - due, overdue, upcoming, and end-date filtering use `dueDate`
 - `estimatedMinutes` is an optional task effort estimate stored in minutes
-- `totalTimeLoggedMinutes` is the sum of all time-log entries for the task
+- `totalTimeLoggedMinutes` is the sum of all time-log entries for the task when no employee-specific view is active
+- employee-specific totals sum only entries whose `WorkTimeLog.employeeId` matches the selected employee
 - `actualEndDate` is the date portion of the latest `WorkTimeLog.logDate`; it is the actual work end date and must not be confused with the planned End date
 
 The tenant timezone is the source of truth for date-only comparisons and display calculations.
@@ -77,7 +78,10 @@ The tenant timezone is the source of truth for date-only comparisons and display
 - Adding a project member also includes that employee's active line-manager chain as project members until the chain ends; these automatically included managers are not default task members.
 - Project-creation member selections add project members only; they do not create default task-assignment settings.
 - In ESS project creation, the logged-in line manager is an owner option, not a project-member checkbox option; selecting a direct report automatically adds the line manager through the reporting chain.
-- Existing task visibility, status, review, archive, and time-log permissions remain unchanged.
+- Existing task visibility, status, review, and archive permissions remain unchanged.
+- Each time log remains owned by the employee and membership that originally created it. Reassigning a task never transfers, rewrites, or attributes historical time to the new assignee.
+- The original time-log owner and a tenant administrator may edit or delete that time log. The current task assignee may view historical logs and may create a new log for themselves, but may not edit or delete another employee's log.
+- Archived tasks and their time logs are excluded from work-management views and totals. Because archived tasks are no longer shown, their time logs cannot be edited or deleted from work management.
 - Date fields must not alter task visibility or mutation authorization.
 - Bucket status changes are available to permitted project members, project managers, and tenant administrators according to the bucket rules above.
 - Project managers retain edit and assignment access for bucket and team tasks within their managed projects.
@@ -106,6 +110,9 @@ UI requirements:
 - completed-task and member task tables distinguish planned End date from actual end date derived from the latest time log
 - date filters expose a Start date and End date range without changing the meaning of quick due/overdue filters
 - End date remains disabled until Start date is selected; clearing Start date clears End date
+- time-log history shows the employee who created each entry
+- task details may show all time-log history, but employee summaries and activity rings must use the original time-log employee
+- tenant and manager task tables show Current assignee separately from Logged by; when historical logs belong to a previous assignee, the row identifies the task as reassigned and keeps each employee's time separate
 
 Bucket UI requirements:
 
@@ -130,6 +137,18 @@ Bucket UI requirements:
 - The task list is ordered by creation date descending, with the most recently created task first.
 - The task queue initially renders 10 tasks and appends the next 10 as the user scrolls near the bottom. Changing the view or filters resets the queue to the first 10 tasks.
 - Task descriptions are shortened in the list and shown in full when the task is opened.
+
+### 6.1 Employee and time-log filtering
+
+- Work log date mode uses the selected date range to filter time-log entries. Its Employee filter means **Logged by employee**, so tasks remain eligible when the selected employee logged time before or after reassignment to another employee.
+- Task active date mode uses the selected date range to filter a task's planned Start/End date. Its Employee filter means **Assigned employee**, so all tasks assigned to the selected employee remain visible even when they have no time log.
+- In Task active date mode, the displayed Time Logged value for a selected employee counts only that current assignee's own logs; historical logs created by another employee are not included in the assignee's total.
+- With no employee selected, task totals include all time-log entries attached to the task that match the active date criteria.
+- The manager team view uses the same filtering and calculation rules as the tenant work-management view, but its task scope is limited to the manager's direct reports.
+- Activity Rings always calculate each employee's hours from that employee's original time-log entries, never from the current task assignee.
+- Expanded Activity Ring task cards and employee-level task metrics must use the same employee-specific log set as the ring. They must not display an all-employee task total under an employee card; full all-employee totals belong only in task details or explicitly task-total-labelled surfaces.
+- Activity Ring employee cards are limited to the employees returned in the current view scope. A time log remains attributed to its original employee even when that employee is no longer the current task assignee or project member; the full historical entry remains available in task details when the task is visible.
+- Employee-specific filtering is applied in both the frontend and backend; client filters are not authorization controls.
 
 ## 7. Workspace loading and revalidation
 
@@ -181,5 +200,11 @@ Tests must cover:
 - required in-progress transition reason, pending reset, assignee clearing, and activity-log metadata
 - task drawer error placement and automatic scroll-to-top behavior
 - Today, Overdue, and Today / Overdue count/list parity
+- reassignment preserves historical time-log employee ownership
+- original logger, current assignee, and tenant-admin time-log edit/delete permissions
+- Work log mode filters by logged-by employee and inclusive log-date range
+- Task active date mode filters by assigned employee while calculating only that assignee's logged time
+- Activity Ring totals remain employee-specific after task reassignment
+- expanded Activity Ring task cards do not display another employee's historical time under the current assignee
 - checkbox All selection and filter clearing behavior
 - recent-first task ordering and 10-item incremental scrolling

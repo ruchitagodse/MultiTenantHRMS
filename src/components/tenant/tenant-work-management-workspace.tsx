@@ -72,11 +72,13 @@ type TaskSummary = {
     email: string;
   };
   workLogEntries: Array<{
+    employeeId: string;
     logDate: string;
     minutesSpent: number;
   }>;
   totalTimeLoggedMinutes: number;
   workedTodayMinutes: number;
+  wasReassigned: boolean;
   reviews?: Array<{
     id: string;
     cycleNumber: number;
@@ -133,10 +135,13 @@ type AssignableEmployee = {
   email: string;
 };
 
-type TenantWorkspacePayload = {
+export type TenantWorkspacePayload = {
   categories: CategorySummary[];
   tasks: TaskSummary[];
   employees: AssignableEmployee[];
+  filterEmployees: AssignableEmployee[];
+  assigneeFilterEmployees: AssignableEmployee[];
+  timeLogFilterEmployees: AssignableEmployee[];
   assignableEmployees: AssignableEmployee[];
   taskMeta: { page: number; pageSize: number; total: number; totalPages: number };
   holdTaskCount: number;
@@ -159,6 +164,8 @@ type TeamActivityPayload = Pick<TenantWorkspacePayload, 'employees' | 'workspace
 
 type TenantWorkManagementWorkspaceProps = {
   initialData: TenantWorkspacePayload;
+  apiBasePath?: string;
+  scope?: 'tenant' | 'team';
 };
 
 type FeedbackState = {
@@ -297,7 +304,7 @@ function Modal({
           <div
             className={
               panelClassName ??
-              'relative z-[81] w-full max-w-lg rounded-[1.5rem] border border-[color:var(--border)] bg-white p-6 shadow-2xl'
+              'relative z-[81] w-full max-w-lg max-h-[calc(100vh-3rem)] overflow-y-auto rounded-[1.5rem] border border-[color:var(--border)] bg-white p-6 shadow-2xl'
             }
             role="dialog"
             aria-modal="true"
@@ -352,8 +359,13 @@ function Modal({
   );
 }
 
-export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagementWorkspaceProps) {
+export function TenantWorkManagementWorkspace({
+  initialData,
+  apiBasePath = '/api/tenant/work-management',
+  scope = 'tenant'
+}: TenantWorkManagementWorkspaceProps) {
   const [workspace, setWorkspace] = useState(initialData);
+  const api = useCallback((path: string) => `${apiBasePath}${path}`, [apiBasePath]);
   const [pageSize, setPageSize] = useState(initialData.taskMeta.pageSize);
   const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
   const [activeView, setActiveView] = useState<'all' | 'compliance'>('all');
@@ -369,6 +381,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [appliedWorkLogDate, setAppliedWorkLogDate] = useState('');
+  const [appliedWorkLogEndDate, setAppliedWorkLogEndDate] = useState('');
 
   const [reassignModalOpen, setReassignModalOpen] = useState(false);
   const [timeLogModalOpen, setTimeLogModalOpen] = useState(false);
@@ -431,8 +444,11 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setPending(true);
     try {
       const query = window.location.search;
+      const scopedQuery = scope === 'team'
+        ? `${query}${query ? '&' : '?'}scope=team`
+        : query;
       const payload = await requestJson<TenantWorkspacePayload>(
-        `/api/tenant/work-management/workspace${query}`
+        api(`/workspace${scopedQuery}`)
       );
       setWorkspace(payload);
       setPageSize(payload.taskMeta.pageSize);
@@ -448,11 +464,12 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
 
   const loadComplianceWorkspace = useCallback(async (workLogDate: string, projectIds: string[]) => {
     const requestParams = new URLSearchParams({ workLogDate });
+    if (scope === 'team') requestParams.set('scope', 'team');
     if (projectIds.length > 0) requestParams.set('projectIds', projectIds.join(','));
     setPending(true);
     try {
       const payload = await requestJson<TeamActivityPayload>(
-        `/api/tenant/work-management/team-activity?${requestParams.toString()}`
+        api(`/team-activity?${requestParams.toString()}`)
       );
       setPageError(null);
       return payload;
@@ -462,7 +479,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     } finally {
       setPending(false);
     }
-  }, []);
+  }, [api, scope]);
 
   const loadTaskDetail = async (taskId: string) => {
     const requestId = ++taskRequestRef.current;
@@ -472,7 +489,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setTaskDetailOpen(true);
     try {
       const payload = await requestJson<{ task: TaskDetail }>(
-        `/api/tenant/work-management/tasks/${taskId}`
+        api(`/tasks/${taskId}`)
       );
       if (requestId !== taskRequestRef.current) return;
       setTaskDetail(payload.task);
@@ -489,12 +506,17 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     const params = new URLSearchParams(window.location.search);
     const taskId = params.get('taskId');
     const workLogDate = params.get('workLogDate');
+    const workLogStartDate = params.get('workLogStartDate') ?? workLogDate;
+    const requestedWorkLogEndDate = params.get('workLogEndDate') ?? workLogDate;
+    const workLogEndDate = workLogStartDate ? requestedWorkLogEndDate : null;
     const startDate = params.get('startDate');
     const endDate = params.get('endDate');
-    setDateFilterType(startDate ? 'work_date' : 'work_log');
-    setDateFrom(workLogDate ?? startDate ?? '');
-    setDateTo(endDate ?? workLogDate ?? '');
-    setAppliedWorkLogDate(workLogDate ?? '');
+    const filterMode = params.get('filterMode');
+    setDateFilterType(filterMode === 'work_date' || startDate ? 'work_date' : 'work_log');
+    setDateFrom(workLogStartDate ?? startDate ?? '');
+    setDateTo(workLogEndDate ?? endDate ?? '');
+    setAppliedWorkLogDate(workLogStartDate ?? '');
+    setAppliedWorkLogEndDate(workLogEndDate ?? '');
     if (taskId) {
       void loadTaskDetail(taskId);
     }
@@ -504,19 +526,63 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   }, []);
 
   const activeTasks = workspace.tasks;
-  const hasAppliedWorkLogDate = Boolean(appliedWorkLogDate);
+  const hasAppliedWorkLogDate = Boolean(appliedWorkLogDate || appliedWorkLogEndDate);
 
-  const isOnAppliedWorkLogDate = (date: string) => date.slice(0, 10) === appliedWorkLogDate;
+  const isOnAppliedWorkLogDate = (date: string) => {
+    const dateKey = date.slice(0, 10);
+    return (
+      (!appliedWorkLogDate || dateKey >= appliedWorkLogDate) &&
+      (!appliedWorkLogEndDate || dateKey <= appliedWorkLogEndDate)
+    );
+  };
 
-  const matchingWorkLogEntries = (task: TaskSummary) =>
-    hasAppliedWorkLogDate
+  const matchingWorkLogEntries = (task: TaskSummary) => {
+    const entries = hasAppliedWorkLogDate
       ? task.workLogEntries.filter((entry) => isOnAppliedWorkLogDate(entry.logDate))
       : task.workLogEntries;
 
+    if (assigneeFilter.length === 0) return entries;
+
+    return dateFilterType === 'work_log'
+      ? entries.filter((entry) => assigneeFilter.includes(entry.employeeId))
+      : entries.filter((entry) => entry.employeeId === task.assignee.employeeId);
+  };
+
   const displayedLoggedMinutes = (task: TaskSummary) =>
-    hasAppliedWorkLogDate
+    hasAppliedWorkLogDate || assigneeFilter.length > 0
       ? matchingWorkLogEntries(task).reduce((total, entry) => total + entry.minutesSpent, 0)
       : task.totalTimeLoggedMinutes;
+
+  const employeeNamesById = useMemo(() => {
+    const names = new Map<string, string>();
+    [
+      ...workspace.employees,
+      ...workspace.assigneeFilterEmployees,
+      ...workspace.timeLogFilterEmployees,
+      ...workspace.assignableEmployees
+    ].forEach((employee) => names.set(employee.id, employee.displayName));
+    return names;
+  }, [
+    workspace.assigneeFilterEmployees,
+    workspace.assignableEmployees,
+    workspace.employees,
+    workspace.timeLogFilterEmployees
+  ]);
+
+  const workLogBreakdown = (task: TaskSummary) => {
+    const minutesByEmployee = new Map<string, number>();
+    matchingWorkLogEntries(task).forEach((entry) => {
+      minutesByEmployee.set(
+        entry.employeeId,
+        (minutesByEmployee.get(entry.employeeId) ?? 0) + entry.minutesSpent
+      );
+    });
+    return Array.from(minutesByEmployee, ([employeeId, minutes]) => ({
+      employeeId,
+      displayName: employeeNamesById.get(employeeId) ?? 'Unknown employee',
+      minutes
+    })).sort((left, right) => left.displayName.localeCompare(right.displayName));
+  };
 
   const clientOptions = useMemo(() => {
     const clients = new Map<string, { value: string; label: string }>();
@@ -575,34 +641,14 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
   }, [clientFilter, filteredProjects, projectFilter, workspace.categories]);
 
   const employeeOptions = useMemo(() => {
-    const matchingEmployeeIds = new Set(
-      activeTasks
-        .filter((task) => {
-          const project = task.workspaceProjectId
-            ? workspace.workspaceProjects.find((item) => item.id === task.workspaceProjectId)
-            : null;
-
-          return (
-            (clientFilter.length === 0 || Boolean(project && clientFilter.includes(project.client.id))) &&
-            (projectFilter.length === 0 || Boolean(task.workspaceProjectId && projectFilter.includes(task.workspaceProjectId))) &&
-            (categoryFilter.length === 0 || Boolean(task.category?.id && categoryFilter.includes(task.category.id)))
-          );
-        })
-        .map((task) => task.assignee.employeeId)
-        .filter(Boolean)
-    );
-
-    return workspace.employees
-      .filter((employee) => matchingEmployeeIds.has(employee.id))
+    const employees = dateFilterType === 'work_log'
+      ? workspace.timeLogFilterEmployees
+      : workspace.assigneeFilterEmployees;
+    return employees
+      .slice()
+      .sort((left, right) => left.displayName.localeCompare(right.displayName))
       .map((employee) => ({ value: employee.id, label: employee.displayName }));
-  }, [
-    activeTasks,
-    categoryFilter,
-    clientFilter,
-    projectFilter,
-    workspace.employees,
-    workspace.workspaceProjects
-  ]);
+  }, [dateFilterType, workspace.assigneeFilterEmployees, workspace.timeLogFilterEmployees]);
 
   useEffect(() => {
     const projectIds = new Set(filteredProjects.map((project) => project.id));
@@ -621,8 +667,15 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
 
   const filteredTasks = useMemo(() => {
     return activeTasks.filter((task) => {
-      if (assigneeFilter.length > 0 && !assigneeFilter.includes(task.assignee.employeeId)) {
-        return false;
+      if (assigneeFilter.length > 0) {
+        if (dateFilterType === 'work_log') {
+          const hasSelectedEmployeeLog = task.workLogEntries.some((entry) =>
+            assigneeFilter.includes(entry.employeeId)
+          );
+          if (!hasSelectedEmployeeLog) return false;
+        } else if (!assigneeFilter.includes(task.assignee.employeeId)) {
+          return false;
+        }
       }
 
       const project = task.workspaceProjectId
@@ -648,6 +701,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     assigneeFilter,
     categoryFilter,
     clientFilter,
+    dateFilterType,
     projectFilter,
     workspace.workspaceProjects
   ]);
@@ -683,6 +737,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setDateFrom('');
     setDateTo('');
     setAppliedWorkLogDate('');
+    setAppliedWorkLogEndDate('');
   };
 
   const resetFiltersAndReload = () => {
@@ -693,10 +748,19 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
 
   const applyFiltersAndReload = () => {
     const params = new URLSearchParams();
-    if (assigneeFilter.length) params.set('assigneeEmployeeIds', assigneeFilter.join(','));
+    params.set('filterMode', dateFilterType);
+    if (assigneeFilter.length) {
+      params.set(
+        dateFilterType === 'work_log' ? 'timeLogEmployeeIds' : 'assigneeEmployeeIds',
+        assigneeFilter.join(',')
+      );
+    }
     if (projectFilter.length) params.set('projectIds', projectFilter.join(','));
     if (categoryFilter.length) params.set('categoryIds', categoryFilter.join(','));
-    if (dateFilterType === 'work_log' && dateFrom) params.set('workLogDate', dateFrom);
+    if (dateFilterType === 'work_log') {
+      if (dateFrom) params.set('workLogStartDate', dateFrom);
+      if (dateFrom && dateTo) params.set('workLogEndDate', dateTo);
+    }
     if (dateFilterType === 'work_date') {
       if (dateFrom) params.set('startDate', dateFrom);
       if (dateTo) params.set('endDate', dateTo);
@@ -709,6 +773,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     void (async () => {
       if (await loadWorkspace()) {
         setAppliedWorkLogDate(dateFilterType === 'work_log' ? dateFrom : '');
+        setAppliedWorkLogEndDate(dateFilterType === 'work_log' ? dateTo : '');
       } else {
         window.history.replaceState(null, '', previousUrl);
       }
@@ -766,10 +831,11 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setPending(true);
     setReassignFeedback(null);
     try {
-      await requestJson(`/api/tenant/work-management/tasks/${reassignTask.id}/reassign`, {
+      await requestJson(api(`/tasks/${reassignTask.id}/reassign`), {
         method: 'POST',
         body: JSON.stringify({
           assigneeEmployeeId: reassignEmployeeId,
+          ...(scope === 'team' ? { scope: 'team' } : {}),
           status: reassignStatus || undefined,
           reason: reassignStatus === 'on_hold' ? reassignReason : undefined,
           ...(reassignStatus === 'on_hold'
@@ -823,7 +889,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setPending(true);
     setHoldFeedback(null);
     try {
-      await requestJson(`/api/tenant/work-management/tasks/${taskDetail.id}/status`, {
+      await requestJson(api(`/tasks/${taskDetail.id}/status`), {
         method: 'POST',
         body: JSON.stringify({ status, reason: status === 'on_hold' ? holdReason.trim() : null, ...(status === 'on_hold' ? { logDate: holdLogDate, minutesSpent: Number(holdMinutes), notes: holdNotes.trim() || null } : {}) })
       });
@@ -851,8 +917,8 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     try {
       await requestJson(
         editingTimeLogId
-          ? `/api/tenant/work-management/tasks/${timeLogTask.id}/time-logs/${editingTimeLogId}`
-          : `/api/tenant/work-management/tasks/${timeLogTask.id}/time-logs`,
+          ? api(`/tasks/${timeLogTask.id}/time-logs/${editingTimeLogId}`)
+          : api(`/tasks/${timeLogTask.id}/time-logs`),
         {
           method: editingTimeLogId ? 'PATCH' : 'POST',
           body: JSON.stringify({
@@ -898,7 +964,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     setPending(true);
     setTimeLogFeedback(null);
     try {
-      await requestJson(`/api/tenant/work-management/tasks/${taskId}/time-logs/${timeLogId}`, {
+      await requestJson(api(`/tasks/${taskId}/time-logs/${timeLogId}`), {
         method: 'DELETE'
       });
       await loadWorkspace();
@@ -923,8 +989,12 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
     <div className="space-y-6">
       <PageHeader
         label="Work Management"
-        title="All Employee Tasks"
-        subtitle="Oversee every category and task across the organization and reassign work."
+        title={scope === 'team' ? 'My Team Tasks' : 'All Employee Tasks'}
+        subtitle={
+          scope === 'team'
+            ? 'Monitor work assigned to your direct reports and reassign team tasks.'
+            : 'Oversee every category and task across the organization and reassign work.'
+        }
         actions={null}
       />
 
@@ -1041,10 +1111,12 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                     />
                   </div>
                   <div className="grid min-w-0 gap-2">
-                    <FormLabel>Employee</FormLabel>
+                    <FormLabel>
+                      {dateFilterType === 'work_log' ? 'Logged by employee' : 'Assigned employee'}
+                    </FormLabel>
                     <CheckboxDropdown
-                      label="Employee"
-                      placeholder="All employees"
+                      label={dateFilterType === 'work_log' ? 'Logged by employee' : 'Assigned employee'}
+                      placeholder={dateFilterType === 'work_log' ? 'All log employees' : 'All assigned employees'}
                       selectedValues={assigneeFilter}
                       onChange={setAssigneeFilter}
                       clearable
@@ -1101,7 +1173,9 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                       value={dateFrom}
                       max={dateTo || undefined}
                       onChange={(event) => {
-                        setDateFrom(event.target.value);
+                        const nextDate = event.target.value;
+                        setDateFrom(nextDate);
+                        if (!nextDate) setDateTo('');
                       }}
                       aria-label="Date range from"
                       title="Date range from"
@@ -1113,6 +1187,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                       className="input-field min-h-12"
                       value={dateTo}
                       min={dateFrom || undefined}
+                      disabled={!dateFrom}
                       onChange={(event) => {
                         setDateTo(event.target.value);
                       }}
@@ -1145,6 +1220,8 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                       <tr className="text-left text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">
                         <th className="px-3 py-3">Task Name</th>
                         <th className="px-3 py-3">Category</th>
+                        <th className="px-3 py-3">Current Assignee</th>
+                        <th className="px-3 py-3">Logged By</th>
                         <th className="px-3 py-3">Assigned By</th>
                         <th className="px-3 py-3">Start Date</th>
                         <th className="px-3 py-3">Due Date</th>
@@ -1159,17 +1236,46 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {filteredTasks.map((task) => (
+                      {filteredTasks.map((task) => {
+                        const logBreakdown = workLogBreakdown(task);
+                        const hasHistoricalLogger = logBreakdown.some(
+                          (entry) => entry.employeeId !== task.assignee.employeeId
+                        );
+                        return (
                         <tr key={task.id}>
                           <td className="px-3 py-4">
                             <div>
                               <p className="font-semibold text-slate-900">{task.title}</p>
-                              <p className="mt-1 text-xs text-[color:var(--text-muted)]">
-                                {task.assignee.displayName}
-                              </p>
                             </div>
                           </td>
                           <td className="px-3 py-4">{task.category?.name ?? 'No activity'}</td>
+                          <td className="px-3 py-4">
+                            <div className="space-y-1">
+                              <p className="font-medium text-slate-900">{task.assignee.displayName}</p>
+                              {task.wasReassigned && hasHistoricalLogger ? (
+                                <span className="status-pill-warning">Reassigned</span>
+                              ) : null}
+                            </div>
+                          </td>
+                          <td className="px-3 py-4">
+                            {logBreakdown.length > 0 ? (
+                              <div className="space-y-1">
+                                {logBreakdown.map((entry) => (
+                                  <p key={entry.employeeId} className="whitespace-nowrap text-xs text-slate-700">
+                                    <span className="font-medium">{entry.displayName}</span>
+                                    {' · '}{formatMinutes(entry.minutes)}
+                                  </p>
+                                ))}
+                                {task.wasReassigned && hasHistoricalLogger ? (
+                                  <p className="text-[11px] text-amber-700">
+                                    Historical time remains with the original logger.
+                                  </p>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-500">No time logged</span>
+                            )}
+                          </td>
                           <td className="px-3 py-4">{task.assignedBy.displayName}</td>
                           <td className="px-3 py-4">{formatDate(task.startDate)}</td>
                           <td className="px-3 py-4">{formatDate(task.dueDate)}</td>
@@ -1209,7 +1315,8 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                             </div>
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1388,6 +1495,19 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
           <div className="space-y-6">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="rounded-2xl bg-slate-50 p-4">
+                <p className="section-label">Current Assignee</p>
+                <p className="mt-2 text-base font-semibold text-slate-900">
+                  {taskDetail.assignee.displayName}
+                </p>
+                {taskDetail.wasReassigned && taskDetail.timeLogs.some(
+                  (entry) => entry.employee.id !== taskDetail.assignee.employeeId
+                ) ? (
+                  <p className="mt-2 text-xs font-medium text-amber-700">
+                    Reassigned task — historical time remains with the original logger.
+                  </p>
+                ) : null}
+              </div>
+              <div className="rounded-2xl bg-slate-50 p-4">
                 <p className="section-label">Status</p>
                 <p className="mt-2 text-base font-semibold text-slate-900">
                   {labelize(taskDetail.status)}
@@ -1406,7 +1526,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                 </p>
               </div>
               <div className="rounded-2xl bg-slate-50 p-4">
-                <p className="section-label">Time Logged</p>
+                <p className="section-label">Total Time Logged · All Employees</p>
                 <p className="mt-2 text-base font-semibold text-slate-900">
                   {formatMinutes(taskDetail.totalTimeLoggedMinutes)}
                 </p>
@@ -1427,13 +1547,18 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
             </div>
 
             <div>
-              <p className="section-label">Time Log History</p>
+              <div className="flex items-center gap-3">
+                <p className="section-label">Time Log History</p>
+                <span className="text-xs font-semibold text-slate-600">
+                  Total: {formatMinutes(taskDetail.timeLogs.reduce((total, entry) => total + entry.minutesSpent, 0))}
+                </span>
+              </div>
               <div className="mt-4 space-y-3">
                 {taskDetail.timeLogs.length === 0 ? (
                   <p className="text-sm text-[color:var(--text-muted)]">No time logs yet.</p>
                 ) : (
                   taskDetail.timeLogs.map((entry) => (
-                    <article key={entry.id} className="rounded-2xl border bg-white p-4">
+                    <article key={entry.id} className="max-h-40 overflow-hidden rounded-2xl border bg-white p-4">
                       <div className="flex items-center justify-between gap-3">
                         <div>
                           <p className="font-semibold text-slate-900">{formatMinutes(entry.minutesSpent)}</p>
@@ -1473,7 +1598,7 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
                           ) : null}
                         </div>
                       </div>
-                      <p className="mt-2 text-sm text-[color:var(--text-muted)]">
+                      <p className="mt-2 max-h-16 overflow-hidden pr-1 text-sm text-[color:var(--text-muted)]">
                         {entry.employee.displayName} • {entry.notes || 'No notes'}
                       </p>
                     </article>
@@ -1521,7 +1646,12 @@ export function TenantWorkManagementWorkspace({ initialData }: TenantWorkManagem
               <div><p className="section-label">Employee</p><p className="mt-1 font-semibold text-slate-900">{viewingTimeLog.employee.displayName}</p></div>
               <div><p className="section-label">Created</p><p className="mt-1 font-semibold text-slate-900">{formatDateTimeValue(viewingTimeLog.createdAt, dateDisplaySettings)}</p></div>
             </div>
-            <div><p className="section-label">Notes</p><p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{viewingTimeLog.notes || 'No notes added.'}</p></div>
+            <div>
+              <p className="section-label">Description</p>
+              <div className="mt-1 max-h-40 overflow-y-auto pr-2 whitespace-pre-wrap break-words text-slate-700 modal-scrollbar">
+                {viewingTimeLog.notes || 'No description added.'}
+              </div>
+            </div>
             <div><p className="section-label">Last updated</p><p className="mt-1 text-slate-700">{formatDateTimeValue(viewingTimeLog.updatedAt, dateDisplaySettings)}</p></div>
             <div className="flex justify-end"><button type="button" className="btn-secondary" onClick={() => setViewingTimeLog(null)}>Close</button></div>
           </div>
@@ -1588,6 +1718,9 @@ function TeamComplianceView({
     () => workspace.workspaceProjects.map((p) => p.id)
   );
   const [expandedEmployeeId, setExpandedEmployeeId] = useState<string | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [calendarMonth, setCalendarMonth] = useState(() => `${new Date().toISOString().slice(0, 7)}-01`);
+  const calendarRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -1612,6 +1745,46 @@ function TeamComplianceView({
 
   const selectDate = (dateStr: string) => {
     setSelectedDate(dateStr);
+    setCalendarMonth(`${dateStr.slice(0, 7)}-01`);
+    setCalendarOpen(false);
+  };
+
+  useEffect(() => {
+    if (!calendarOpen) return;
+
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (calendarRef.current && !calendarRef.current.contains(event.target as Node)) {
+        setCalendarOpen(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [calendarOpen]);
+
+  const calendarDays = useMemo(() => {
+    const monthStart = new Date(`${calendarMonth}T00:00:00.000Z`);
+    const firstDay = monthStart.getUTCDay();
+    const gridStart = new Date(monthStart);
+    gridStart.setUTCDate(1 - firstDay);
+
+    return Array.from({ length: 42 }, (_, index) => {
+      const day = new Date(gridStart);
+      day.setUTCDate(gridStart.getUTCDate() + index);
+      return day.toISOString().slice(0, 10);
+    });
+  }, [calendarMonth]);
+
+  const calendarMonthLabel = new Intl.DateTimeFormat('en-GB', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC'
+  }).format(new Date(`${calendarMonth}T00:00:00.000Z`));
+
+  const shiftCalendarMonth = (offset: number) => {
+    const month = new Date(`${calendarMonth}T00:00:00.000Z`);
+    month.setUTCMonth(month.getUTCMonth() + offset);
+    setCalendarMonth(`${month.toISOString().slice(0, 7)}-01`);
   };
 
   const visibleDates = useMemo(() => {
@@ -1639,7 +1812,7 @@ function TeamComplianceView({
     }).format(d);
   };
 
-  // Filter employees to only show members of the selected projects
+  // Current members remain visible for current work; original loggers remain visible for historical hours.
   const filteredEmployees = useMemo(() => {
     const ids = new Set<string>();
     for (const proj of workspace.workspaceProjects) {
@@ -1649,7 +1822,13 @@ function TeamComplianceView({
         });
       }
     }
-    // Fallback to task assignee mapping if no database membership details match
+    for (const task of workspace.tasks) {
+      if (!task.workspaceProjectId || !selectedProjects.includes(task.workspaceProjectId)) continue;
+      task.workLogEntries.forEach((entry) => {
+        if (entry.logDate.slice(0, 10) === selectedDate) ids.add(entry.employeeId);
+      });
+    }
+    // Fallback to task assignee mapping if neither current membership nor historical logs match.
     if (ids.size === 0) {
       for (const task of workspace.tasks) {
         if (task.workspaceProjectId && selectedProjects.includes(task.workspaceProjectId)) {
@@ -1660,7 +1839,7 @@ function TeamComplianceView({
     return workspace.employees
       .filter((emp) => ids.has(emp.id))
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
-  }, [workspace.workspaceProjects, workspace.employees, workspace.tasks, selectedProjects]);
+  }, [workspace.workspaceProjects, workspace.employees, workspace.tasks, selectedDate, selectedProjects]);
 
   return (
     <div className="space-y-6">
@@ -1734,22 +1913,68 @@ function TeamComplianceView({
                   <ChevronRight aria-hidden="true" className="h-5 w-5" />
                 </button>
 
-                {/* Fallback Native Date Picker Icon Button */}
-                <div className="relative border-l border-slate-200 pl-1.5 ml-1.5 flex items-center justify-center">
-                  <input
-                    type="date"
-                    className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                    value={selectedDate}
-                    onChange={(e) => selectDate(e.target.value)}
-                    disabled={isPending}
-                  />
+                {/* Controlled calendar picker */}
+                <div ref={calendarRef} className="relative border-l border-slate-200 pl-1.5 ml-1.5 flex items-center justify-center">
                   <button
                     type="button"
-                    className="p-2 rounded-xl text-slate-600 hover:bg-slate-200 transition"
+                    className="cursor-pointer rounded-xl p-2 text-slate-600 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50"
+                    onClick={() => {
+                      setCalendarMonth(`${selectedDate.slice(0, 7)}-01`);
+                      setCalendarOpen((open) => !open);
+                    }}
+                    disabled={isPending}
                     aria-label="Choose specific date"
+                    aria-expanded={calendarOpen}
                   >
                     <CalendarDays aria-hidden="true" className="h-5 w-5" />
                   </button>
+                  {calendarOpen ? (
+                    <div className="absolute right-0 top-full z-30 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
+                      <div className="flex items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          className="cursor-pointer rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                          onClick={() => shiftCalendarMonth(-1)}
+                          aria-label="Previous month"
+                        >
+                          <ChevronLeft aria-hidden="true" className="h-4 w-4" />
+                        </button>
+                        <p className="text-sm font-semibold text-slate-900">{calendarMonthLabel}</p>
+                        <button
+                          type="button"
+                          className="cursor-pointer rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
+                          onClick={() => shiftCalendarMonth(1)}
+                          aria-label="Next month"
+                        >
+                          <ChevronRight aria-hidden="true" className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[10px] font-semibold uppercase text-slate-400">
+                        {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => <span key={day}>{day}</span>)}
+                      </div>
+                      <div className="mt-1 grid grid-cols-7 gap-1">
+                        {calendarDays.map((dateStr) => {
+                          const inCurrentMonth = dateStr.slice(0, 7) === calendarMonth.slice(0, 7);
+                          const isSelected = dateStr === selectedDate;
+                          return (
+                            <button
+                              key={dateStr}
+                              type="button"
+                              className={`cursor-pointer rounded-lg py-1.5 text-xs transition ${isSelected
+                                ? 'bg-[color:var(--brand)] font-semibold text-white'
+                                : inCurrentMonth
+                                  ? 'text-slate-700 hover:bg-slate-100'
+                                  : 'text-slate-300 hover:bg-slate-50'
+                                }`}
+                              onClick={() => selectDate(dateStr)}
+                            >
+                              {dateStr.slice(8, 10)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             </div>
@@ -1766,12 +1991,13 @@ function TeamComplianceView({
           const projectMinutes: Record<string, number> = {};
 
           for (const task of workspace.tasks) {
-            if (task.assignee.employeeId !== emp.id) continue;
             // Apply project selection filter
             if (task.workspaceProjectId && !selectedProjects.includes(task.workspaceProjectId)) continue;
 
             const entries = task.workLogEntries.filter(
-              (entry) => entry.logDate.slice(0, 10) === selectedDate
+              (entry) =>
+                entry.employeeId === emp.id &&
+                entry.logDate.slice(0, 10) === selectedDate
             );
             for (const entry of entries) {
               totalMinutes += entry.minutesSpent;

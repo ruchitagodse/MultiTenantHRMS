@@ -126,6 +126,7 @@ type TaskBase = {
     email: string;
   };
   workLogEntries: Array<{
+    employeeId: string;
     logDate: string;
     minutesSpent: number;
   }>;
@@ -197,6 +198,7 @@ type WorkspacePayload = {
   };
   categories: CategorySummary[];
   myTasks: TaskSummary[];
+  timeLoggedTasks: TaskSummary[];
   teamTasks: TaskSummary[];
   bucketTasks: TaskSummary[];
   pendingReviews: Array<{
@@ -628,7 +630,7 @@ function Modal({
       <>
         <button type="button" className="app-drawer-backdrop" aria-label={`Close ${title}`} onClick={onClose} />
         <div className="fixed inset-0 z-[80] flex items-center justify-center px-4 py-6">
-          <div className={panelClassName ?? 'relative z-[81] w-full max-w-lg rounded-[1.5rem] border border-[color:var(--border)] bg-white p-6 shadow-2xl'} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={(element) => { dialogRef.current = element; }}>
+          <div className={panelClassName ?? 'relative z-[81] w-full max-w-lg max-h-[calc(100vh-3rem)] overflow-y-auto rounded-[1.5rem] border border-[color:var(--border)] bg-white p-6 shadow-2xl'} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} ref={(element) => { dialogRef.current = element; }}>
             <div className="flex flex-wrap items-start justify-between gap-3"><div className="space-y-2">{description ? <p className="section-label">{description}</p> : null}<h3 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h3></div>{showHeaderClose ? <button type="button" className="btn-secondary !px-4 !py-2" onClick={onClose}>Close</button> : null}</div>
             <div className="mt-6">{children}</div>
           </div>
@@ -953,9 +955,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     setTimeLogDate(nextDate);
   };
   const timeLoggedTasks = useMemo(
-    () => [...workspace.myTasks, ...workspace.bucketTasks]
-      .filter((task, index, tasks) => task.totalTimeLoggedMinutes > 0 && tasks.findIndex((item) => item.id === task.id) === index),
-    [workspace.bucketTasks, workspace.myTasks]
+    () => workspace.timeLoggedTasks,
+    [workspace.timeLoggedTasks]
   );
   const activeTasks = isTimeView ? timeLoggedTasks : isBucketView ? workspace.bucketTasks : workspace.myTasks;
   // Dates decide ordering and focused queues, but never hide overdue or undated work.
@@ -3288,7 +3289,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           {/* Time logs */}
                           <div className="space-y-3">
                             <div className="flex items-center justify-between">
-                              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Time Logs</h3>
+                              <div className="flex items-center gap-3">
+                                <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400">Time Logs</h3>
+                                <span className="text-xs font-semibold text-slate-600">
+                                  Total: {formatMinutes(taskDetail.timeLogs.reduce((total, entry) => total + entry.minutesSpent, 0))}
+                                </span>
+                              </div>
                               {taskDetail.permissions.canLogTime && (
                                 <button
                                   type="button"
@@ -3301,18 +3307,21 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                 </button>
                               )}
                             </div>
-                            <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                            <div className="space-y-2">
                               {taskDetail.timeLogs.length === 0 ? (
                                 <p className="text-xs text-slate-400 italic">No logged hours yet.</p>
                               ) : (
                                 taskDetail.timeLogs.map((entry) => (
-                                  <div key={entry.id} className="p-3 rounded-xl border border-slate-150 bg-slate-50/50 flex justify-between items-start gap-2">
+                                  <div key={entry.id} className="max-h-36 overflow-hidden p-3 rounded-xl border border-slate-150 bg-slate-50/50 flex justify-between items-start gap-2">
                                     <div className="min-w-0">
                                       <span className="text-xs font-semibold text-slate-800">{formatMinutes(entry.minutesSpent)}</span>
+                                      <p className="text-[10px] font-semibold text-slate-700 mt-0.5">
+                                        {entry.employee.displayName}
+                                      </p>
                                       <p className="text-[10px] text-slate-500 mt-0.5">
                                         Logged on {formatDate(entry.logDate)}
                                       </p>
-                                      <div className="mt-0.5 text-[10px] text-slate-500 break-words">
+                                      <div className="mt-0.5 max-h-14 overflow-hidden pr-1 text-[10px] text-slate-500 break-words">
                                         {renderFormattedContent(entry.notes, 'No description', 'text-[10px]')}
                                       </div>
                                     </div>
@@ -4173,7 +4182,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <div><p className="section-label">Employee</p><p className="mt-1 font-semibold text-slate-900">{viewingTimeLog.employee.displayName}</p></div>
               <div><p className="section-label">Created</p><p className="mt-1 font-semibold text-slate-900">{formatDateTimeValue(viewingTimeLog.createdAt, dateDisplaySettings)}</p></div>
             </div>
-            <div><p className="section-label">Notes</p><p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{viewingTimeLog.notes || 'No notes added.'}</p></div>
+            <div>
+              <p className="section-label">Description</p>
+              <div className="mt-1 max-h-40 overflow-y-auto pr-2 whitespace-pre-wrap break-words text-slate-700 modal-scrollbar">
+                {viewingTimeLog.notes || 'No description added.'}
+              </div>
+            </div>
             <div><p className="section-label">Last updated</p><p className="mt-1 text-slate-700">{formatDateTimeValue(viewingTimeLog.updatedAt, dateDisplaySettings)}</p></div>
             <div className="flex justify-end"><button type="button" className="btn-secondary" onClick={() => setViewingTimeLog(null)}>Close</button></div>
           </div>

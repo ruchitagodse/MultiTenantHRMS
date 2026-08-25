@@ -14,6 +14,7 @@ import {
   completeWorkTask,
   deleteWorkTimeLog,
   getWorkManagementWorkspaceData,
+  getWorkManagementTeamData,
   getWorkTask,
   listWorkCategories,
   listWorkTasks,
@@ -81,13 +82,53 @@ const readJson = async (request: NextRequest) => {
   }
 };
 
+const parseCsv = (value: string | null) =>
+  value ? value.split(',').map((item) => item.trim()).filter(Boolean) : [];
+
+const parseTeamWorkspaceInput = (searchParams: URLSearchParams) => ({
+  page: Number(searchParams.get('page') ?? '1'),
+  pageSize: Number(searchParams.get('pageSize') ?? '25'),
+  projectIds: parseCsv(searchParams.get('projectIds')),
+  categoryIds: parseCsv(searchParams.get('categoryIds')),
+  assigneeEmployeeIds: parseCsv(searchParams.get('assigneeEmployeeIds')),
+  timeLogEmployeeIds: parseCsv(searchParams.get('timeLogEmployeeIds')),
+  startDate: searchParams.get('startDate') ?? undefined,
+  endDate: searchParams.get('endDate') ?? undefined,
+  workLogDate: searchParams.get('workLogDate') ?? undefined,
+  workLogStartDate: searchParams.get('workLogStartDate') ?? undefined,
+  workLogEndDate: searchParams.get('workLogEndDate') ?? undefined,
+  filterMode: searchParams.get('filterMode') === 'work_date' ? 'work_date' : 'work_log',
+  quickFilter: searchParams.get('quickFilter') === 'hold' ? 'hold' : 'all'
+});
+
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const { session } = await getRequestContext(request);
     const { path = [] } = await params;
 
     if (path.length === 0 || path[0] === 'workspace') {
-      return NextResponse.json(await getWorkManagementWorkspaceData(session));
+      return NextResponse.json(
+        request.nextUrl.searchParams.get('scope') === 'team'
+          ? await getWorkManagementTeamData(session, parseTeamWorkspaceInput(request.nextUrl.searchParams))
+          : await getWorkManagementWorkspaceData(session)
+      );
+    }
+
+    if (path[0] === 'team-activity' && path.length === 1) {
+      if (request.nextUrl.searchParams.get('scope') !== 'team') {
+        throw new NotFoundError('Work management API route');
+      }
+      const teamData = await getWorkManagementTeamData(session, {
+        ...parseTeamWorkspaceInput(request.nextUrl.searchParams),
+        page: 1,
+        pageSize: 10000,
+        includeCurrentTeamTasksForActivity: true
+      });
+      return NextResponse.json({
+        employees: teamData.employees,
+        workspaceProjects: teamData.workspaceProjects,
+        tasks: teamData.tasks
+      });
     }
 
     if (path[0] === 'categories') {

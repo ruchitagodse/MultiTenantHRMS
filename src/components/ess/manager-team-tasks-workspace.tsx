@@ -730,7 +730,7 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
       } else {
         await requestJson('/api/ess/work-management/tasks', {
           method: 'POST',
-          body: JSON.stringify(taskForm)
+          body: JSON.stringify({ ...taskForm, scope: 'team' })
         });
         await loadTeamTasks();
         setSurfaceSuccess('task', 'Task created.', () => {
@@ -906,7 +906,8 @@ export function ManagerTeamTasksWorkspace({ initialData }: ManagerTeamTasksWorks
       await requestJson(`/api/ess/work-management/tasks/${editingTask.id}/reassign`, {
         method: 'POST',
         body: JSON.stringify({
-          assigneeEmployeeId: reassignEmployeeId
+          assigneeEmployeeId: reassignEmployeeId,
+          scope: 'team'
         })
       });
       await loadTeamTasks();

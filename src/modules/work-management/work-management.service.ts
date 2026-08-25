@@ -42,7 +42,8 @@ const taskSchema = z.object({
   dueDate: z.string().trim().optional().nullable(),
   estimatedMinutes: z.coerce.number().int().min(1).max(100000).optional().nullable(),
   priority: z.nativeEnum(WorkTaskPriority).default('medium'),
-  taskType: z.nativeEnum(WorkTaskType).default(WorkTaskType.normal)
+  taskType: z.nativeEnum(WorkTaskType).default(WorkTaskType.normal),
+  scope: z.enum(['my', 'team']).default('my')
 });
 
 const updateTaskSchema = z.object({
@@ -76,6 +77,7 @@ const completeTaskSchema = z.object({
 
 const reassignTaskSchema = z.object({
   assigneeEmployeeId: z.string().min(1),
+  scope: z.enum(['my', 'team']).default('my'),
   status: z.nativeEnum(WorkTaskStatus).optional(),
   reason: z.string().trim().max(1000).optional().nullable(),
   logDate: z.string().trim().optional().nullable(),
@@ -110,6 +112,7 @@ const archiveSchema = z.object({
 const listTasksSchema = z.object({
   view: z.enum(['my', 'team']).default('my'),
   taskType: z.nativeEnum(WorkTaskType).default(WorkTaskType.normal),
+  timeLogEmployeeId: z.string().min(1).optional(),
   search: z.string().trim().optional(),
   categoryId: z.string().min(1).optional(),
   status: z.nativeEnum(WorkTaskStatus).optional(),
@@ -289,6 +292,36 @@ type AssignableEmployee = {
   membershipId: string;
   displayName: string;
   email: string;
+};
+
+const getDirectReportAssignableEmployees = (actorEmployee: ActorEmployee) =>
+  actorEmployee.directReports
+    .filter(
+      (employee) =>
+        Boolean(employee.membershipId) && isActiveEmploymentStatus(employee.employmentStatus)
+    )
+    .map((employee) => ({
+      id: employee.id,
+      membershipId: employee.membershipId,
+      displayName: employee.displayName,
+      email: employee.email
+    }))
+    .filter((employee): employee is AssignableEmployee => Boolean(employee.membershipId));
+
+const assertTeamScopeAssignee = (
+  actorEmployee: ActorEmployee | null,
+  assigneeEmployeeId: string | null | undefined,
+  scope: 'my' | 'team'
+) => {
+  if (scope !== 'team') return;
+  if (
+    !actorEmployee ||
+    !actorEmployee.directReports.some(
+      (employee) => employee.id === assigneeEmployeeId && isActiveEmploymentStatus(employee.employmentStatus)
+    )
+  ) {
+    throw new ForbiddenError('Team tasks can only be assigned to your active direct reports');
+  }
 };
 
 const getTenantAssignableEmployees = async (ctx: WorkContext): Promise<AssignableEmployee[]> => {
@@ -535,6 +568,7 @@ const summarizeTask = (
       } | null;
     };
     timeLogs: Array<{
+      employeeId: string;
       minutesSpent: number;
       logDate: Date;
     }>;
@@ -548,6 +582,9 @@ const summarizeTask = (
         id: string;
         authorMembershipId: string;
       }>;
+    }>;
+    activityEvents?: Array<{
+      id: string;
     }>;
   },
   permissions: {
@@ -586,6 +623,7 @@ const summarizeTask = (
   assignedBy: formatIdentity(task.assignedByMembership),
   createdBy: formatIdentity(task.createdByMembership),
   workLogEntries: task.timeLogs.map((entry) => ({
+    employeeId: entry.employeeId,
     logDate: entry.logDate.toISOString(),
     minutesSpent: entry.minutesSpent
   })),
@@ -595,6 +633,7 @@ const summarizeTask = (
       entry.logDate.toISOString().slice(0, 10) === todayKey ? total + entry.minutesSpent : total,
     0
   ),
+  wasReassigned: Boolean(task.activityEvents?.length),
    reviews: (task.reviews || []).map((r) => ({
      id: r.id,
      cycleNumber: r.cycleNumber,
@@ -716,6 +755,7 @@ const workTaskInclude = {
   },
   timeLogs: {
     select: {
+      employeeId: true,
       minutesSpent: true,
       logDate: true
     }
@@ -729,6 +769,12 @@ const workTaskInclude = {
         }
       }
     }
+  },
+  activityEvents: {
+    where: { eventType: 'work_task_reassigned' },
+    select: { id: true },
+    orderBy: { createdAt: 'desc' },
+    take: 1
   }
 } satisfies Prisma.WorkTaskInclude;
 
@@ -852,9 +898,12 @@ const buildTaskWhere = (
             { members: { some: { employeeId: actorEmployee.id, removedAt: null } } }
           ]
         };
-  } else if (input.view === 'my') {
+  } else if (input.view === 'my' && !input.timeLogEmployeeId) {
     where.taskType = WorkTaskType.normal;
     where.assigneeEmployeeId = actorEmployee.id;
+  } else if (input.timeLogEmployeeId) {
+    where.taskType = WorkTaskType.normal;
+    where.timeLogs = { some: { employeeId: input.timeLogEmployeeId } };
   } else {
     where.taskType = WorkTaskType.normal;
     const directReportIds = actorEmployee.directReports.map((employee) => employee.id);
@@ -865,6 +914,10 @@ const buildTaskWhere = (
         in: directReportIds
       };
     }
+  }
+
+  if (input.timeLogEmployeeId) {
+    where.timeLogs = { some: { employeeId: input.timeLogEmployeeId } };
   }
 
   if (input.search?.trim()) {
@@ -962,12 +1015,32 @@ const listTasksInternal = async (
       isTenantAdmin: ctx.role === 'tenant_admin'
     });
     const isProjectManager = await isWorkspaceProjectManager(task.workspaceProjectId, ctx, actorEmployee);
-    return summarizeTask(task, {
+    const summary = summarizeTask(task, {
       ...permissions,
       canEdit: permissions.canEdit || isProjectManager,
       canArchive: permissions.canArchive,
       canReassign: permissions.canReassign || isProjectManager
     }, formatDateKeyInTimeZone(new Date(), timeZone));
+
+    if (!input.timeLogEmployeeId) return summary;
+
+    const employeeLogs = task.timeLogs.filter((entry) => entry.employeeId === input.timeLogEmployeeId);
+    const todayKey = formatDateKeyInTimeZone(new Date(), timeZone);
+    return {
+      ...summary,
+      workLogEntries: employeeLogs.map((entry) => ({
+        employeeId: entry.employeeId,
+        logDate: entry.logDate.toISOString(),
+        minutesSpent: entry.minutesSpent
+      })),
+      totalTimeLoggedMinutes: employeeLogs.reduce((total, entry) => total + entry.minutesSpent, 0),
+      workedTodayMinutes: employeeLogs.reduce(
+        (total, entry) => entry.logDate.toISOString().slice(0, 10) === todayKey
+          ? total + entry.minutesSpent
+          : total,
+        0
+      )
+    };
   }));
 };
 
@@ -1155,11 +1228,21 @@ const ensureTaskVisible = async (
   const isProjectMember = task.workspaceProjectId
     ? await isWorkspaceProjectMember(ctx.tenantId, task.workspaceProjectId, actorEmployee.id)
     : false;
+  const hasVisibleTimeLogger = Boolean(await prisma.workTimeLog.findFirst({
+    where: {
+      tenantId: ctx.tenantId,
+      taskId: task.id,
+      employeeId: { in: [actorEmployee.id, ...directReportIds] }
+    },
+    select: { id: true }
+  }));
   const isDirectlyVisible =
     task.assigneeEmployeeId === actorEmployee.id ||
     task.createdByMembershipId === ctx.membershipId ||
     (task.assigneeEmployeeId ? directReportIds.includes(task.assigneeEmployeeId) : false) ||
-    isProjectManager || (task.taskType === WorkTaskType.bucket && isProjectMember);
+    isProjectManager ||
+    isProjectMember ||
+    hasVisibleTimeLogger;
 
   if (isDirectlyVisible) {
     return task;
@@ -1202,16 +1285,12 @@ const canManageTimeLog = (
   timeLog: {
     membershipId: string;
   },
-  task: {
-    assigneeMembershipId: string | null;
-    archivedAt: Date | null;
-  },
+  task: { archivedAt: Date | null },
   ctx: WorkContext
 ) =>
   !task.archivedAt &&
   (
     ctx.role === 'tenant_admin' ||
-    task.assigneeMembershipId === ctx.membershipId ||
     timeLog.membershipId === ctx.membershipId
   );
 
@@ -1266,7 +1345,7 @@ const ensureTimeLogManageAccess = async (
   }
 
   if (!canManageTimeLog(timeLog, task, ctx)) {
-    throw new ForbiddenError('Only the task assignee, original logger, or tenant administrator can modify this time log');
+    throw new ForbiddenError('You do not have permission to modify this time log');
   }
 
   return {
@@ -1590,13 +1669,27 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext) => {
   const projectScope = ctx.role === 'tenant_admin'
     ? {}
     : { OR: [{ managerEmployeeId: actorEmployee.id }, { members: { some: { employeeId: actorEmployee.id, removedAt: null } } }, { workTasks: { some: { assigneeEmployeeId: actorEmployee.id, archivedAt: null } } }] };
-  const [categories, myTasks, teamTasks, bucketTasks, workspaceProjects, reviewInbox, submittedReviews] = await Promise.all([
+  const [categories, myTasks, timeLoggedTasks, teamTasks, bucketTasks, workspaceProjects, reviewInbox, submittedReviews] = await Promise.all([
     listVisibleCategories(ctx, actorEmployee),
     listTasksInternal(ctx, actorEmployee, {
       view: 'my',
       taskType: WorkTaskType.normal,
       dueState: 'all'
     }, timeZone),
+    Promise.all([
+      listTasksInternal(ctx, actorEmployee, {
+        view: 'my',
+        taskType: WorkTaskType.normal,
+        timeLogEmployeeId: actorEmployee.id,
+        dueState: 'all'
+      }, timeZone),
+      listTasksInternal(ctx, actorEmployee, {
+        view: 'my',
+        taskType: WorkTaskType.bucket,
+        timeLogEmployeeId: actorEmployee.id,
+        dueState: 'all'
+      }, timeZone)
+    ]).then(([normal, bucket]) => [...normal, ...bucket]),
     actorEmployee.directReports.length
       ? listTasksInternal(ctx, actorEmployee, {
       view: 'team',
@@ -1657,6 +1750,7 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext) => {
     },
     categories,
     myTasks,
+    timeLoggedTasks,
     teamTasks,
     bucketTasks,
     pendingReviews: reviewInbox.filter((review) => review.status === 'open'),
@@ -1667,8 +1761,26 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext) => {
   };
 };
 
-export const getWorkManagementTeamData = async (ctx: WorkContext) => {
+const teamWorkspaceInputSchema = z.object({
+  page: z.number().int().min(1).default(1),
+  pageSize: z.number().int().min(10).max(10000).default(25),
+  projectIds: z.array(z.string().min(1)).default([]),
+  categoryIds: z.array(z.string().min(1)).default([]),
+  assigneeEmployeeIds: z.array(z.string().min(1)).default([]),
+  timeLogEmployeeIds: z.array(z.string().min(1)).default([]),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  workLogDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  workLogStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  workLogEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  filterMode: z.enum(['work_log', 'work_date']).default('work_log'),
+  quickFilter: z.enum(['all', 'hold']).default('all'),
+  includeCurrentTeamTasksForActivity: z.boolean().default(false)
+});
+
+export const getWorkManagementTeamData = async (ctx: WorkContext, input: unknown = {}) => {
   const actorEmployee = await getActorEmployee(ctx);
+  const parsedInput = teamWorkspaceInputSchema.parse(input);
   const timeZone = (await getTenantSettings(ctx.tenantId, ctx)).defaultTimezone;
   if (actorEmployee.directReports.length === 0) {
     throw new ForbiddenError('Reporting manager access is required for the team view');
@@ -1687,13 +1799,117 @@ export const getWorkManagementTeamData = async (ctx: WorkContext) => {
       dueState: 'all'
     }, timeZone)
   ]);
+  const activeDirectReportIds = actorEmployee.directReports
+    .filter((employee) => Boolean(employee.membershipId) && isActiveEmploymentStatus(employee.employmentStatus))
+    .map((employee) => employee.id);
+  const requestedTimeLogEmployeeIds = parsedInput.timeLogEmployeeIds.length > 0
+    ? parsedInput.timeLogEmployeeIds.filter((employeeId) => activeDirectReportIds.includes(employeeId))
+    : activeDirectReportIds;
+  const workLogStartDate = parsedInput.workLogStartDate ?? parsedInput.workLogDate;
+  const workLogEndDate = parsedInput.workLogEndDate ?? parsedInput.workLogDate ?? workLogStartDate;
+  const hasWorkLogCriteria = Boolean(
+    workLogStartDate || workLogEndDate || parsedInput.timeLogEmployeeIds.length > 0
+  );
+  const isWorkLogMode = parsedInput.filterMode === 'work_log';
+  const historicalLogTasks = isWorkLogMode && requestedTimeLogEmployeeIds.length > 0
+    ? await prisma.workTask.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          archivedAt: null,
+          timeLogs: {
+            some: {
+              employeeId: { in: requestedTimeLogEmployeeIds },
+              ...(workLogStartDate || workLogEndDate
+                ? {
+                    logDate: {
+                      ...(workLogStartDate ? { gte: dateRangeForKey(workLogStartDate).gte } : {}),
+                      ...(workLogEndDate ? { lt: dateRangeForKey(workLogEndDate).lt } : {})
+                    }
+                  }
+                : {})
+            }
+          }
+        },
+        include: workTaskInclude,
+        orderBy: [{ dueDate: 'asc' }, { updatedAt: 'desc' }]
+      })
+    : [];
+  const historicalLogTaskSummaries = await Promise.all(historicalLogTasks.map(async (task) => {
+    const permissions = computeTaskPermissions(task, {
+      membershipId: ctx.membershipId,
+      employeeId: actorEmployee.id,
+      directReportIds: actorEmployee.directReports.map((employee) => employee.id),
+      isTenantAdmin: ctx.role === 'tenant_admin'
+    });
+    const isProjectManager = await isWorkspaceProjectManager(task.workspaceProjectId, ctx, actorEmployee);
+    return summarizeTask(task, {
+      ...permissions,
+      canEdit: permissions.canEdit || isProjectManager,
+      canReassign: permissions.canReassign || isProjectManager
+    }, formatDateKeyInTimeZone(new Date(), timeZone));
+  }));
+  const candidateTasks = isWorkLogMode
+    ? [
+        ...historicalLogTaskSummaries,
+        ...(!hasWorkLogCriteria || parsedInput.includeCurrentTeamTasksForActivity
+          ? [...teamTasks, ...bucketTasks]
+          : [])
+      ]
+    : [...teamTasks, ...bucketTasks];
+  const allTeamTasks = Array.from(new Map(candidateTasks.map((task) => [task.id, task])).values());
+  const filteredTeamTasks = allTeamTasks.filter((task) => {
+    if (parsedInput.projectIds.length > 0 && (!task.workspaceProjectId || !parsedInput.projectIds.includes(task.workspaceProjectId))) return false;
+    if (parsedInput.categoryIds.length > 0 && (!task.category?.id || !parsedInput.categoryIds.includes(task.category.id))) return false;
+    if (parsedInput.assigneeEmployeeIds.length > 0 && !parsedInput.assigneeEmployeeIds.includes(task.assignee.employeeId)) return false;
+    if (isWorkLogMode && hasWorkLogCriteria && !parsedInput.includeCurrentTeamTasksForActivity) {
+      const hasMatchingTimeLog = task.workLogEntries.some((entry) => {
+        const logDate = entry.logDate.slice(0, 10);
+        return (
+          (!workLogStartDate || logDate >= workLogStartDate) &&
+          (!workLogEndDate || logDate <= workLogEndDate) &&
+          (parsedInput.timeLogEmployeeIds.length === 0 || parsedInput.timeLogEmployeeIds.includes(entry.employeeId))
+        );
+      });
+      if (!hasMatchingTimeLog) return false;
+    }
+    if (parsedInput.startDate || parsedInput.endDate) {
+      const taskStart = task.startDate?.slice(0, 10) ?? task.dueDate?.slice(0, 10) ?? null;
+      const taskEnd = task.dueDate?.slice(0, 10) ?? task.startDate?.slice(0, 10) ?? null;
+      if (!taskStart && !taskEnd) return false;
+      if (parsedInput.startDate && (taskEnd ?? taskStart)! < parsedInput.startDate) return false;
+      if (parsedInput.endDate && (taskStart ?? taskEnd)! > parsedInput.endDate) return false;
+    }
+    if (parsedInput.quickFilter === 'hold' && task.status !== WorkTaskStatus.on_hold) return false;
+    return true;
+  });
+  const pagedTeamTasks = filteredTeamTasks.slice(
+    (parsedInput.page - 1) * parsedInput.pageSize,
+    parsedInput.page * parsedInput.pageSize
+  );
   const projectIds = categories
     .map((category) => category.workspaceProjectId)
     .filter((projectId): projectId is string => Boolean(projectId));
   const workspaceProjects = projectIds.length
     ? await prisma.workspaceProject.findMany({
         where: { tenantId: ctx.tenantId, id: { in: projectIds } },
-        select: { id: true, projectCode: true, name: true },
+        select: {
+          id: true,
+          projectCode: true,
+          name: true,
+          managerEmployeeId: true,
+          client: {
+            select: { id: true, clientCode: true, displayName: true }
+          },
+          members: {
+            where: { removedAt: null },
+            select: { employeeId: true }
+          },
+          workCategories: {
+            where: { archivedAt: null },
+            select: { id: true, name: true },
+            orderBy: { name: 'asc' }
+          }
+        },
         orderBy: { name: 'asc' }
       })
     : [];
@@ -1713,6 +1929,12 @@ export const getWorkManagementTeamData = async (ctx: WorkContext) => {
       (employee): employee is { id: string; membershipId: string; displayName: string; email: string } =>
         Boolean(employee.membershipId)
     );
+  const teamSummaryInput = {
+    ...parsedInput,
+    timeLogEmployeeIds: parsedInput.timeLogEmployeeIds.length > 0
+      ? requestedTimeLogEmployeeIds
+      : []
+  };
 
   return {
     currentEmployee: {
@@ -1723,10 +1945,63 @@ export const getWorkManagementTeamData = async (ctx: WorkContext) => {
       directReportsCount: actorEmployee.directReports.length
     },
     categories,
-    teamTasks: [...teamTasks, ...bucketTasks],
+    teamTasks: pagedTeamTasks.map((task) => applyEmployeeTimeLogSummary(task, teamSummaryInput, formatDateKeyInTimeZone(new Date(), timeZone))),
     workspaceProjects,
     directReports,
-    assignableEmployees: getAssignableEmployees(actorEmployee)
+    assignableEmployees: getDirectReportAssignableEmployees(actorEmployee),
+    employees: directReports,
+    filterEmployees: directReports,
+    assigneeFilterEmployees: directReports,
+    timeLogFilterEmployees: directReports,
+    tasks: pagedTeamTasks.map((task) => applyEmployeeTimeLogSummary(task, teamSummaryInput, formatDateKeyInTimeZone(new Date(), timeZone))),
+    taskMeta: {
+      page: parsedInput.page,
+      pageSize: parsedInput.pageSize,
+      total: filteredTeamTasks.length,
+      totalPages: Math.max(1, Math.ceil(filteredTeamTasks.length / parsedInput.pageSize))
+    },
+    holdTaskCount: filteredTeamTasks.filter((task) => task.status === WorkTaskStatus.on_hold).length
+  };
+};
+
+type TaskSummary = ReturnType<typeof summarizeTask>;
+
+const applyEmployeeTimeLogSummary = (
+  summary: TaskSummary,
+  input: {
+    assigneeEmployeeIds: string[];
+    timeLogEmployeeIds: string[];
+    workLogDate?: string;
+    workLogStartDate?: string;
+    workLogEndDate?: string;
+  },
+  todayKey = startOfTodayUtc().toISOString().slice(0, 10)
+) => {
+  const workLogStartDate = input.workLogStartDate ?? input.workLogDate;
+  const workLogEndDate = input.workLogEndDate ?? input.workLogDate ?? workLogStartDate;
+  const employeeIds = input.timeLogEmployeeIds.length > 0
+    ? input.timeLogEmployeeIds
+    : input.assigneeEmployeeIds.length > 0
+      ? [summary.assignee.employeeId]
+      : [];
+  const filteredEntries = summary.workLogEntries.filter((entry) => {
+    const dateKey = entry.logDate.slice(0, 10);
+    return (
+      (employeeIds.length === 0 || employeeIds.includes(entry.employeeId)) &&
+      (!workLogStartDate || dateKey >= workLogStartDate) &&
+      (!workLogEndDate || dateKey <= workLogEndDate)
+    );
+  });
+
+  if (employeeIds.length === 0 && !workLogStartDate && !workLogEndDate) return summary;
+
+  return {
+    ...summary,
+    totalTimeLoggedMinutes: filteredEntries.reduce((total, entry) => total + entry.minutesSpent, 0),
+    workedTodayMinutes: filteredEntries.reduce(
+      (total, entry) => entry.logDate.slice(0, 10) === todayKey ? total + entry.minutesSpent : total,
+      0
+    )
   };
 };
 
@@ -1739,11 +2014,14 @@ const tenantListTasksSchema = z.object({
   statuses: z.array(z.nativeEnum(WorkTaskStatus)).default([]),
   priorities: z.array(z.nativeEnum(WorkTaskPriority)).default([]),
   assigneeEmployeeIds: z.array(z.string().min(1)).default([]),
+  timeLogEmployeeIds: z.array(z.string().min(1)).default([]),
   taskTypes: z.array(z.nativeEnum(WorkTaskType)).default([]),
   emptyFilters: z.array(z.enum(['assignee', 'category', 'project', 'status', 'priority', 'taskType'])).default([]),
   startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   workLogDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  workLogStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  workLogEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   quickFilter: z.enum(['all', 'active', 'hold', 'overdue', 'today', 'awaiting_review', 'completed', 'time_logged_today']).default('all'),
   dueState: z.enum(['all', 'today', 'overdue', 'upcoming', 'none']).default('all')
 });
@@ -1843,8 +2121,19 @@ const buildTenantTaskWhere = (
     });
   }
 
-  if (input.workLogDate) {
-    where.timeLogs = { some: { logDate: dateRangeForKey(input.workLogDate) } };
+  const workLogStartDate = input.workLogStartDate ?? input.workLogDate;
+  const workLogEndDate = input.workLogEndDate ?? input.workLogDate ?? workLogStartDate;
+  if (workLogStartDate || workLogEndDate || input.timeLogEmployeeIds.length > 0) {
+    const start = workLogStartDate ? dateRangeForKey(workLogStartDate).gte : undefined;
+    const end = workLogEndDate ? dateRangeForKey(workLogEndDate).lt : undefined;
+    where.timeLogs = {
+      some: {
+        ...(start || end ? { logDate: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } } : {}),
+        ...(input.timeLogEmployeeIds.length > 0
+          ? { employeeId: { in: input.timeLogEmployeeIds } }
+          : {})
+      }
+    };
   }
 
   const today = startOfTodayUtc();
@@ -1912,9 +2201,10 @@ const listAllTasks = async (
     take: input.pageSize
   });
 
-  return tasks.map((task) =>
-    summarizeTask(task, computeTaskPermissions(task, actorPermissionInput(ctx, null)))
-  );
+  return tasks.map((task) => applyEmployeeTimeLogSummary(
+    summarizeTask(task, computeTaskPermissions(task, actorPermissionInput(ctx, null))),
+    input
+  ));
 };
 
 const listAllCategories = async (ctx: WorkContext) => {
@@ -1938,20 +2228,42 @@ const listAllCategories = async (ctx: WorkContext) => {
 
 const listTenantFilterEmployees = async (
   ctx: WorkContext,
-  input: z.infer<typeof tenantListTasksSchema>
+  input: z.infer<typeof tenantListTasksSchema>,
+  mode: 'assignee' | 'time_log'
 ) => {
   const employees = await getTenantAssignableEmployees(ctx);
   if (input.emptyFilters.includes('project') || input.emptyFilters.includes('category')) {
     return [];
   }
 
+  const taskScope = {
+    tenantId: ctx.tenantId,
+    archivedAt: null,
+    ...(input.projectIds.length > 0 ? { workspaceProjectId: { in: input.projectIds } } : {}),
+    ...(input.categoryIds.length > 0 ? { categoryId: { in: input.categoryIds } } : {})
+  } satisfies Prisma.WorkTaskWhereInput;
+  if (mode === 'time_log') {
+    const workLogStartDate = input.workLogStartDate ?? input.workLogDate;
+    const workLogEndDate = input.workLogEndDate ?? input.workLogDate ?? workLogStartDate;
+    const start = workLogStartDate ? dateRangeForKey(workLogStartDate).gte : undefined;
+    const end = workLogEndDate ? dateRangeForKey(workLogEndDate).lt : undefined;
+    const logs = await prisma.workTimeLog.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        task: taskScope,
+        ...(start || end
+          ? { logDate: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } }
+          : {})
+      },
+      select: { employeeId: true },
+      distinct: ['employeeId']
+    });
+    const scopedEmployeeIds = new Set(logs.map((log) => log.employeeId));
+    return employees.filter((employee) => scopedEmployeeIds.has(employee.id));
+  }
+
   const tasks = await prisma.workTask.findMany({
-    where: {
-      tenantId: ctx.tenantId,
-      archivedAt: null,
-      ...(input.projectIds.length > 0 ? { workspaceProjectId: { in: input.projectIds } } : {}),
-      ...(input.categoryIds.length > 0 ? { categoryId: { in: input.categoryIds } } : {})
-    },
+    where: taskScope,
     select: { assigneeEmployeeId: true }
   });
   const scopedEmployeeIds = new Set(tasks.map((task) => task.assigneeEmployeeId).filter((id): id is string => Boolean(id)));
@@ -1963,13 +2275,14 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
   const parsedInput = tenantListTasksSchema.parse(input);
 
   const holdFilterInput = { ...parsedInput, quickFilter: 'hold' as const, dueState: 'all' as const };
-  const [categories, tasks, totalTasks, holdTaskCount, employees, filterEmployees, workspaceProjects] = await Promise.all([
+  const [categories, tasks, totalTasks, holdTaskCount, employees, assigneeFilterEmployees, timeLogFilterEmployees, workspaceProjects] = await Promise.all([
     listAllCategories(ctx),
     listAllTasks(ctx, parsedInput),
     prisma.workTask.count({ where: buildTenantTaskWhere(ctx.tenantId, parsedInput) }),
     prisma.workTask.count({ where: buildTenantTaskWhere(ctx.tenantId, holdFilterInput) }),
     getTenantAssignableEmployees(ctx),
-    listTenantFilterEmployees(ctx, parsedInput),
+    listTenantFilterEmployees(ctx, parsedInput, 'assignee'),
+    listTenantFilterEmployees(ctx, parsedInput, 'time_log'),
     prisma.workspaceProject.findMany({
       where: { tenantId: ctx.tenantId },
       select: {
@@ -2002,7 +2315,11 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
     categories,
     tasks,
     employees,
-    filterEmployees,
+    filterEmployees: parsedInput.timeLogEmployeeIds.length > 0 || parsedInput.workLogDate || parsedInput.workLogStartDate || parsedInput.workLogEndDate
+      ? timeLogFilterEmployees
+      : assigneeFilterEmployees,
+    assigneeFilterEmployees,
+    timeLogFilterEmployees,
     assignableEmployees: employees,
     taskMeta: { page: parsedInput.page, pageSize: parsedInput.pageSize, total: totalTasks, totalPages: Math.max(1, Math.ceil(totalTasks / parsedInput.pageSize)) },
     holdTaskCount,
@@ -2039,7 +2356,7 @@ export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, 
         ...workTaskInclude,
         timeLogs: {
           where: { logDate: workLogRange },
-          select: { minutesSpent: true, logDate: true }
+          select: { employeeId: true, minutesSpent: true, logDate: true }
         },
         reviews: {
           select: {
@@ -2086,9 +2403,37 @@ export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, 
   const totalMinutesByTaskId = new Map(
     taskLogTotals.map((item) => [item.taskId, item._sum.minutesSpent ?? 0])
   );
+  const historicalLoggerIds = Array.from(new Set(
+    tasks.flatMap((task) => task.timeLogs.map((entry) => entry.employeeId))
+  ));
+  const historicalLoggers = historicalLoggerIds.length > 0
+    ? await prisma.employee.findMany({
+        where: {
+          tenantId: ctx.tenantId,
+          id: { in: historicalLoggerIds }
+        },
+        select: {
+          id: true,
+          membershipId: true,
+          displayName: true,
+          email: true
+        }
+      })
+    : [];
+  const activityEmployees = Array.from(new Map(
+    [
+      ...employees,
+      ...historicalLoggers.map((employee) => ({
+        id: employee.id,
+        membershipId: employee.membershipId ?? '',
+        displayName: employee.displayName,
+        email: employee.email
+      }))
+    ].map((employee) => [employee.id, employee])
+  ).values());
 
   return {
-    employees,
+    employees: activityEmployees,
     workspaceProjects,
     tasks: tasks.map((task) => ({
       ...summarizeTask(task, computeTaskPermissions(task, actorPermissionInput(ctx, null)), parsedInput.workLogDate),
@@ -2367,6 +2712,7 @@ export const createWorkTask = async (
 ) => {
   const actorEmployee = await resolveContextActor(ctx);
   const parsedInput = taskSchema.parse(input);
+  assertTeamScopeAssignee(actorEmployee, parsedInput.assigneeEmployeeId, parsedInput.scope);
   const isBucket = parsedInput.taskType === WorkTaskType.bucket;
   const category = parsedInput.categoryId
     ? await ensureCategoryManageAccess(parsedInput.categoryId, ctx)
@@ -2931,6 +3277,7 @@ export const reassignWorkTask = async (
   }
 
   const parsedInput = reassignTaskSchema.parse(input);
+  assertTeamScopeAssignee(actorEmployee, parsedInput.assigneeEmployeeId, parsedInput.scope);
   if (parsedInput.status === WorkTaskStatus.on_hold && !parsedInput.reason?.trim()) {
     throw new ValidationError('A reason is required when pausing a task');
   }
