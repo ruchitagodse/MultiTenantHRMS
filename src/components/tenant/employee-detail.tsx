@@ -146,6 +146,11 @@ type EmployeeDocument = {
   mimeType: string | null;
   notes: string | null;
   visibleToEmployee: boolean;
+  version: number;
+  acknowledgementRequired: boolean;
+  acknowledgementStatus: 'not_required' | 'pending' | 'acknowledged';
+  acknowledgedAt: string | null;
+  acknowledgements: Array<{ id: string; documentVersion: number; acknowledgedByMembershipId: string; statementSnapshot: string; acknowledgedAt: string }>;
   createdAt: string | Date;
   updatedAt: string | Date;
   archivedAt: string | Date | null;
@@ -169,7 +174,7 @@ type EmployeeDocumentAttachment = {
 
 type EmployeeDocumentEvent = {
   id: string;
-  eventType: 'created' | 'updated' | 'archived' | 'replaced';
+  eventType: string;
   eventAt: string | Date;
   createdAt: string | Date;
   actorMembershipId: string;
@@ -848,6 +853,7 @@ type DocumentForm = {
   title: string;
   notes: string;
   visibleToEmployee: boolean;
+  acknowledgementRequired: boolean;
 };
 
 type DocumentDraftFile = {
@@ -1407,7 +1413,8 @@ export function EmployeeDetail({
     categoryId: '',
     title: '',
     notes: '',
-    visibleToEmployee: true
+    visibleToEmployee: true,
+    acknowledgementRequired: false
   });
   const [documentDraftFiles, setDocumentDraftFiles] = useState<DocumentDraftFile[]>([]);
   const [documentRemovedAttachmentIds, setDocumentRemovedAttachmentIds] = useState<string[]>([]);
@@ -2307,7 +2314,8 @@ export function EmployeeDetail({
       categoryId: defaultCategory.id,
       title: '',
       notes: '',
-      visibleToEmployee: defaultCategory.visibleToEmployeeByDefault
+      visibleToEmployee: defaultCategory.visibleToEmployeeByDefault,
+      acknowledgementRequired: false
     });
     setDocumentDraftFiles([]);
     setDocumentRemovedAttachmentIds([]);
@@ -2326,7 +2334,8 @@ export function EmployeeDetail({
       categoryId: document.categoryId,
       title: document.title,
       notes: document.notes ?? '',
-      visibleToEmployee: document.visibleToEmployee
+      visibleToEmployee: document.visibleToEmployee,
+      acknowledgementRequired: document.acknowledgementRequired
     });
     setDocumentDraftFiles([]);
     setDocumentRemovedAttachmentIds([]);
@@ -2419,6 +2428,7 @@ export function EmployeeDetail({
         formData.set('title', documentForm.title);
         formData.set('notes', documentForm.notes);
         formData.set('visibleToEmployee', String(documentForm.visibleToEmployee));
+        formData.set('acknowledgementRequired', String(documentForm.acknowledgementRequired && documentForm.visibleToEmployee));
         documentDraftFiles.forEach((draftFile) => {
           formData.append('files', draftFile.file);
         });
@@ -2445,7 +2455,8 @@ export function EmployeeDetail({
           categoryId: defaultCategory.id,
           title: '',
           notes: '',
-          visibleToEmployee: defaultCategory.visibleToEmployeeByDefault
+          visibleToEmployee: defaultCategory.visibleToEmployeeByDefault,
+          acknowledgementRequired: false
         });
         setDocumentDraftFiles([]);
         setDocumentRemovedAttachmentIds([]);
@@ -5936,8 +5947,8 @@ function DocumentsTab({
                         const selectedCategory = categories.find((category) => category.id === categoryId);
                         onChange({
                           categoryId,
-                          visibleToEmployee:
-                            selectedCategory?.visibleToEmployeeByDefault ?? form.visibleToEmployee
+                          visibleToEmployee: selectedCategory?.visibleToEmployeeByDefault ?? form.visibleToEmployee,
+                          acknowledgementRequired: Boolean(selectedCategory?.visibleToEmployeeByDefault && form.acknowledgementRequired)
                         });
                       }}
                       className="control-input"
@@ -5963,14 +5974,19 @@ function DocumentsTab({
                     Visible to employee
                     <select
                       value={String(form.visibleToEmployee)}
-                      onChange={(event) =>
-                        { onChange({ visibleToEmployee: event.target.value === 'true' }); }
+                        onChange={(event) =>
+                        { const visibleToEmployee = event.target.value === 'true'; onChange({ visibleToEmployee, acknowledgementRequired: visibleToEmployee && form.acknowledgementRequired }); }
                       }
                       className="control-input"
                     >
                       <option value="true">Yes</option>
                       <option value="false">No</option>
                     </select>
+                  </label>
+                  <label className={`flex items-center gap-3 text-sm ${form.visibleToEmployee ? 'text-slate-700' : 'text-slate-400'}`}>
+                    <input type="checkbox" checked={form.acknowledgementRequired} disabled={!form.visibleToEmployee}
+                      onChange={(event) => onChange({ acknowledgementRequired: event.target.checked })} />
+                    Require employee acknowledgement
                   </label>
                 </div>
 
@@ -6160,6 +6176,9 @@ function DocumentsTab({
                       <span className="status-pill-brand">
                         {document.visibleToEmployee ? 'Visible in ESS' : 'Internal only'}
                       </span>
+                      <span className="status-pill-brand">
+                        {!document.acknowledgementRequired ? 'Not required' : document.acknowledgementStatus === 'acknowledged' ? `Acknowledged ${formatDisplayDate(document.acknowledgedAt ?? '')}` : 'Pending acknowledgement'}
+                      </span>
                       <button
                         type="button"
                         onClick={() => { onEdit(document); }}
@@ -6194,6 +6213,14 @@ function DocumentsTab({
                       ))}
                     </div>
                     {document.notes ? <p>Notes: {document.notes}</p> : null}
+                    {document.acknowledgements.length > 0 ? (
+                      <div className="mt-2 border-t pt-2">
+                        <p className="font-medium text-slate-800">Acknowledgement history</p>
+                        {document.acknowledgements.map((item) => (
+                          <p key={item.id}>Version {item.documentVersion}: acknowledged {formatDisplayDate(item.acknowledgedAt)}</p>
+                        ))}
+                      </div>
+                    ) : null}
                   </div>
                   <details className="mt-4 rounded-2xl border border-dashed border-[color:var(--border)] px-4 py-3">
                     <summary className="cursor-pointer text-sm font-medium text-slate-800">

@@ -291,7 +291,11 @@ export function EssProfileManager({ initialData, initialTab = 'profile' }: EssPr
 
       {activeTab === 'work-schedule' ? <WorkScheduleTab schedule={schedule} /> : null}
 
-      {activeTab === 'documents' ? <DocumentsTab documents={documents} /> : null}
+      {activeTab === 'documents' ? <DocumentsTab documents={documents} onAcknowledged={async () => {
+        const response = await fetch('/api/ess/profile', { credentials: 'include' });
+        if (!response.ok) throw new Error('Acknowledged, but the document list could not be refreshed.');
+        setProfileData(await response.json() as EssProfileData);
+      }} /> : null}
 
       {activeTab === 'assets' ? (
         <AssetsTab

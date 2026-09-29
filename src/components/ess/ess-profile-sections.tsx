@@ -599,22 +599,41 @@ export function WorkScheduleTab({ schedule }: { schedule: EssProfileData['schedu
   );
 }
 
-export function DocumentsTab({ documents }: { documents: EssProfileData['documents'] }) {
+export function DocumentsTab({ documents, onAcknowledged }: { documents: EssProfileData['documents']; onAcknowledged: () => Promise<void> }) {
   const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
+  const [selectedDocument, setSelectedDocument] = useState<EssProfileData['documents'][number] | null>(null);
+  const [confirmed, setConfirmed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const submitAcknowledgement = async () => {
+    if (!selectedDocument || !confirmed) return;
+    setSubmitting(true); setError(null);
+    try {
+      const response = await fetch(`/api/ess/profile/documents/${selectedDocument.id}/acknowledge`, {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ version: selectedDocument.version, confirmed: true })
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(typeof payload === 'object' && payload !== null && 'error' in payload && typeof payload.error === 'object' && payload.error !== null && 'message' in payload.error ? String(payload.error.message) : 'Unable to acknowledge document');
+      await onAcknowledged(); setSelectedDocument(null); setConfirmed(false);
+    } catch (submissionError) { setError(submissionError instanceof Error ? submissionError.message : 'Unable to acknowledge document'); }
+    finally { setSubmitting(false); }
+  };
   return (
     <SectionCard title="Documents" description="Employee-visible documents shared by HR.">
       {documents.length ? (
         <div className="table-shell">
-          <div className="table-grid-header lg:grid-cols-[1.1fr_1.1fr_0.8fr_0.65fr]">
+          <div className="table-grid-header lg:grid-cols-[1.1fr_1.1fr_0.8fr_0.8fr_0.65fr]">
             <span>Document</span>
             <span>Category</span>
             <span>Added</span>
+            <span>Acknowledgement</span>
             <span>Action</span>
           </div>
           {documents.map((document) => (
             <div
               key={document.id}
-              className="table-grid-row lg:grid-cols-[1.1fr_1.1fr_0.8fr_0.65fr]"
+              className="table-grid-row lg:grid-cols-[1.1fr_1.1fr_0.8fr_0.8fr_0.65fr]"
             >
               <div className="min-w-0">
                 <p className="text-sm font-semibold text-slate-900">{document.title}</p>
@@ -626,6 +645,9 @@ export function DocumentsTab({ documents }: { documents: EssProfileData['documen
               <p className="text-sm text-slate-700">
                 {formatDisplayDate(document.createdAt, '--', dateDisplaySettings)}
               </p>
+              <div className="text-sm text-slate-700">
+                {!document.acknowledgementRequired ? 'Not required' : document.acknowledgementStatus === 'acknowledged' ? `Acknowledged ${formatDisplayDate(document.acknowledgedAt, '--', dateDisplaySettings)}` : <button type="button" className="btn-secondary" onClick={() => { setSelectedDocument(document); setConfirmed(false); setError(null); }}>Acknowledge</button>}
+              </div>
               <a
                 href={document.fileUrl}
                 target="_blank"
@@ -640,6 +662,32 @@ export function DocumentsTab({ documents }: { documents: EssProfileData['documen
       ) : (
         <InfoCard label="No documents">HR has not shared any documents with you yet.</InfoCard>
       )}
+      {selectedDocument ? (
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-950/40" role="presentation">
+          <button type="button" aria-label="Close acknowledgement" className="absolute inset-0" onClick={() => setSelectedDocument(null)} />
+          <section role="dialog" aria-modal="true" aria-label="Acknowledge document" className="relative z-10 h-full w-full max-w-xl overflow-y-auto bg-white p-6 shadow-xl">
+            <h2 className="text-xl font-semibold text-slate-900">Acknowledge document</h2>
+            <p className="mt-4 font-medium">{selectedDocument.title} · Version {selectedDocument.version}</p>
+            <p className="mt-1 text-sm text-slate-600">{selectedDocument.category.name}</p>
+            <div className="mt-4 rounded-xl border border-slate-200 p-4">
+              <p className="text-sm font-semibold text-slate-800">Files covered by this acknowledgement</p>
+              <ul className="mt-2 space-y-2">
+                {selectedDocument.attachments.map((attachment) => (
+                  <li key={attachment.id}>
+                    <a className="text-sm text-[color:var(--brand)] underline" href={attachment.fileUrl} target="_blank" rel="noreferrer">
+                      View {attachment.fileName ?? 'document attachment'}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="mt-5 text-sm text-slate-700">I confirm that I have reviewed this document and acknowledge the current version.</p>
+            <label className="mt-4 flex items-start gap-3 text-sm text-slate-700"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} />I confirm my acknowledgement.</label>
+            {error ? <p role="alert" className="mt-3 text-sm text-red-700">{error}</p> : null}
+            <div className="mt-6 flex gap-3"><button type="button" className="btn-primary" disabled={!confirmed || submitting} onClick={submitAcknowledgement}>{submitting ? 'Submitting…' : 'Confirm acknowledgement'}</button><button type="button" className="btn-secondary" onClick={() => setSelectedDocument(null)}>Cancel</button></div>
+          </section>
+        </div>
+      ) : null}
     </SectionCard>
   );
 }

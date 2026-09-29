@@ -16,6 +16,8 @@ db-sync
 tsconfig.tsbuildinfo
 next-env.d.ts
 /prisma/migrations/*
+!/prisma/migrations/20260929000000_employee_document_acknowledgements/
+!/prisma/migrations/20260929000000_employee_document_acknowledgements/migration.sql
 !/prisma/migrations/20260723000000_add_performance_review_attachment_ids/
 !/prisma/migrations/20260723000000_add_performance_review_attachment_ids/migration.sql
 !/prisma/migrations/20260725000000_add_work_task_start_date/
@@ -66,4 +68,3 @@ next-env.d.ts
 
 # Local code-review reports and working files
 /code review/
-   

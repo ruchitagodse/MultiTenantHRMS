@@ -626,6 +626,11 @@ enum EmployeeDocumentEventType {
   replaced
   attachment_added
   attachment_removed
+  acknowledgement_required
+  acknowledgement_requirement_removed
+  version_shared
+  version_acknowledged
+  acknowledgement_superseded
 }
 
 enum PayrollPeriodStatus {
@@ -1151,6 +1156,7 @@ model Tenant {
   employeeDocuments                      EmployeeDocument[]
   employeeDocumentAttachments            EmployeeDocumentAttachment[]
   employeeDocumentEvents                 EmployeeDocumentEvent[]
+  employeeDocumentAcknowledgements      EmployeeDocumentAcknowledgement[]
   employeePayslips                       EmployeePayslip[]
   payrollPeriods                         PayrollPeriod[]
   salaryComponents                       SalaryComponent[]
@@ -1710,6 +1716,7 @@ model Membership {
   announcementReadStatuses          AnnouncementReadStatus[]
   announcementActivities            AnnouncementActivity[]           @relation("AnnouncementActivityActorMembership")
   employeeDocumentEvents            EmployeeDocumentEvent[]
+  employeeDocumentAcknowledgements EmployeeDocumentAcknowledgement[] @relation("EmployeeDocumentAcknowledgedBy")
   createdPayrollRuns                PayrollRun[]                     @relation("PayrollRunCreatedByMembership")
   reviewedPayrollRuns               PayrollRun[]                     @relation("PayrollRunReviewedByMembership")
   finalizedPayrollRuns              PayrollRun[]                     @relation("PayrollRunFinalizedByMembership")
@@ -3533,6 +3540,7 @@ model Employee {
   assetAllocations                     EmployeeAssetAllocation[]
   assetEvents                          EmployeeAssetEvent[]
   employeeDocumentEvents               EmployeeDocumentEvent[]
+  employeeDocumentAcknowledgements    EmployeeDocumentAcknowledgement[]
   birthdayWishesReceived               BirthdayWish[]                        @relation("BirthdayWishRecipient")
   birthdayWishesSent                   BirthdayWish[]                        @relation("BirthdayWishSender")
   celebrationAssets                    EmployeeCelebrationAsset[]
@@ -4684,6 +4692,8 @@ model EmployeeDocument {
   mimeType          String?  @map("mime_type")
   notes             String?  @map("notes")
   visibleToEmployee Boolean  @default(true) @map("visible_to_employee")
+  version           Int      @default(1)
+  acknowledgementRequired Boolean @default(false) @map("acknowledgement_required")
   createdAt         DateTime @default(now()) @map("created_at")
   updatedAt         DateTime @updatedAt @map("updated_at")
 
@@ -4692,11 +4702,34 @@ model EmployeeDocument {
   category    EmployeeDocumentCategory     @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   events      EmployeeDocumentEvent[]
   attachments EmployeeDocumentAttachment[]
+  acknowledgements EmployeeDocumentAcknowledgement[]
 
   @@index([tenantId])
   @@index([employeeId])
   @@index([categoryId])
   @@map("employee_documents")
+}
+
+model EmployeeDocumentAcknowledgement {
+  id                       String   @id @default(cuid())
+  tenantId                 String   @map("tenant_id")
+  employeeId               String   @map("employee_id")
+  documentId               String   @map("document_id")
+  documentVersion          Int      @map("document_version")
+  acknowledgedByMembershipId String @map("acknowledged_by_membership_id")
+  statementSnapshot        String   @map("statement_snapshot")
+  acknowledgedAt           DateTime @default(now()) @map("acknowledged_at")
+  createdAt                DateTime @default(now()) @map("created_at")
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  document EmployeeDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  acknowledgedBy Membership @relation("EmployeeDocumentAcknowledgedBy", fields: [acknowledgedByMembershipId], references: [id], onDelete: Restrict)
+
+  @@unique([documentId, documentVersion])
+  @@index([tenantId, employeeId, acknowledgedAt])
+  @@index([tenantId, documentId, documentVersion])
+  @@map("employee_document_acknowledgements")
 }
 
 model EmployeeDocumentEvent {

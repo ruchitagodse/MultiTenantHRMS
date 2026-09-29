@@ -4,6 +4,7 @@ import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { notifyEvent } from '@/modules/notifications';
 import { formatPayslipOfficeAddressLines } from '@/shared/payslip-company-address';
 import { parseLegacyAddressText } from '@/shared/structured-address';
 
@@ -186,6 +187,7 @@ const createDocumentSchema = z.object({
   mimeType: z.string().trim().max(120).optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
   visibleToEmployee: z.boolean().optional(),
+  acknowledgementRequired: z.boolean().optional(),
   attachments: z
     .array(
       z.object({
@@ -210,6 +212,7 @@ const updateDocumentSchema = z.object({
   mimeType: z.string().trim().max(120).optional().nullable(),
   notes: z.string().trim().max(400).optional().nullable(),
   visibleToEmployee: z.boolean().optional(),
+  acknowledgementRequired: z.boolean().optional(),
   attachmentsToAdd: z
     .array(
       z.object({
@@ -386,6 +389,15 @@ const formatEmployeeDocument = (document: {
   mimeType: string | null;
   notes: string | null;
   visibleToEmployee: boolean;
+  version: number;
+  acknowledgementRequired: boolean;
+  acknowledgements?: Array<{
+    id: string;
+    documentVersion: number;
+    acknowledgedByMembershipId: string;
+    statementSnapshot: string;
+    acknowledgedAt: Date;
+  }>;
   createdAt: Date;
   updatedAt: Date;
   category: {
@@ -459,6 +471,23 @@ const formatEmployeeDocument = (document: {
     mimeType: document.mimeType,
     notes: document.notes,
     visibleToEmployee: document.visibleToEmployee,
+    version: document.version,
+    acknowledgementRequired: document.acknowledgementRequired,
+    acknowledgements: (document.acknowledgements ?? []).map((acknowledgement) => ({
+      id: acknowledgement.id,
+      documentVersion: acknowledgement.documentVersion,
+      acknowledgedByMembershipId: acknowledgement.acknowledgedByMembershipId,
+      statementSnapshot: acknowledgement.statementSnapshot,
+      acknowledgedAt: acknowledgement.acknowledgedAt.toISOString()
+    })),
+    acknowledgementStatus: !document.acknowledgementRequired
+      ? 'not_required' as const
+      : (document.acknowledgements ?? []).some((item) => item.documentVersion === document.version)
+        ? 'acknowledged' as const
+        : 'pending' as const,
+    acknowledgedAt: (document.acknowledgements ?? []).find(
+      (item) => item.documentVersion === document.version
+    )?.acknowledgedAt.toISOString() ?? null,
     createdAt: document.createdAt.toISOString(),
     updatedAt: document.updatedAt.toISOString(),
     archivedAt: archivedEvent?.eventAt.toISOString() ?? null,
@@ -506,7 +535,8 @@ const loadEmployeeDocumentRows = async (employeeId: string, tenantId: string) =>
             }
           }
         }
-      }
+      },
+      acknowledgements: { orderBy: { acknowledgedAt: 'asc' } }
     },
     orderBy: [{ createdAt: 'desc' }]
   });
@@ -597,7 +627,8 @@ export const getEmployeeDocumentById = async (
             }
           }
         }
-      }
+      },
+      acknowledgements: { orderBy: { acknowledgedAt: 'asc' } }
     }
   });
 
@@ -812,6 +843,9 @@ export const createEmployeeDocument = async (
   if (attachmentInputs.length === 0) {
     throw new ValidationError('At least one uploaded file is required');
   }
+  if (parsed.acknowledgementRequired && !(parsed.visibleToEmployee ?? category.visibleToEmployeeByDefault)) {
+    throw new ValidationError('Acknowledgement can only be required for employee-visible documents');
+  }
 
   const document = await prisma.$transaction(async (tx) => {
     const created = await tx.employeeDocument.create({
@@ -824,8 +858,8 @@ export const createEmployeeDocument = async (
         fileUrl: attachmentInputs[0].fileUrl,
         mimeType: attachmentInputs[0].mimeType,
         notes: normalizeValue(parsed.notes),
-        visibleToEmployee:
-          parsed.visibleToEmployee ?? category.visibleToEmployeeByDefault
+        visibleToEmployee: parsed.visibleToEmployee ?? category.visibleToEmployeeByDefault,
+        acknowledgementRequired: Boolean(parsed.acknowledgementRequired)
       },
       include: {
         category: true
@@ -856,8 +890,8 @@ export const createEmployeeDocument = async (
         payloadJson: {
           categoryId: parsed.categoryId,
           fileCount: attachmentInputs.length,
-          visibleToEmployee:
-            parsed.visibleToEmployee ?? category.visibleToEmployeeByDefault
+          visibleToEmployee: parsed.visibleToEmployee ?? category.visibleToEmployeeByDefault,
+          acknowledgementRequired: Boolean(parsed.acknowledgementRequired)
         } as Prisma.InputJsonValue
       }
     });
@@ -871,6 +905,17 @@ export const createEmployeeDocument = async (
     employeeId: parsed.employeeId,
     documentId: document.id
   });
+
+  if (parsed.acknowledgementRequired) {
+    await notifyEmployeeDocumentAcknowledgementRequested({
+      tenantId: parsed.tenantId,
+      employeeId: parsed.employeeId,
+      documentId: document.id,
+      title: parsed.title.trim(),
+      version: 1,
+      actorMembershipId: session.membershipId
+    });
+  }
 
   return getEmployeeDocumentById(document.id, parsed.tenantId, parsed.employeeId);
 };
@@ -908,7 +953,8 @@ export const updateEmployeeDocument = async (
             }
           }
         }
-      }
+      },
+      acknowledgements: { orderBy: { acknowledgedAt: 'asc' } }
     }
   });
 
@@ -940,8 +986,17 @@ export const updateEmployeeDocument = async (
     parsed.notes === undefined ? existingDocument.notes : normalizeValue(parsed.notes);
   const nextVisibleToEmployee =
     parsed.visibleToEmployee ?? existingDocument.visibleToEmployee;
+  const nextAcknowledgementRequired = nextVisibleToEmployee
+    ? parsed.acknowledgementRequired ?? existingDocument.acknowledgementRequired
+    : false;
+  if (nextAcknowledgementRequired && !nextVisibleToEmployee) {
+    throw new ValidationError('Acknowledgement can only be required for employee-visible documents');
+  }
   const attachmentsToAdd = (parsed.attachmentsToAdd ?? []).map(normalizeAttachmentInput);
   const attachmentIdsToRemove = new Set(parsed.attachmentIdsToRemove ?? []);
+  const attachmentChange = attachmentIdsToRemove.size > 0 || attachmentsToAdd.length > 0 ||
+    nextFileUrl !== existingDocument.fileUrl || nextFileName !== existingDocument.fileName || nextMimeType !== existingDocument.mimeType;
+  const nextVersion = existingDocument.version + (attachmentChange ? 1 : 0);
   const hasPersistedAttachments = existingDocument.attachments.length > 0;
   const remainingAttachmentRows = existingDocument.attachments.filter(
     (attachment) => !attachmentIdsToRemove.has(attachment.id)
@@ -989,6 +1044,9 @@ export const updateEmployeeDocument = async (
       to: nextVisibleToEmployee
     };
   }
+  if (nextAcknowledgementRequired !== existingDocument.acknowledgementRequired) {
+    changedFields.acknowledgementRequired = { from: existingDocument.acknowledgementRequired, to: nextAcknowledgementRequired };
+  }
 
   const updatedDocument = await prisma.$transaction(async (tx) => {
     const updated = await tx.employeeDocument.update({
@@ -1002,7 +1060,9 @@ export const updateEmployeeDocument = async (
         fileUrl: nextFileUrl,
         mimeType: nextMimeType,
         notes: nextNotes,
-        visibleToEmployee: nextVisibleToEmployee
+        visibleToEmployee: nextVisibleToEmployee,
+        acknowledgementRequired: nextAcknowledgementRequired,
+        version: nextVersion
       },
       include: {
         category: true,
@@ -1044,6 +1104,28 @@ export const updateEmployeeDocument = async (
           sortOrder: nextSortOrderStart + index + 1
         }))
       });
+    }
+
+    if (nextAcknowledgementRequired !== existingDocument.acknowledgementRequired) {
+      await tx.employeeDocumentEvent.create({ data: {
+        tenantId: parsed.tenantId, employeeId: parsed.employeeId, documentId: existingDocument.id,
+        eventType: nextAcknowledgementRequired ? 'acknowledgement_required' : 'acknowledgement_requirement_removed',
+        actorMembershipId: session.membershipId, payloadJson: { version: nextVersion } as Prisma.InputJsonValue
+      } });
+    }
+    if (attachmentChange && nextAcknowledgementRequired) {
+      await tx.employeeDocumentEvent.create({ data: {
+        tenantId: parsed.tenantId, employeeId: parsed.employeeId, documentId: existingDocument.id,
+        eventType: 'version_shared', actorMembershipId: session.membershipId,
+        payloadJson: { version: nextVersion } as Prisma.InputJsonValue
+      } });
+      if (existingDocument.acknowledgements.some((item) => item.documentVersion === existingDocument.version)) {
+        await tx.employeeDocumentEvent.create({ data: {
+          tenantId: parsed.tenantId, employeeId: parsed.employeeId, documentId: existingDocument.id,
+          eventType: 'acknowledgement_superseded', actorMembershipId: session.membershipId,
+          payloadJson: { previousVersion: existingDocument.version, version: nextVersion } as Prisma.InputJsonValue
+        } });
+      }
     }
 
     await syncDocumentPrimaryAttachment(tx, existingDocument.id, parsed.tenantId);
@@ -1106,6 +1188,20 @@ export const updateEmployeeDocument = async (
     });
   }
 
+  if (
+    nextAcknowledgementRequired &&
+    (!existingDocument.acknowledgementRequired || attachmentChange)
+  ) {
+    await notifyEmployeeDocumentAcknowledgementRequested({
+      tenantId: parsed.tenantId,
+      employeeId: parsed.employeeId,
+      documentId: updatedDocument.id,
+      title: nextTitle,
+      version: nextVersion,
+      actorMembershipId: session.membershipId
+    });
+  }
+
   return getEmployeeDocumentById(
     updatedDocument.id,
     parsed.tenantId,
@@ -1146,7 +1242,8 @@ export const replaceEmployeeDocument = async (
             }
           }
         }
-      }
+      },
+      acknowledgements: { orderBy: { acknowledgedAt: 'asc' } }
     }
   });
 
@@ -1299,6 +1396,22 @@ export const archiveEmployeeDocument = async (
   }
 
   await prisma.$transaction(async (tx) => {
+    const lockedDocuments = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT "id"
+      FROM "employee_documents"
+      WHERE "id" = ${existingDocument.id}
+        AND "tenant_id" = ${tenantId}
+        AND "employee_id" = ${employeeId}
+      FOR UPDATE
+    `);
+    if (lockedDocuments.length === 0) throw new NotFoundError('Employee document', documentId);
+
+    const archivedEvent = await tx.employeeDocumentEvent.findFirst({
+      where: { tenantId, employeeId, documentId: existingDocument.id, eventType: 'archived' },
+      select: { id: true }
+    });
+    if (archivedEvent) throw new ConflictError('Archived employee documents cannot be archived again');
+
     await tx.employeeDocumentEvent.create({
       data: {
         tenantId,
@@ -1484,21 +1597,154 @@ export const listEssEmployeeDocuments = async (session: TenantScopedSession) => 
     },
     include: {
       category: true,
-      events: {
-        orderBy: [{ eventAt: 'asc' }, { createdAt: 'asc' }],
-        include: {
-          actorMembership: {
-            include: {
-              user: true
-            }
-          }
-        }
-      }
+      attachments: {
+        orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }]
+      },
+      acknowledgements: { orderBy: { acknowledgedAt: 'asc' } },
     },
     orderBy: [{ category: { sortOrder: 'asc' } }, { createdAt: 'desc' }]
   });
 
-  return rows.map(formatEmployeeDocument);
+  return rows.map((document) => ({
+    id: document.id,
+    title: document.title,
+    fileName: document.fileName,
+    fileUrl: document.fileUrl,
+    version: document.version,
+    acknowledgementRequired: document.acknowledgementRequired,
+    acknowledgementStatus: !document.acknowledgementRequired
+      ? 'not_required' as const
+      : document.acknowledgements.some((item) => item.documentVersion === document.version)
+        ? 'acknowledged' as const
+        : 'pending' as const,
+    acknowledgedAt: document.acknowledgements.find(
+      (item) => item.documentVersion === document.version
+    )?.acknowledgedAt.toISOString() ?? null,
+    createdAt: document.createdAt.toISOString(),
+    category: { id: document.category.id, name: document.category.name },
+    attachments: document.attachments.length > 0
+      ? document.attachments.map((attachment) => ({
+          id: attachment.id,
+          fileName: attachment.fileName,
+          fileUrl: attachment.fileUrl
+        }))
+      : [{ id: `${document.id}:legacy`, fileName: document.fileName, fileUrl: document.fileUrl }]
+  }));
+};
+
+const notifyEmployeeDocumentAcknowledgementRequested = async (input: {
+  tenantId: string;
+  employeeId: string;
+  documentId: string;
+  title: string;
+  version: number;
+  actorMembershipId: string;
+}) => {
+  try {
+    await notifyEvent({
+      tenantId: input.tenantId,
+      eventType: 'employee_document.acknowledgement_requested',
+      actorMembershipId: input.actorMembershipId,
+      recipientEmployeeIds: [input.employeeId],
+      entityType: 'employee_document',
+      entityId: input.documentId,
+      title: 'Document acknowledgement requested',
+      message: `Please review and acknowledge ${input.title} (Version ${input.version}).`,
+      actionUrl: '/ess/profile?tab=documents',
+      metadata: { documentId: input.documentId, version: input.version }
+    });
+  } catch (error) {
+    logger.warn({
+      service: 'employees',
+      message: 'Employee document acknowledgement notification failed',
+      tenantId: input.tenantId,
+      employeeId: input.employeeId,
+      documentId: input.documentId,
+      version: input.version,
+      error: error instanceof Error ? error.message : 'Unknown notification error'
+    });
+  }
+};
+
+export const acknowledgeEmployeeDocument = async (
+  documentId: string,
+  documentVersion: number,
+  session: TenantScopedSession
+) => {
+  ensureEmployeeSession(session);
+  const employee = await getEssEmployee(session);
+  const statementSnapshot = 'I confirm that I have reviewed this document and acknowledge the current version.';
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const documents = await tx.$queryRaw<Array<{
+        id: string;
+        version: number;
+        visibleToEmployee: boolean;
+        acknowledgementRequired: boolean;
+      }>>(Prisma.sql`
+        SELECT "id", "version",
+          "visible_to_employee" AS "visibleToEmployee",
+          "acknowledgement_required" AS "acknowledgementRequired"
+        FROM "employee_documents"
+        WHERE "id" = ${documentId}
+          AND "tenant_id" = ${session.tenantId}
+          AND "employee_id" = ${employee.id}
+        FOR UPDATE
+      `);
+      const document = documents[0];
+      if (!document) throw new NotFoundError('Employee document', documentId);
+
+      const archivedEvent = await tx.employeeDocumentEvent.findFirst({
+        where: { tenantId: session.tenantId, employeeId: employee.id, documentId, eventType: 'archived' },
+        select: { id: true }
+      });
+      if (archivedEvent || !document.visibleToEmployee) {
+        throw new ConflictError('This document is not available for acknowledgement');
+      }
+      if (document.version !== documentVersion) {
+        throw new ConflictError('This document has changed. Refresh and review the current version.');
+      }
+      if (!document.acknowledgementRequired) {
+        throw new ConflictError('Acknowledgement is not required for this document');
+      }
+
+      const existing = await tx.employeeDocumentAcknowledgement.findUnique({
+        where: { documentId_documentVersion: { documentId, documentVersion } }
+      });
+      if (existing) return existing;
+
+      const acknowledgement = await tx.employeeDocumentAcknowledgement.create({
+        data: {
+          tenantId: session.tenantId,
+          employeeId: employee.id,
+          documentId,
+          documentVersion,
+          acknowledgedByMembershipId: session.membershipId,
+          statementSnapshot
+        }
+      });
+      await tx.employeeDocumentEvent.create({
+        data: {
+          tenantId: session.tenantId,
+          employeeId: employee.id,
+          documentId,
+          eventType: 'version_acknowledged',
+          actorMembershipId: session.membershipId,
+          eventAt: acknowledgement.acknowledgedAt,
+          payloadJson: { version: documentVersion, acknowledgementId: acknowledgement.id } as Prisma.InputJsonValue
+        }
+      });
+      return acknowledgement;
+    });
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const acknowledgement = await prisma.employeeDocumentAcknowledgement.findUnique({
+        where: { documentId_documentVersion: { documentId, documentVersion } }
+      });
+      if (acknowledgement) return acknowledgement;
+    }
+    throw error;
+  }
 };
 
 export const listEssEmployeePayslips = async (session: TenantScopedSession) => {

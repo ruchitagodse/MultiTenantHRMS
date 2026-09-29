@@ -91,6 +91,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const titleValue = formData.get('title');
     const notesValue = formData.get('notes');
     const visibleToEmployee = readBoolean(formData.get('visibleToEmployee'), true);
+    const acknowledgementRequired = readBoolean(formData.get('acknowledgementRequired'), false);
     const categoryId = typeof categoryIdValue === 'string' ? categoryIdValue : '';
     const title =
       typeof titleValue === 'string' && titleValue.trim().length > 0
@@ -116,6 +117,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         mimeType: attachments[0]?.mimeType ?? null,
         notes: typeof notesValue === 'string' ? notesValue : null,
         visibleToEmployee,
+        acknowledgementRequired,
         attachments
       },
       session

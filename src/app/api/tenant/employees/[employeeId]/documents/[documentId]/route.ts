@@ -73,6 +73,10 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const titleValue = formData.get('title');
     const notesValue = formData.get('notes');
     const visibleToEmployee = readBoolean(formData.get('visibleToEmployee'), true);
+    const acknowledgementRequiredValue = formData.get('acknowledgementRequired');
+    const acknowledgementRequired = acknowledgementRequiredValue === null
+      ? undefined
+      : readBoolean(acknowledgementRequiredValue, false);
     const removeAttachmentIds = readJsonArray(formData.get('removeAttachmentIds'));
     const files = collectFiles(formData);
     const categoryId = typeof categoryIdValue === 'string' ? categoryIdValue : '';
@@ -97,6 +101,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         title,
         notes,
         visibleToEmployee,
+        acknowledgementRequired,
         attachmentsToAdd,
         attachmentIdsToRemove: removeAttachmentIds
       },

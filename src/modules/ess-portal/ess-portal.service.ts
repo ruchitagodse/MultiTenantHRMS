@@ -163,12 +163,20 @@ export type EssProfileData = {
     title: string;
     fileName: string | null;
     fileUrl: string;
-    notes: string | null;
+    version: number;
+    acknowledgementRequired: boolean;
+    acknowledgementStatus: 'not_required' | 'pending' | 'acknowledged';
+    acknowledgedAt: string | null;
     createdAt: string;
     category: {
       id: string;
       name: string;
     };
+    attachments: Array<{
+      id: string;
+      fileName: string | null;
+      fileUrl: string;
+    }>;
   }>;
   payslips: Array<{
     id: string;
@@ -595,12 +603,16 @@ export const getEssProfileData = async (
       title: document.title,
       fileName: document.fileName,
       fileUrl: document.fileUrl,
-      notes: document.notes,
+      version: document.version,
+      acknowledgementRequired: document.acknowledgementRequired,
+      acknowledgementStatus: document.acknowledgementStatus,
+      acknowledgedAt: document.acknowledgedAt,
       createdAt: document.createdAt,
       category: {
         id: document.category.id,
         name: document.category.name
-      }
+      },
+      attachments: document.attachments
     })),
     payslips: payslips.map((payslip) => ({
       id: payslip.id,
