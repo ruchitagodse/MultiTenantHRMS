@@ -3879,7 +3879,15 @@ export const getEssAttendanceCalendarMonthData = async (
 };
 
 export const getManagerTeamAttendanceSummary = async (
-  session: TenantScopedSession
+  session: TenantScopedSession,
+  filters?: {
+    fromDate?: string;
+    toDate?: string;
+    search?: string;
+    attendanceState?: string;
+    page?: number;
+    pageSize?: number;
+  }
 ) => {
   const employeeSession = ensureEmployeeSession(session);
   const employee = await getEmployeeBySession(employeeSession);
@@ -3888,64 +3896,94 @@ export const getManagerTeamAttendanceSummary = async (
     return null;
   }
 
-  const now = new Date();
-  const maxConcurrency = 6;
-  const reports: {
-    employeeId: string;
-    displayName: string;
-    designation: string | null;
-    office: string | null;
-    businessDateKey: string;
-    timezone: string;
-    scheduleName: string;
-    attendanceState: ReturnType<typeof buildAttendanceState>['state'];
-    attendanceLabel: string;
-    totalWorkedLabel: string;
-    active: boolean;
-  }[] = [];
+  const directReportIds = new Set(employee.directReports.map((report) => report.id));
+  const pageSize = [10, 25, 50].includes(filters?.pageSize ?? 25)
+    ? filters?.pageSize ?? 25
+    : 25;
+  const requestedPage = Number.isInteger(filters?.page) && (filters?.page ?? 0) > 0
+    ? filters?.page ?? 1
+    : 1;
+  const tenantData = await getTenantAttendanceWorkspaceData(employeeSession, {
+    fromDate: filters?.fromDate,
+    toDate: filters?.toDate
+  });
+  const searchTerm = filters?.search?.trim().toLowerCase() ?? '';
+  const requestedAttendanceState = filters?.attendanceState?.trim() ?? '';
+  const filteredReports = tenantData.reports
+    .filter((report) => directReportIds.has(report.employeeId))
+    .filter((report) => {
+      if (!searchTerm) {
+        return true;
+      }
 
-  for (let index = 0; index < employee.directReports.length; index += maxConcurrency) {
-    const batch = employee.directReports.slice(index, index + maxConcurrency);
-    const batchReports = await Promise.all(
-      batch.map(async (report) => {
-        const resolution = await resolveWorkScheduleForEmployee(report.id, now, employeeSession).catch(
-          () => null
-        );
-        const timezone = resolution?.workSchedule.timezone ?? 'Asia/Kolkata';
-        const businessDateKey = getBusinessDateKey(now, timezone);
-        const attendanceDay = await getAttendanceDayRecord(
-          employee.tenantId,
-          report.id,
-          businessDateKey
-        );
-        const state = buildAttendanceState(attendanceDay, now);
+      return (
+        report.displayName.toLowerCase().includes(searchTerm) ||
+        (report.designation ?? '').toLowerCase().includes(searchTerm) ||
+        (report.office ?? '').toLowerCase().includes(searchTerm) ||
+        report.scheduleName.toLowerCase().includes(searchTerm)
+      );
+    })
+    .filter((report) => {
+      if (!requestedAttendanceState) {
+        return true;
+      }
 
-        return {
-          employeeId: report.id,
-          displayName: report.displayName,
-          designation: report.designation,
-          office: report.office,
-          businessDateKey,
-          timezone,
-          scheduleName: resolution?.workSchedule.name ?? 'No schedule',
-          attendanceState: state.state,
-          attendanceLabel: state.label,
-          totalWorkedLabel: formatMinutesAsHours(state.totalWorkedMinutes),
-          active: state.state === 'active_session' || state.state === 'on_break'
-        };
-      })
-    );
-    reports.push(...batchReports);
-  }
+      const legacyState = mapTenantAttendanceStateToLegacyManagerState(report.attendanceState);
+      return (
+        report.attendanceState === requestedAttendanceState ||
+        legacyState === requestedAttendanceState
+      );
+    });
+  const total = filteredReports.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const page = Math.min(requestedPage, totalPages);
+  const reports = filteredReports.slice((page - 1) * pageSize, page * pageSize).map((report) => ({
+    employeeId: report.employeeId,
+    displayName: report.displayName,
+    designation: report.designation,
+    office: report.office,
+    businessDateKey: report.businessDateKey,
+    timezone: report.timezone,
+    scheduleName: report.scheduleName,
+    attendanceState: report.attendanceState,
+    attendanceLabel: report.attendanceLabel,
+    totalWorkedLabel: report.totalWorkedLabel,
+    active: report.active
+  }));
+  const directReportRows = filteredReports.filter((report) => directReportIds.has(report.employeeId));
+  const uniqueDirectReports = new Set(directReportRows.map((report) => report.employeeId));
+  const presentStates = new Set(['present', 'full_day', 'half_day', 'short_day']);
+  const notMarkedStates = new Set(['attendance_not_marked', 'not_marked', 'missed']);
+  const nonWorkingStates = new Set(['on_leave', 'holiday', 'off_day']);
+  const markedEmployeeIds = new Set(
+    directReportRows
+      .filter((report) => !notMarkedStates.has(report.attendanceState))
+      .map((report) => report.employeeId)
+  );
+  const activeEmployeeIds = new Set(
+    directReportRows.filter((report) => report.active).map((report) => report.employeeId)
+  );
 
   return {
     summary: {
-      directReportsCount: reports.length,
-      markedCount: reports.filter((report) => report.attendanceState !== 'not_marked').length,
-      activeCount: reports.filter((report) => report.active).length,
-      pendingCount: reports.filter((report) => report.attendanceState === 'not_marked').length
+      directReportsCount: uniqueDirectReports.size,
+      markedCount: markedEmployeeIds.size,
+      pendingCount: Math.max(0, uniqueDirectReports.size - markedEmployeeIds.size),
+      attendanceRecords: total,
+      presentCount: filteredReports.filter((report) => presentStates.has(report.attendanceState)).length,
+      notMarkedCount: filteredReports.filter((report) => notMarkedStates.has(report.attendanceState)).length,
+      activeCount: activeEmployeeIds.size,
+      activeSessionCount: filteredReports.filter((report) => report.active).length,
+      nonWorkingCount: filteredReports.filter((report) => nonWorkingStates.has(report.attendanceState)).length
     },
-    reports
+    reports,
+    filters: tenantData.filters,
+    pagination: {
+      page,
+      pageSize,
+      total,
+      totalPages
+    }
   };
 };
 

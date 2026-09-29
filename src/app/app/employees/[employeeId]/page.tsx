@@ -17,6 +17,27 @@ type EmployeeDetailPageProps = {
   }>;
 };
 
+const employeeTabs = [
+  'general',
+  'personal',
+  'health',
+  'employment',
+  'compliance',
+  'banking',
+  'leave',
+  'documents',
+  'payroll',
+  'exit',
+  'settings',
+  'scheduleOverride',
+  'assets'
+] as const;
+
+type EmployeeTab = (typeof employeeTabs)[number];
+
+const isEmployeeTab = (value: string | undefined): value is EmployeeTab =>
+  employeeTabs.includes(value as EmployeeTab);
+
 export default async function TenantEmployeeDetailPage({
   params,
   searchParams
@@ -24,7 +45,7 @@ export default async function TenantEmployeeDetailPage({
   const session = assertTenantSession(await getCurrentServerSession());
   const { employeeId } = await params;
   const query = (await searchParams) ?? {};
-  const initialTab = query.tab === 'leave' || query.tab === 'payroll' ? query.tab : 'general';
+  const initialTab = isEmployeeTab(query.tab) ? query.tab : 'general';
   const initialData = await getEmployeeTabDataById(
     employeeId,
     session.tenantId,

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
 import { ExitSettlementWorkspace } from '@/components/tenant/exit-settlement-workspace';
 import { ExitDocumentsWorkspace } from '@/components/tenant/exit-documents-workspace';
@@ -33,6 +34,7 @@ import {
 import { EmployeePhotoUploader } from '@/components/shared/employee-photo-uploader';
 import {
   GeneratedPayslipDocument,
+  type GeneratedPayslipLine,
   type GeneratedPayslipProfile
 } from '@/components/shared/generated-payslip-document';
 
@@ -1033,6 +1035,40 @@ const tabs = [
 
 type EmployeeTab = (typeof tabs)[number]['value'];
 
+const createDirtyFieldsState = (): Record<EmployeeTab, Set<string>> => ({
+  general: new Set(),
+  personal: new Set(),
+  health: new Set(),
+  employment: new Set(),
+  compliance: new Set(),
+  banking: new Set(),
+  leave: new Set(),
+  documents: new Set(),
+  payroll: new Set(),
+  exit: new Set(),
+  settings: new Set(),
+  scheduleOverride: new Set(),
+  assets: new Set()
+});
+
+const generalAddressPayloadFields = [
+  'currentAddressStreetName',
+  'currentAddressLandmark',
+  'currentAddressCity',
+  'currentAddressDistrict',
+  'currentAddressState',
+  'currentAddressPostalCode',
+  'currentAddressCountry',
+  'commuteAddressStreetName',
+  'commuteAddressLandmark',
+  'commuteAddressCity',
+  'commuteAddressDistrict',
+  'commuteAddressState',
+  'commuteAddressPostalCode',
+  'commuteAddressCountry',
+  'commuteAddressSameAsCurrent'
+] as const;
+
 type EditControlledTab =
   | 'general'
   | 'personal'
@@ -1192,7 +1228,7 @@ export function EmployeeDetail({
     initialData?.shell ?? null
   );
   const [activeTab, setActiveTab] = useState<EmployeeTab>(initialTab);
-  const initialTabLoadedRef = useRef<EmployeeTab | null>(initialTab === 'general' ? 'general' : null);
+  const initialTabLoadedRef = useRef(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [savingSection, setSavingSection] = useState<EmployeeTab | null>(null);
   const [profilePhotoDownloadPending, setProfilePhotoDownloadPending] = useState(false);
@@ -1238,6 +1274,33 @@ export function EmployeeDetail({
     scheduleOverride: { loaded: false, loading: false, error: null },
     assets: { loaded: false, loading: false, error: null }
   });
+  const dirtyFieldsRef = useRef<Record<EmployeeTab, Set<string>>>(createDirtyFieldsState());
+
+  const getDirtyFields = useCallback((tab: EmployeeTab) => {
+    const current = dirtyFieldsRef.current;
+    if (!current || typeof current !== 'object' || !(current[tab] instanceof Set)) {
+      dirtyFieldsRef.current = createDirtyFieldsState();
+    }
+
+    return dirtyFieldsRef.current[tab];
+  }, []);
+
+  const markTabFieldsDirty = useCallback((tab: EmployeeTab, fields: readonly string[]) => {
+    fields.forEach((field) => getDirtyFields(tab).add(field));
+  }, [getDirtyFields]);
+
+  const clearTabDirtyFields = useCallback((tab: EmployeeTab) => {
+    getDirtyFields(tab).clear();
+  }, [getDirtyFields]);
+
+  const filterDirtyPayload = useCallback(
+    (tab: EmployeeTab, body: Record<string, unknown>) =>
+      Object.fromEntries(
+        Object.entries(body).filter(([field]) => getDirtyFields(tab).has(field))
+      ),
+    [getDirtyFields]
+  );
+
   const currentCycle = useMemo(() => {
     const activeCycle = rejoinHistory.find(
       (entry) => entry.employeeStatus === 'active' && entry.employmentStatus === 'active'
@@ -1508,6 +1571,7 @@ export function EmployeeDetail({
   const loadTab = useCallback(
     async (tab: EmployeeTab, force = false) => {
       if (tab === 'assets') {
+        clearTabDirtyFields('assets');
         updateTabState('assets', {
           loaded: true,
           loading: false,
@@ -1810,6 +1874,7 @@ export function EmployeeDetail({
           }
         }
 
+        clearTabDirtyFields(tab);
         updateTabState(tab, {
           loaded: true,
           loading: false,
@@ -1825,21 +1890,26 @@ export function EmployeeDetail({
         });
       }
     },
-    [buildPayrollFormFromAssignment, employeeId, getPrimaryPayrollAssignment, tabState, updateTabState]
+    [
+      buildPayrollFormFromAssignment,
+      clearTabDirtyFields,
+      employeeId,
+      getPrimaryPayrollAssignment,
+      tabState,
+      updateTabState
+    ]
   );
 
   useEffect(() => {
-    if (initialTab === 'general') {
+    if (initialTabLoadedRef.current) {
       return;
     }
 
-    if (initialTabLoadedRef.current === initialTab) {
-      return;
-    }
-
-    initialTabLoadedRef.current = initialTab;
+    initialTabLoadedRef.current = true;
     setActiveTab(initialTab);
-    void loadTab(initialTab);
+    if (initialTab !== 'general') {
+      void loadTab(initialTab);
+    }
   }, [initialTab, loadTab]);
 
   useEffect(() => {
@@ -2040,11 +2110,12 @@ export function EmployeeDetail({
 
       startTransition(async () => {
         try {
+          const updateBody = filterDirtyPayload(tab, body);
           const response = await requestJson<{ employee?: { displayName?: string } }>(
             `/api/tenant/employees/${employeeId}/${tab}`,
             {
               method: 'PATCH',
-              body: JSON.stringify(body)
+              body: JSON.stringify(updateBody)
             }
           );
 
@@ -2074,7 +2145,15 @@ export function EmployeeDetail({
         }
       });
     },
-    [blockHistoricalMutation, employeeId, finishEditingTab, isHistoricalRecord, loadTab, updateTabState]
+    [
+      blockHistoricalMutation,
+      employeeId,
+      filterDirtyPayload,
+      finishEditingTab,
+      isHistoricalRecord,
+      loadTab,
+      updateTabState
+    ]
   );
 
   const uploadProfilePhoto = useCallback(
@@ -2170,11 +2249,12 @@ export function EmployeeDetail({
 
     startTransition(async () => {
       try {
+        const updateBody = filterDirtyPayload('banking', payload);
         await requestJson<{ employee?: { displayName?: string } }>(
           `/api/tenant/employees/${employeeId}/banking`,
           {
             method: 'PATCH',
-            body: JSON.stringify(payload)
+            body: JSON.stringify(updateBody)
           }
         );
 
@@ -2207,6 +2287,7 @@ export function EmployeeDetail({
     blockHistoricalMutation,
     cancelledChequeFile,
     employeeId,
+    filterDirtyPayload,
     finishEditingTab,
     isHistoricalRecord,
     loadTab,
@@ -2880,6 +2961,13 @@ export function EmployeeDetail({
               type="button"
               onClick={() => {
                 setActiveTab(tab.value);
+                const nextUrl = new URL(window.location.href);
+                nextUrl.searchParams.set('tab', tab.value);
+                window.history.replaceState(
+                  window.history.state,
+                  '',
+                  `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`
+                );
                 void loadTab(tab.value);
               }}
               className={`tab-button ${activeTab === tab.value ? 'tab-button-active' : ''}`}
@@ -2904,7 +2992,27 @@ export function EmployeeDetail({
           form={generalForm}
           isEditing={editingTabs.general}
           saving={savingSection === 'general'}
-          onChange={(patch) => { setGeneralForm((current) => ({ ...current, ...patch })); }}
+          onChange={(patch) => {
+            setGeneralForm((current) => ({ ...current, ...patch }));
+            const dirtyFields = Object.keys(patch).flatMap((field) => {
+              if (field === 'currentAddress') {
+                return generalForm.commuteSameAsCurrent
+                  ? generalAddressPayloadFields
+                  : generalAddressPayloadFields.slice(0, 7);
+              }
+
+              if (field === 'commuteAddress') {
+                return generalAddressPayloadFields.slice(7);
+              }
+
+              if (field === 'commuteSameAsCurrent') {
+                return generalAddressPayloadFields.slice(7);
+              }
+
+              return [field];
+            });
+            markTabFieldsDirty('general', dirtyFields);
+          }}
           onStartEdit={() => { startEditingTab('general'); }}
           onCancelEdit={() => { void cancelEditingTab('general'); }}
           onSave={() => {
@@ -2994,7 +3102,10 @@ export function EmployeeDetail({
           form={personalForm}
           isEditing={editingTabs.personal}
           saving={savingSection === 'personal'}
-          onChange={(patch) => { setPersonalForm((current) => ({ ...current, ...patch })); }}
+          onChange={(patch) => {
+            setPersonalForm((current) => ({ ...current, ...patch }));
+            markTabFieldsDirty('personal', Object.keys(patch));
+          }}
           onStartEdit={() => { startEditingTab('personal'); }}
           onCancelEdit={() => { void cancelEditingTab('personal'); }}
           onSave={() => {
@@ -3050,7 +3161,10 @@ export function EmployeeDetail({
           form={healthForm}
           isEditing={editingTabs.health}
           saving={savingSection === 'health'}
-          onChange={(patch) => { setHealthForm((current) => ({ ...current, ...patch })); }}
+          onChange={(patch) => {
+            setHealthForm((current) => ({ ...current, ...patch }));
+            markTabFieldsDirty('health', Object.keys(patch));
+          }}
           onStartEdit={() => { startEditingTab('health'); }}
           onCancelEdit={() => { void cancelEditingTab('health'); }}
           onSave={() => {
@@ -3103,7 +3217,10 @@ export function EmployeeDetail({
           isEditing={editingTabs.employment}
           options={employmentOptions}
           saving={savingSection === 'employment'}
-          onChange={(patch) => { setEmploymentForm((current) => ({ ...current, ...patch })); }}
+          onChange={(patch) => {
+            setEmploymentForm((current) => ({ ...current, ...patch }));
+            markTabFieldsDirty('employment', Object.keys(patch));
+          }}
           onStartEdit={() => { startEditingTab('employment'); }}
           onCancelEdit={() => { void cancelEditingTab('employment'); }}
           onSave={() =>
@@ -3168,6 +3285,7 @@ export function EmployeeDetail({
 
               return nextForm;
             });
+            markTabFieldsDirty('compliance', Object.keys(patch));
           }}
           onStartEdit={() => { startEditingTab('compliance'); }}
           onCancelEdit={() => { void cancelEditingTab('compliance'); }}
@@ -3223,7 +3341,10 @@ export function EmployeeDetail({
           cancelledChequeFile={cancelledChequeFile}
           isEditing={editingTabs.banking}
           saving={savingSection === 'banking'}
-          onChange={(patch) => { setBankingForm((current) => ({ ...current, ...patch })); }}
+          onChange={(patch) => {
+            setBankingForm((current) => ({ ...current, ...patch }));
+            markTabFieldsDirty('banking', Object.keys(patch));
+          }}
           onCancelledChequeFileChange={setCancelledChequeFile}
           onStartEdit={() => { startEditingTab('banking'); }}
           onCancelEdit={() => { void cancelEditingTab('banking'); }}
@@ -3373,7 +3494,10 @@ export function EmployeeDetail({
           linkedExitCase={linkedExitCase}
           isEditing={editingTabs.exit}
           saving={savingSection === 'exit'}
-          onChange={(patch) => { setExitForm((current) => ({ ...current, ...patch })); }}
+          onChange={(patch) => {
+            setExitForm((current) => ({ ...current, ...patch }));
+            markTabFieldsDirty('exit', Object.keys(patch));
+          }}
           onStartEdit={() => { startEditingTab('exit'); }}
           onCancelEdit={() => { void cancelEditingTab('exit'); }}
           onSave={() =>
@@ -3412,7 +3536,10 @@ export function EmployeeDetail({
           isEditing={editingTabs.settings}
           saving={savingSection === 'settings'}
           timezoneOptions={timezoneOptions}
-          onChange={(patch) => { setSettingsForm((current) => ({ ...current, ...patch })); }}
+          onChange={(patch) => {
+            setSettingsForm((current) => ({ ...current, ...patch }));
+            markTabFieldsDirty('settings', Object.keys(patch));
+          }}
           onStartEdit={() => { startEditingTab('settings'); }}
           onCancelEdit={() => { void cancelEditingTab('settings'); }}
           onSave={() =>
@@ -5939,8 +6066,9 @@ function DocumentsTab({
 
                 <div className="mt-8 grid gap-4 md:grid-cols-2">
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Category
+                    Category <span className="text-red-600" aria-hidden="true">*</span>
                     <select
+                      required
                       value={form.categoryId}
                       onChange={(event) => {
                         const categoryId = event.target.value;
@@ -5962,8 +6090,9 @@ function DocumentsTab({
                     </select>
                   </label>
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Title
+                    Title <span className="text-red-600" aria-hidden="true">*</span>
                     <input
+                      required
                       value={form.title}
                       onChange={(event) => { onChange({ title: event.target.value }); }}
                       className="control-input"
@@ -6003,7 +6132,9 @@ function DocumentsTab({
                 <div className="mt-6 space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <p className="section-label">Attachments</p>
+                      <p className="section-label">
+                        Attachments{formMode === 'create' ? <span className="text-red-600" aria-hidden="true"> *</span> : null}
+                      </p>
                       <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                         Add doc/img files to this document. You can remove a selected file before saving,
                         or mark an existing attachment for removal.
@@ -6017,6 +6148,7 @@ function DocumentsTab({
                       <input
                         type="file"
                         multiple
+                        required={formMode === 'create'}
                         accept={DOCUMENT_UPLOAD_ACCEPT}
                         className="sr-only"
                         onChange={(event) => {
@@ -6401,6 +6533,33 @@ function PayrollTab({
     0
   );
   const selectedStructurePreviewDifference = previewSalaryAmount - selectedStructurePreviewTotal;
+  const [showDraftPayslipPreview, setShowDraftPayslipPreview] = useState(false);
+  const [isDrawerExpanded, setIsDrawerExpanded] = useState(false);
+  const draftPayslipLines: GeneratedPayslipLine[] = selectedStructurePreviewRows.map(
+    ({ component, previewAmount }) => ({
+      componentId: component.salaryComponent.id,
+      componentName: component.salaryComponent.name,
+      componentCode: component.salaryComponent.code,
+      componentType: component.salaryComponent.componentType,
+      monthlyAmount: previewAmount,
+      plannedAmount: previewAmount,
+      creditedAmount: previewAmount
+    })
+  );
+  const draftGrossEarnings = draftPayslipLines
+    .filter((line) => line.componentType === 'earning')
+    .reduce((total, line) => total + line.creditedAmount, 0);
+  const draftTotalDeductions = draftPayslipLines
+    .filter((line) => line.componentType === 'deduction')
+    .reduce((total, line) => total + line.creditedAmount, 0);
+  const draftNetPay = draftGrossEarnings - draftTotalDeductions;
+  const parsedEffectiveDate = form.effectiveFrom ? new Date(`${form.effectiveFrom}T00:00:00`) : null;
+  const draftPayMonth = parsedEffectiveDate && !Number.isNaN(parsedEffectiveDate.getTime())
+    ? parsedEffectiveDate.getMonth() + 1
+    : new Date().getMonth() + 1;
+  const draftPayYear = parsedEffectiveDate && !Number.isNaN(parsedEffectiveDate.getTime())
+    ? parsedEffectiveDate.getFullYear()
+    : new Date().getFullYear();
 
   return (
     <SectionCard
@@ -6714,7 +6873,12 @@ function PayrollTab({
               className="app-drawer-backdrop"
               onClick={onCancelEdit}
             />
-            <aside className="app-drawer-panel" role="dialog" aria-modal="true" aria-label="Payroll assignment form">
+            <aside
+              className={`app-drawer-panel ${isDrawerExpanded ? 'sm:max-w-6xl' : ''}`}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Payroll assignment form"
+            >
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="section-label">Payroll assignment</p>
@@ -6725,14 +6889,30 @@ function PayrollTab({
                     Choose the salary structure and capture recurring assignment values here without leaving the tab.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={onCancelEdit}
-                  disabled={saving}
-                  className="btn-secondary !rounded-full !px-4 !py-2"
-                >
-                  Close
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsDrawerExpanded((current) => !current)}
+                    aria-expanded={isDrawerExpanded}
+                    aria-label={isDrawerExpanded ? 'Collapse payroll drawer' : 'Expand payroll drawer'}
+                    title={isDrawerExpanded ? 'Collapse drawer' : 'Expand drawer'}
+                    className="btn-secondary !rounded-full !p-2"
+                  >
+                    {isDrawerExpanded ? (
+                      <ChevronRight aria-hidden="true" className="h-5 w-5" />
+                    ) : (
+                      <ChevronLeft aria-hidden="true" className="h-5 w-5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCancelEdit}
+                    disabled={saving}
+                    className="btn-secondary !rounded-full !px-4 !py-2"
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
 
               <div className="mt-8 space-y-5">
@@ -6943,6 +7123,50 @@ function PayrollTab({
                     </div>
                   </div>
                 ) : null}
+
+                <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-slate-50/60 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">Salary slip preview</p>
+                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                        Review an estimated payslip using the values in this assignment draft.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowDraftPayslipPreview((current) => !current)}
+                      disabled={!selectedStructure || !form.monthlyGross || !payslipProfile}
+                      className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                      {showDraftPayslipPreview ? 'Hide salary slip' : 'Preview salary slip'}
+                    </button>
+                  </div>
+
+                  {showDraftPayslipPreview ? (
+                    payslipProfile ? (
+                      <div className="mt-4 border-t border-[color:var(--border)] pt-4">
+                        <div className="mb-4 rounded-[var(--radius-lg)] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                          Estimated preview only. Final payroll processing may change the amounts based on attendance, leave, tax, and other payroll calculations.
+                        </div>
+                        <GeneratedPayslipDocument
+                          profile={payslipProfile}
+                          periodLabel={`Draft salary slip - ${selectedStructure?.name ?? 'Salary assignment'}`}
+                          payMonth={draftPayMonth}
+                          payYear={draftPayYear}
+                          lines={draftPayslipLines}
+                          grossEarnings={draftGrossEarnings}
+                          totalDeductions={draftTotalDeductions}
+                          netPay={draftNetPay}
+                          attendance={null}
+                        />
+                      </div>
+                    ) : (
+                      <p className="mt-4 text-sm text-[color:var(--text-muted)]">
+                        Employee payroll profile information is unavailable for preview.
+                      </p>
+                    )
+                  ) : null}
+                </div>
               </div>
 
               <div className="mt-8 border-t border-[color:var(--border)] pt-5">

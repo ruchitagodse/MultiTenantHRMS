@@ -14,6 +14,7 @@ import {
   deleteWorkTimeLog,
   getWorkManagementTenantData,
   getWorkManagementTenantTeamActivityData,
+  getWorkManagementTenantTeamActivitySummaryData,
   getWorkTaskForTenant,
   listWorkTasksForTenant,
   reassignWorkTask,
@@ -112,6 +113,12 @@ const parseTeamActivityFilters = (searchParams: URLSearchParams) => ({
   projectIds: parseCsv(searchParams.get('projectIds'))
 });
 
+const parseTeamActivitySummaryFilters = (searchParams: URLSearchParams) => ({
+  workLogStartDate: searchParams.get('workLogStartDate') ?? undefined,
+  workLogEndDate: searchParams.get('workLogEndDate') ?? undefined,
+  projectIds: parseCsv(searchParams.get('projectIds'))
+});
+
 const getRequestContext = async (request: NextRequest) => {
   const session = assertTenantSession(await getCurrentSessionFromRequest(request));
   if (session.role !== 'tenant_admin') {
@@ -149,6 +156,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     if (path[0] === 'team-activity' && path.length === 1) {
       return NextResponse.json(
         await getWorkManagementTenantTeamActivityData(session, parseTeamActivityFilters(request.nextUrl.searchParams))
+      );
+    }
+
+    if (path[0] === 'team-activity-summary' && path.length === 1) {
+      return NextResponse.json(
+        await getWorkManagementTenantTeamActivitySummaryData(
+          session,
+          parseTeamActivitySummaryFilters(request.nextUrl.searchParams)
+        )
       );
     }
 

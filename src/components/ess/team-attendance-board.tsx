@@ -25,6 +25,8 @@ type TeamAttendanceBoardProps = {
   data: NonNullable<Awaited<ReturnType<typeof getManagerTeamAttendanceSummary>>>;
 };
 
+type TeamAttendanceData = TeamAttendanceBoardProps['data'];
+
 type AttendanceDetailResponse = {
   employee: {
     id: string;
@@ -272,9 +274,15 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
   const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
   const dateTimeHint = getDisplayDateTimeFormatLabel(dateDisplaySettings);
-  const todayDateKey = formatDateKeyInTimeZone(new Date(), 'Asia/Kolkata');
+  const todayDateKey = formatDateKeyInTimeZone(
+    new Date(),
+    data.reports[0]?.timezone ?? 'Asia/Kolkata'
+  );
   const todayMonthKey = todayDateKey.slice(0, 7);
   const [pending, startTransition] = useTransition();
+  const [boardData, setBoardData] = useState<TeamAttendanceData>(data);
+  const [dataPending, setDataPending] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportMode, setExportMode] = useState<ExportMode>('month');
   const [exportMonth, setExportMonth] = useState((data.reports[0]?.businessDateKey ?? todayDateKey).slice(0, 7));
@@ -285,14 +293,14 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   const [filters, setFilters] = useState({
     search: '',
     attendanceState: '',
-    fromDate: data.reports[0]?.businessDateKey ?? '',
-    toDate: data.reports[0]?.businessDateKey ?? ''
+    fromDate: data.filters.fromDateKey,
+    toDate: data.filters.toDateKey
   });
   const [appliedFilters, setAppliedFilters] = useState({
     search: '',
     attendanceState: '',
-    fromDate: data.reports[0]?.businessDateKey ?? '',
-    toDate: data.reports[0]?.businessDateKey ?? ''
+    fromDate: data.filters.fromDateKey,
+    toDate: data.filters.toDateKey
   });
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailPending, setDetailPending] = useState(false);
@@ -311,6 +319,35 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   const [viewPendingKey, setViewPendingKey] = useState<string | null>(null);
   const [detailCache, setDetailCache] = useState<Record<string, AttendanceDetailResponse>>({});
 
+  const loadBoardData = async (
+    nextFilters: typeof appliedFilters,
+    page: number
+  ) => {
+    setDataPending(true);
+    setDataError(null);
+
+    try {
+      const params = new URLSearchParams();
+      params.set('fromDate', nextFilters.fromDate);
+      params.set('toDate', nextFilters.toDate);
+      params.set('page', String(page));
+      params.set('pageSize', String(boardData.pagination.pageSize));
+
+      if (nextFilters.search.trim()) params.set('search', nextFilters.search.trim());
+      if (nextFilters.attendanceState) params.set('attendanceState', nextFilters.attendanceState);
+
+      const response = await requestJson<TeamAttendanceData>(
+        `/api/ess/team-attendance?${params.toString()}`
+      );
+      setBoardData(response);
+      setAppliedFilters(nextFilters);
+    } catch (error) {
+      setDataError(error instanceof Error ? error.message : 'Unable to load team attendance');
+    } finally {
+      setDataPending(false);
+    }
+  };
+
   const getStatusPillClass = (
     state: TeamAttendanceBoardProps['data']['reports'][number]['attendanceState']
   ) => {
@@ -326,34 +363,11 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   };
 
   const attendanceStates = useMemo(
-    () => Array.from(new Set(data.reports.map((report) => report.attendanceState))),
-    [data.reports]
+    () => Array.from(new Set(boardData.reports.map((report) => report.attendanceState))),
+    [boardData.reports]
   );
 
-  const visibleReports = useMemo(() => {
-    const searchTerm = appliedFilters.search.trim().toLowerCase();
-
-    return data.reports.filter((report) => {
-      const matchesSearch =
-        !searchTerm ||
-        report.displayName.toLowerCase().includes(searchTerm) ||
-        (report.designation ?? '').toLowerCase().includes(searchTerm) ||
-        (report.office ?? '').toLowerCase().includes(searchTerm) ||
-        report.scheduleName.toLowerCase().includes(searchTerm);
-
-      const matchesAttendanceState =
-        !appliedFilters.attendanceState ||
-        report.attendanceState === appliedFilters.attendanceState;
-
-      const matchesFromDate =
-        !appliedFilters.fromDate || report.businessDateKey >= appliedFilters.fromDate;
-
-      const matchesToDate =
-        !appliedFilters.toDate || report.businessDateKey <= appliedFilters.toDate;
-
-      return matchesSearch && matchesAttendanceState && matchesFromDate && matchesToDate;
-    });
-  }, [appliedFilters, data.reports]);
+  const visibleReports = boardData.reports;
 
   const exportRangeState = useMemo<ExportRangeState>(() => {
     if (exportMode === 'month') {
@@ -441,27 +455,26 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   }, [exportFromDate, exportMode, exportMonth, exportToDate, todayDateKey, todayMonthKey]);
 
   const applyFilters = () => {
-    setAppliedFilters({
+    const nextFilters = {
       search: filters.search,
       attendanceState: filters.attendanceState,
       fromDate: filters.fromDate,
       toDate: filters.toDate
-    });
+    };
+    void loadBoardData(nextFilters, 1);
   };
 
   const resetFilters = () => {
+    const nextFilters = {
+      search: '',
+      attendanceState: '',
+      fromDate: todayDateKey,
+      toDate: todayDateKey
+    };
     setFilters({
-      search: '',
-      attendanceState: '',
-      fromDate: data.reports[0]?.businessDateKey ?? '',
-      toDate: data.reports[0]?.businessDateKey ?? ''
+      ...nextFilters
     });
-    setAppliedFilters({
-      search: '',
-      attendanceState: '',
-      fromDate: data.reports[0]?.businessDateKey ?? '',
-      toDate: data.reports[0]?.businessDateKey ?? ''
-    });
+    void loadBoardData(nextFilters, 1);
   };
 
   const downloadCsv = (reports: TeamAttendanceExportRecord[], fileName: string) => {
@@ -900,29 +913,35 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   return (
     <>
       <div className="space-y-6">
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
           <StatCard
-            label="Direct reports"
-            value={data.summary.directReportsCount}
-            hint="Current active direct reports in ESS scope."
+            label="Attendance records"
+            value={boardData.summary.attendanceRecords}
+            hint="Employee-date records matching the applied filters."
             tone="brand"
           />
           <StatCard
-            label="Marked today"
-            value={data.summary.markedCount}
-            hint="Employees who have at least one attendance session for today."
+            label="Present"
+            value={boardData.summary.presentCount}
+            hint="Full-day, half-day, and short-day attendance records."
             tone="success"
           />
           <StatCard
-            label="Active now"
-            value={data.summary.activeCount}
-            hint="Employees currently checked in or on a break."
+            label="Not marked"
+            value={boardData.summary.notMarkedCount}
+            hint="Attendance records that are missed or not marked."
+            tone="warning"
+          />
+          <StatCard
+            label="Active sessions"
+            value={boardData.summary.activeSessionCount}
+            hint="Records for employees currently logged in or on break."
             tone="brand"
           />
           <StatCard
-            label="Pending"
-            value={data.summary.pendingCount}
-            hint="Direct reports without attendance marked yet today."
+            label="Non-working"
+            value={boardData.summary.nonWorkingCount}
+            hint="Leave, holiday, or off-day records."
             tone="warning"
           />
         </div>
@@ -931,7 +950,7 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
           title="Team attendance"
           actions={
             <div className="flex flex-wrap items-center gap-3">
-              <button type="button" className="btn-secondary" onClick={refreshData} disabled={pending}>
+              <button type="button" className="btn-secondary" onClick={refreshData} disabled={pending || dataPending}>
                 {pending ? 'Refreshing...' : 'Refresh'}
               </button>
               <button
@@ -1000,13 +1019,15 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
           </div>
 
           <div className="mt-6 flex flex-wrap gap-3">
-            <button type="button" onClick={applyFilters} className="btn-primary">
-              Apply filters
+            <button type="button" onClick={applyFilters} className="btn-primary" disabled={dataPending}>
+              {dataPending ? 'Loading...' : 'Apply filters'}
             </button>
-            <button type="button" onClick={resetFilters} className="btn-secondary">
+            <button type="button" onClick={resetFilters} className="btn-secondary" disabled={dataPending}>
               Reset
             </button>
           </div>
+
+          {dataError ? <div className="feedback-error mt-4">{dataError}</div> : null}
 
           <div className="table-shell">
             <div className="table-grid-header lg:grid-cols-[1.4fr_1fr_0.95fr_1.1fr_0.9fr_0.85fr_0.55fr]">
@@ -1077,6 +1098,30 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                 </div>
               ))
             )}
+          </div>
+
+          <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[color:var(--border)] pt-4">
+            <p className="text-sm text-[color:var(--text-muted)]">
+              Page {boardData.pagination.page} of {boardData.pagination.totalPages} | {boardData.pagination.total} records
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={dataPending || boardData.pagination.page <= 1}
+                onClick={() => void loadBoardData(appliedFilters, boardData.pagination.page - 1)}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="btn-secondary"
+                disabled={dataPending || boardData.pagination.page >= boardData.pagination.totalPages}
+                onClick={() => void loadBoardData(appliedFilters, boardData.pagination.page + 1)}
+              >
+                Next
+              </button>
+            </div>
           </div>
         </SectionCard>
       </div>

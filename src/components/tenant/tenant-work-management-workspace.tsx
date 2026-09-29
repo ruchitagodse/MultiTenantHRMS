@@ -1,6 +1,7 @@
 'use client';
 
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+import { TeamComplianceView } from '@/components/tenant/team-activity-view';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -16,7 +17,6 @@ import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-tim
 import {
   formatDisplayDateTime
 } from '@/shared/config/date-display';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from 'lucide-react';
 
 type CategorySummary = {
   id: string;
@@ -38,7 +38,7 @@ type CategorySummary = {
   };
 };
 
-type TaskSummary = {
+export type TaskSummary = {
   id: string;
   title: string;
   description: string | null;
@@ -128,7 +128,7 @@ type TaskDetail = TaskSummary & {
   }>;
 };
 
-type AssignableEmployee = {
+export type AssignableEmployee = {
   id: string;
   membershipId: string;
   displayName: string;
@@ -160,7 +160,16 @@ export type TenantWorkspacePayload = {
   }>;
 };
 
-type TeamActivityPayload = Pick<TenantWorkspacePayload, 'employees' | 'workspaceProjects' | 'tasks'>;
+export type TeamActivityPayload = Pick<TenantWorkspacePayload, 'employees' | 'workspaceProjects' | 'tasks'>;
+
+export type TeamActivitySummaryPayload = Pick<TenantWorkspacePayload, 'employees' | 'workspaceProjects'> & {
+  dailySummaries: Array<{
+    employeeId: string;
+    date: string;
+    totalMinutes: number;
+    projectMinutes: Record<string, number>;
+  }>;
+};
 
 type TenantWorkManagementWorkspaceProps = {
   initialData: TenantWorkspacePayload;
@@ -475,6 +484,29 @@ export function TenantWorkManagementWorkspace({
       return payload;
     } catch (loadError) {
       setPageError(loadError instanceof Error ? loadError.message : 'Unable to load team activity');
+      throw loadError;
+    } finally {
+      setPending(false);
+    }
+  }, [api, scope]);
+
+  const loadComplianceSummary = useCallback(async (
+    workLogStartDate: string,
+    workLogEndDate: string,
+    projectIds: string[]
+  ) => {
+    const requestParams = new URLSearchParams({ workLogStartDate, workLogEndDate });
+    if (scope === 'team') requestParams.set('scope', 'team');
+    if (projectIds.length > 0) requestParams.set('projectIds', projectIds.join(','));
+    setPending(true);
+    try {
+      const payload = await requestJson<TeamActivitySummaryPayload>(
+        api(`/team-activity-summary?${requestParams.toString()}`)
+      );
+      setPageError(null);
+      return payload;
+    } catch (loadError) {
+      setPageError(loadError instanceof Error ? loadError.message : 'Unable to load team activity summary');
       throw loadError;
     } finally {
       setPending(false);
@@ -1042,6 +1074,7 @@ export function TenantWorkManagementWorkspace({
           <TeamComplianceView
             workspace={workspace}
             onLoadComplianceWorkspace={loadComplianceWorkspace}
+            onLoadComplianceSummary={loadComplianceSummary}
             isPending={pending}
             onLoadTaskDetail={loadTaskDetail}
           />
@@ -1373,7 +1406,7 @@ export function TenantWorkManagementWorkspace({
               <label className="space-y-2 text-sm font-medium"><FormLabel>Work log notes</FormLabel><textarea className="input-field min-h-20" value={reassignHoldNotes} onChange={(event) => setReassignHoldNotes(event.target.value)} maxLength={2000} /></label>
             </> : null}
             <div className="flex justify-end">
-              <button type="button" className="btn-primary" onClick={() => { void submitReassign(); }} disabled={pending || (reassignStatus === 'on_hold' && (!reassignReason.trim() || !reassignHoldLogDate || Number(reassignHoldMinutes) < 1))}>
+              <button type="button" className="btn-primary" onClick={() => { submitReassign(); }} disabled={pending || (reassignStatus === 'on_hold' && (!reassignReason.trim() || !reassignHoldLogDate || Number(reassignHoldMinutes) < 1))}>
                 {pending ? 'Saving...' : 'Reassign Task'}
               </button>
             </div>
@@ -1388,7 +1421,7 @@ export function TenantWorkManagementWorkspace({
           <label className="space-y-2 text-sm font-medium"><FormLabel required>Time spent (minutes)</FormLabel><input type="number" min="1" max="1440" className="input-field" value={holdMinutes} onChange={(event) => setHoldMinutes(event.target.value)} /></label>
           <label className="space-y-2 text-sm font-medium"><FormLabel required>Reason for pausing</FormLabel><textarea className="input-field min-h-28" value={holdReason} onChange={(event) => setHoldReason(event.target.value)} required autoFocus maxLength={2000} /><p className="text-right text-xs text-slate-500">{2000 - holdReason.length} characters remaining</p></label>
           <label className="space-y-2 text-sm font-medium"><FormLabel>Work log notes</FormLabel><textarea className="input-field min-h-20" value={holdNotes} onChange={(event) => setHoldNotes(event.target.value)} maxLength={2000} /><p className="text-right text-xs text-slate-500">{2000 - holdNotes.length} characters remaining</p></label>
-          <div className="flex justify-end gap-3"><button type="button" className="btn-secondary" onClick={() => setHoldModalOpen(false)} disabled={pending}>Cancel</button><button type="button" className="btn-primary" onClick={() => { void submitHoldStatus('on_hold'); }} disabled={pending || !holdLogDate || !holdMinutes || Number(holdMinutes) < 1 || !holdReason.trim()}>{pending ? 'Pausing...' : 'Pause Task'}</button></div>
+          <div className="flex justify-end gap-3"><button type="button" className="btn-secondary" onClick={() => setHoldModalOpen(false)} disabled={pending}>Cancel</button><button type="button" className="btn-primary" onClick={() => { submitHoldStatus('on_hold'); }} disabled={pending || !holdLogDate || !holdMinutes || Number(holdMinutes) < 1 || !holdReason.trim()}>{pending ? 'Pausing...' : 'Pause Task'}</button></div>
         </div>
       </Modal> : null}
 
@@ -1451,7 +1484,7 @@ export function TenantWorkManagementWorkspace({
                 <p className="text-right text-xs text-slate-500">{2000 - timeLogForm.notes.length} characters remaining</p>
               </label>
             </div>
-            {taskDetail?.permissions.canUpdateStatus ? <div className="flex flex-wrap gap-3"><button type="button" className="btn-secondary" onClick={() => { setHoldFeedback(null); setHoldReason(''); setHoldModalOpen(true); }} disabled={pending || taskDetail?.status === 'on_hold'}>Pause Task</button>{taskDetail?.status === 'on_hold' ? <button type="button" className="btn-primary" onClick={() => { void submitHoldStatus('in_progress'); }} disabled={pending}>Resume Work</button> : null}</div> : null}
+            {taskDetail?.permissions.canUpdateStatus ? <div className="flex flex-wrap gap-3"><button type="button" className="btn-secondary" onClick={() => { setHoldFeedback(null); setHoldReason(''); setHoldModalOpen(true); }} disabled={pending || taskDetail?.status === 'on_hold'}>Pause Task</button>{taskDetail?.status === 'on_hold' ? <button type="button" className="btn-primary" onClick={() => { submitHoldStatus('in_progress'); }} disabled={pending}>Resume Work</button> : null}</div> : null}
             <div className="flex justify-end gap-3">
               <button
                 type="button"
@@ -1464,7 +1497,7 @@ export function TenantWorkManagementWorkspace({
               <button
                 type="button"
                 className="btn-primary"
-                onClick={() => { void submitTimeLog(); }}
+                onClick={() => { submitTimeLog(); }}
                 disabled={pending}
               >
                 {pending ? 'Saving...' : editingTimeLogId ? 'Save Changes' : 'Log Time'}
@@ -1679,827 +1712,3 @@ export function TenantWorkManagementWorkspace({
   );
 }
 
-const getTaskRibbonStyles = (task: { priority: string; status: string }) => {
-  if (task.status === 'completed') {
-    return { borderClass: 'border-l-emerald-500', ribbonClass: 'bg-emerald-500 text-white' };
-  }
-  if (task.status === 'awaiting_review') {
-    return { borderClass: 'border-l-indigo-500', ribbonClass: 'bg-indigo-50 text-white' };
-  }
-  if (task.priority === 'urgent' || task.priority === 'high') {
-    return { borderClass: 'border-l-rose-500', ribbonClass: 'bg-rose-500 text-white' };
-  }
-  if (task.priority === 'medium') {
-    return { borderClass: 'border-l-amber-500', ribbonClass: 'bg-amber-500 text-white' };
-  }
-  return { borderClass: 'border-l-slate-300', ribbonClass: 'bg-slate-300 text-slate-700' };
-};
-
-function TeamComplianceView({
-  workspace: initialWorkspace,
-  onLoadComplianceWorkspace,
-  isPending,
-  onLoadTaskDetail
-}: {
-  workspace: TenantWorkspacePayload;
-  onLoadComplianceWorkspace: (workLogDate: string, projectIds: string[]) => Promise<TeamActivityPayload>;
-  isPending: boolean;
-  onLoadTaskDetail: (taskId: string) => Promise<void>;
-}) {
-  const [workspace, setWorkspace] = useState<TeamActivityPayload>(() => ({
-    employees: initialWorkspace.employees,
-    workspaceProjects: initialWorkspace.workspaceProjects,
-    tasks: initialWorkspace.tasks
-  }));
-  const [selectedDate, setSelectedDate] = useState(() => {
-    return new Date().toISOString().slice(0, 10);
-  });
-  const [selectedProjects, setSelectedProjects] = useState<string[]>(
-    () => workspace.workspaceProjects.map((p) => p.id)
-  );
-  const [expandedEmployeeId, setExpandedEmployeeId] = useState<string | null>(null);
-  const [calendarOpen, setCalendarOpen] = useState(false);
-  const [calendarMonth, setCalendarMonth] = useState(() => `${new Date().toISOString().slice(0, 7)}-01`);
-  const calendarRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    void onLoadComplianceWorkspace(selectedDate, selectedProjects)
-      .then((payload) => {
-        if (active) setWorkspace(payload);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [onLoadComplianceWorkspace, selectedDate, selectedProjects]);
-
-  const shiftDate = (offsetDays: number) => {
-    if (!selectedDate) return;
-    const current = new Date(selectedDate);
-    if (Number.isNaN(current.getTime())) return;
-    current.setUTCDate(current.getUTCDate() + offsetDays);
-    const newDateStr = current.toISOString().slice(0, 10);
-    setSelectedDate(newDateStr);
-  };
-
-  const selectDate = (dateStr: string) => {
-    setSelectedDate(dateStr);
-    setCalendarMonth(`${dateStr.slice(0, 7)}-01`);
-    setCalendarOpen(false);
-  };
-
-  useEffect(() => {
-    if (!calendarOpen) return;
-
-    const handleOutsideClick = (event: MouseEvent) => {
-      if (calendarRef.current && !calendarRef.current.contains(event.target as Node)) {
-        setCalendarOpen(false);
-      }
-    };
-
-    document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, [calendarOpen]);
-
-  const calendarDays = useMemo(() => {
-    const monthStart = new Date(`${calendarMonth}T00:00:00.000Z`);
-    const firstDay = monthStart.getUTCDay();
-    const gridStart = new Date(monthStart);
-    gridStart.setUTCDate(1 - firstDay);
-
-    return Array.from({ length: 42 }, (_, index) => {
-      const day = new Date(gridStart);
-      day.setUTCDate(gridStart.getUTCDate() + index);
-      return day.toISOString().slice(0, 10);
-    });
-  }, [calendarMonth]);
-
-  const calendarMonthLabel = new Intl.DateTimeFormat('en-GB', {
-    month: 'long',
-    year: 'numeric',
-    timeZone: 'UTC'
-  }).format(new Date(`${calendarMonth}T00:00:00.000Z`));
-
-  const shiftCalendarMonth = (offset: number) => {
-    const month = new Date(`${calendarMonth}T00:00:00.000Z`);
-    month.setUTCMonth(month.getUTCMonth() + offset);
-    setCalendarMonth(`${month.toISOString().slice(0, 7)}-01`);
-  };
-
-  const visibleDates = useMemo(() => {
-    if (!selectedDate) return [];
-    const base = new Date(selectedDate);
-    if (Number.isNaN(base.getTime())) return [];
-
-    const dates = [];
-    for (let i = -2; i <= 2; i++) {
-      const d = new Date(base);
-      d.setUTCDate(d.getUTCDate() + i);
-      dates.push(d.toISOString().slice(0, 10));
-    }
-    return dates;
-  }, [selectedDate]);
-
-  const formatDatePill = (dateStr: string) => {
-    const d = new Date(dateStr);
-    if (Number.isNaN(d.getTime())) return dateStr;
-    return new Intl.DateTimeFormat('en-GB', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      timeZone: 'UTC'
-    }).format(d);
-  };
-
-  // Current members remain visible for current work; original loggers remain visible for historical hours.
-  const filteredEmployees = useMemo(() => {
-    const ids = new Set<string>();
-    for (const proj of workspace.workspaceProjects) {
-      if (selectedProjects.includes(proj.id)) {
-        proj.members?.forEach((m) => {
-          if (m.employeeId) ids.add(m.employeeId);
-        });
-      }
-    }
-    for (const task of workspace.tasks) {
-      if (!task.workspaceProjectId || !selectedProjects.includes(task.workspaceProjectId)) continue;
-      task.workLogEntries.forEach((entry) => {
-        if (entry.logDate.slice(0, 10) === selectedDate) ids.add(entry.employeeId);
-      });
-    }
-    // Fallback to task assignee mapping if neither current membership nor historical logs match.
-    if (ids.size === 0) {
-      for (const task of workspace.tasks) {
-        if (task.workspaceProjectId && selectedProjects.includes(task.workspaceProjectId)) {
-          ids.add(task.assignee.employeeId);
-        }
-      }
-    }
-    return workspace.employees
-      .filter((emp) => ids.has(emp.id))
-      .sort((a, b) => a.displayName.localeCompare(b.displayName));
-  }, [workspace.workspaceProjects, workspace.employees, workspace.tasks, selectedDate, selectedProjects]);
-
-  return (
-    <div className="space-y-6">
-      {/* Date & Project Filters Card */}
-      <div className="surface-card p-5">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
-          <div>
-            <h3 className="text-lg font-semibold text-slate-900">Compliance & Activity Rings</h3>
-            <p className="text-sm text-slate-500 mt-1">Filter by project and shift date to inspect individual logs and queues.</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-6">
-            <div className="min-w-[240px]">
-              <CheckboxDropdown
-                label="Filter Projects"
-                placeholder="Select Projects"
-                selectedValues={selectedProjects}
-                onChange={setSelectedProjects}
-                options={workspace.workspaceProjects.map((project) => ({
-                  value: project.id,
-                  label: `${project.projectCode} · ${project.name}`
-                }))}
-              />
-            </div>
-
-            {/* Carousel Date Picker */}
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 flex items-center">
-                Work Date Carousel {isPending && <span className="text-slate-400 animate-pulse ml-2">(Refreshing...)</span>}
-              </span>
-              <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 p-1.5 rounded-2xl">
-                {/* Left Arrow Button */}
-                <button
-                  type="button"
-                  onClick={() => shiftDate(-1)}
-                  disabled={isPending}
-                  className="p-2 rounded-xl text-slate-600 hover:bg-slate-200 disabled:opacity-50 disabled:hover:bg-transparent transition"
-                  aria-label="Previous day"
-                >
-                  <ChevronLeft aria-hidden="true" className="h-5 w-5" />
-                </button>
-
-                {/* Date Pills */}
-                <div className="flex items-center gap-1.5 overflow-hidden">
-                  {visibleDates.map((dateStr) => {
-                    const isActive = dateStr === selectedDate;
-                    return (
-                      <button
-                        key={dateStr}
-                        type="button"
-                        onClick={() => selectDate(dateStr)}
-                        disabled={isPending}
-                        className={`px-3 py-1.5 text-xs font-bold rounded-xl transition shrink-0 ${isActive
-                          ? 'bg-[color:var(--brand)] text-white shadow-sm'
-                          : 'text-slate-600 hover:bg-slate-200/70 hover:text-slate-900'
-                          }`}
-                      >
-                        {formatDatePill(dateStr)}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Right Arrow Button */}
-                <button
-                  type="button"
-                  onClick={() => shiftDate(1)}
-                  disabled={isPending}
-                  className="p-2 rounded-xl text-slate-600 hover:bg-slate-200 disabled:opacity-50 disabled:hover:bg-transparent transition"
-                  aria-label="Next day"
-                >
-                  <ChevronRight aria-hidden="true" className="h-5 w-5" />
-                </button>
-
-                {/* Controlled calendar picker */}
-                <div ref={calendarRef} className="relative border-l border-slate-200 pl-1.5 ml-1.5 flex items-center justify-center">
-                  <button
-                    type="button"
-                    className="cursor-pointer rounded-xl p-2 text-slate-600 transition hover:bg-slate-200 disabled:cursor-not-allowed disabled:opacity-50"
-                    onClick={() => {
-                      setCalendarMonth(`${selectedDate.slice(0, 7)}-01`);
-                      setCalendarOpen((open) => !open);
-                    }}
-                    disabled={isPending}
-                    aria-label="Choose specific date"
-                    aria-expanded={calendarOpen}
-                  >
-                    <CalendarDays aria-hidden="true" className="h-5 w-5" />
-                  </button>
-                  {calendarOpen ? (
-                    <div className="absolute right-0 top-full z-30 mt-2 w-72 rounded-2xl border border-slate-200 bg-white p-4 shadow-xl">
-                      <div className="flex items-center justify-between gap-3">
-                        <button
-                          type="button"
-                          className="cursor-pointer rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
-                          onClick={() => shiftCalendarMonth(-1)}
-                          aria-label="Previous month"
-                        >
-                          <ChevronLeft aria-hidden="true" className="h-4 w-4" />
-                        </button>
-                        <p className="text-sm font-semibold text-slate-900">{calendarMonthLabel}</p>
-                        <button
-                          type="button"
-                          className="cursor-pointer rounded-lg p-1.5 text-slate-600 hover:bg-slate-100"
-                          onClick={() => shiftCalendarMonth(1)}
-                          aria-label="Next month"
-                        >
-                          <ChevronRight aria-hidden="true" className="h-4 w-4" />
-                        </button>
-                      </div>
-                      <div className="mt-3 grid grid-cols-7 gap-1 text-center text-[10px] font-semibold uppercase text-slate-400">
-                        {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => <span key={day}>{day}</span>)}
-                      </div>
-                      <div className="mt-1 grid grid-cols-7 gap-1">
-                        {calendarDays.map((dateStr) => {
-                          const inCurrentMonth = dateStr.slice(0, 7) === calendarMonth.slice(0, 7);
-                          const isSelected = dateStr === selectedDate;
-                          return (
-                            <button
-                              key={dateStr}
-                              type="button"
-                              className={`cursor-pointer rounded-lg py-1.5 text-xs transition ${isSelected
-                                ? 'bg-[color:var(--brand)] font-semibold text-white'
-                                : inCurrentMonth
-                                  ? 'text-slate-700 hover:bg-slate-100'
-                                  : 'text-slate-300 hover:bg-slate-50'
-                                }`}
-                              onClick={() => selectDate(dateStr)}
-                            >
-                              {dateStr.slice(8, 10)}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Grid of Team Cards */}
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-        {filteredEmployees.map((emp) => {
-          // Get today's logs for this employee
-          const todayLogs: Array<{ task: TaskSummary; minutes: number }> = [];
-          let totalMinutes = 0;
-          const projectMinutes: Record<string, number> = {};
-
-          for (const task of workspace.tasks) {
-            // Apply project selection filter
-            if (task.workspaceProjectId && !selectedProjects.includes(task.workspaceProjectId)) continue;
-
-            const entries = task.workLogEntries.filter(
-              (entry) =>
-                entry.employeeId === emp.id &&
-                entry.logDate.slice(0, 10) === selectedDate
-            );
-            for (const entry of entries) {
-              totalMinutes += entry.minutesSpent;
-              if (task.workspaceProjectId) {
-                projectMinutes[task.workspaceProjectId] = (projectMinutes[task.workspaceProjectId] || 0) + entry.minutesSpent;
-              }
-              todayLogs.push({ task, minutes: entry.minutesSpent });
-            }
-          }
-
-          // Calculate Due & Overdue tasks on selectedDate
-          let dueCount = 0;
-          let overdueCount = 0;
-
-          for (const task of workspace.tasks) {
-            if (task.assignee.employeeId !== emp.id) continue;
-            if (task.workspaceProjectId && !selectedProjects.includes(task.workspaceProjectId)) continue;
-
-            const isCompleted = task.completedAt && task.completedAt.slice(0, 10) <= selectedDate;
-
-            if (task.dueDate) {
-              const dueStr = task.dueDate.slice(0, 10);
-              if (dueStr === selectedDate && !isCompleted) {
-                dueCount++;
-              } else if (dueStr < selectedDate && !isCompleted) {
-                overdueCount++;
-              }
-            }
-          }
-
-          // Calculate Pending Reviews (where this employee is the designated reviewer)
-          const pendingReviews = workspace.tasks.filter((t) => {
-            if (t.workspaceProjectId && !selectedProjects.includes(t.workspaceProjectId)) return false;
-            const hasOpenReviewForEmp = t.reviews?.some(
-              (r) => r.status === 'open' && r.reviewerEmployeeId === emp.id
-            );
-            return t.status === 'awaiting_review' && hasOpenReviewForEmp;
-          });
-
-          const empTasks = workspace.tasks.filter((t) => {
-            if (t.assignee.employeeId !== emp.id) return false;
-            if (t.workspaceProjectId && !selectedProjects.includes(t.workspaceProjectId)) return false;
-
-            const hasLogsToday = t.workLogEntries.some(
-              (entry) => entry.logDate.slice(0, 10) === selectedDate
-            );
-            const isCompletedBeforeToday = t.completedAt && t.completedAt.slice(0, 10) < selectedDate;
-            const isActiveToday = !isCompletedBeforeToday;
-
-            return hasLogsToday || isActiveToday;
-          });
-
-          const totalTasksCount = empTasks.length;
-          const completedTasksCount = empTasks.filter(
-            (t) => t.completedAt && t.completedAt.slice(0, 10) === selectedDate
-          ).length;
-          const inProgressTasksCount = empTasks.filter(
-            (t) => (!t.completedAt || t.completedAt.slice(0, 10) > selectedDate) && t.status === 'in_progress'
-          ).length;
-          const pendingTasksCount = empTasks.filter(
-            (t) => (!t.completedAt || t.completedAt.slice(0, 10) > selectedDate) && t.status === 'pending'
-          ).length;
-          const otherTasksCount = totalTasksCount - completedTasksCount - inProgressTasksCount - pendingTasksCount;
-
-          const hours = (totalMinutes / 60).toFixed(1);
-          const isCompliant = totalMinutes >= 420; // 7 hours minimum
-
-          // SVG segment calculations
-          const radius = 32;
-          const circumference = 2 * Math.PI * radius; // 201.06
-          let currentOffset = 0;
-
-          // Resolve project details from keys
-          const projectsList = workspace.workspaceProjects;
-
-          const segments = Object.entries(projectMinutes).map(([projId, minutes]) => {
-            const project = projectsList.find((p) => p.id === projId);
-            const percentage = totalMinutes > 0 ? minutes / totalMinutes : 0;
-            const targetPercent = Math.min(1, totalMinutes / 420);
-            // Length of this segment's stroke in the ring
-            const length = percentage * targetPercent * circumference;
-            const dashArray = `${length} ${circumference}`;
-            const dashOffset = -currentOffset;
-            currentOffset += length;
-
-            // Map color palette:
-            // Samsung -> Teal (#0b6e69)
-            // Paytm -> Orange (#f97316)
-            // fallback -> Indigo/Blue/Purple
-            const isSamsung = project?.projectCode === 'SSDB';
-            const isPaytm = project?.projectCode === 'PUPI';
-            const strokeColor = isSamsung ? '#0b6e69' : isPaytm ? '#f97316' : '#4f46e5';
-
-            return {
-              projectId: projId,
-              projectName: project?.name ?? 'Other Project',
-              projectCode: project?.projectCode ?? 'PROJ',
-              minutes,
-              dashArray,
-              dashOffset,
-              strokeColor
-            };
-          });
-
-          const isExpanded = expandedEmployeeId === emp.id;
-          const columnCount = pendingReviews.length > 0 ? 3 : 2;
-
-          return (
-            <div
-              key={emp.id}
-              className={`surface-card min-w-0 overflow-hidden p-5 transition duration-200 hover:shadow-md ${isExpanded ? 'ring-2 ring-[color:var(--brand)] xl:col-span-3 md:col-span-2' : ''}`}
-            >
-              <div
-                className="flex min-w-0 items-center justify-between gap-4 cursor-pointer"
-                onClick={() => setExpandedEmployeeId(isExpanded ? null : emp.id)}
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-4">
-                  {/* Avatar */}
-                  <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[color:var(--brand-soft)] font-semibold text-[color:var(--brand)]">
-                    {emp.displayName.split(' ').map((p) => p[0]).join('').slice(0, 2)}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="font-bold text-slate-900 truncate">{emp.displayName}</h4>
-                    <p className="text-xs text-slate-500 mt-0.5 truncate">{emp.email}</p>
-
-                    {/* Due & Overdue task badges */}
-                    <div className="flex flex-wrap gap-1.5 mt-2.5">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
-                        {todayLogs.length} Logged
-                      </span>
-                      {dueCount > 0 && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700">
-                          {dueCount} Due Today
-                        </span>
-                      )}
-                      {overdueCount > 0 && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-50 text-rose-700 animate-pulse">
-                          {overdueCount} Overdue
-                        </span>
-                      )}
-                      {pendingReviews.length > 0 && (
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 animate-pulse">
-                          {pendingReviews.length} To Review
-                        </span>
-                      )}
-                    </div>
-
-                    <p className="text-[11px] font-semibold text-slate-500 mt-3">
-                      {isExpanded ? 'Click to collapse details' : 'Click to expand details'}
-                    </p>
-                  </div>
-                </div>
-
-                {/* SVG Activity Ring */}
-                <div className="relative h-20 w-20 shrink-0 flex items-center justify-center">
-                  <svg className="h-full w-full -rotate-90" viewBox="0 0 80 80">
-                    {/* Background circle */}
-                    <circle
-                      cx="40"
-                      cy="40"
-                      r={radius}
-                      fill="none"
-                      stroke="#f1f5f9"
-                      strokeWidth="6"
-                    />
-                    {/* Segments */}
-                    {segments.map((seg) => (
-                      <circle
-                        key={seg.projectId}
-                        cx="40"
-                        cy="40"
-                        r={radius}
-                        fill="none"
-                        stroke={seg.strokeColor}
-                        strokeWidth="6"
-                        strokeDasharray={seg.dashArray}
-                        strokeDashoffset={seg.dashOffset}
-                        strokeLinecap="round"
-                      />
-                    ))}
-                  </svg>
-                  {/* Center Text */}
-                  <div className="absolute inset-0 flex flex-col items-center justify-center">
-                    <span className="text-[14px] font-bold text-slate-900 leading-none">{hours}h</span>
-                    {isCompliant ? (
-                      <span className="text-[9px] font-semibold text-emerald-600 mt-0.5 flex items-center gap-0.5">
-                        ✓ OK
-                      </span>
-                    ) : (
-                      <span className="text-[9px] font-semibold text-amber-600 mt-0.5">
-                        Alert
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Expanded Detail Drawer */}
-              {isExpanded && (
-                <div className="mt-6 pt-6 border-t border-slate-100">
-                  {/* Task Status Summary Line */}
-                  {totalTasksCount > 0 && (
-                    <div className="mb-6 bg-slate-50 border border-slate-200/50 p-4 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400 block">Task Backlog Breakdown</span>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
-                          <span>Total: <strong className="text-slate-800">{totalTasksCount}</strong></span>
-                          <span className="text-slate-300">•</span>
-                          <span className="text-emerald-600 font-bold">{completedTasksCount} Completed</span>
-                          <span className="text-slate-300">•</span>
-                          <span className="text-blue-600 font-bold">{inProgressTasksCount} In Progress</span>
-                          <span className="text-slate-300">•</span>
-                          <span className="text-slate-500 font-bold">{pendingTasksCount} Pending</span>
-                          {otherTasksCount > 0 && (
-                            <>
-                              <span className="text-slate-300">•</span>
-                              <span className="text-indigo-600 font-bold">{otherTasksCount} Under Review/Hold</span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                      {/* Visual Segmented Progress Bar */}
-                      <div className="flex-1 max-w-[200px] sm:max-w-xs h-2 rounded-full overflow-hidden flex bg-slate-200">
-                        {completedTasksCount > 0 && (
-                          <div
-                            style={{ width: `${(completedTasksCount / totalTasksCount) * 100}%` }}
-                            className="bg-emerald-500 h-full"
-                            title={`${completedTasksCount} Completed`}
-                          />
-                        )}
-                        {inProgressTasksCount > 0 && (
-                          <div
-                            style={{ width: `${(inProgressTasksCount / totalTasksCount) * 100}%` }}
-                            className="bg-blue-500 h-full"
-                            title={`${inProgressTasksCount} In Progress`}
-                          />
-                        )}
-                        {pendingTasksCount > 0 && (
-                          <div
-                            style={{ width: `${(pendingTasksCount / totalTasksCount) * 100}%` }}
-                            className="bg-slate-400 h-full"
-                            title={`${pendingTasksCount} Pending`}
-                          />
-                        )}
-                        {otherTasksCount > 0 && (
-                          <div
-                            style={{ width: `${(otherTasksCount / totalTasksCount) * 100}%` }}
-                            className="bg-indigo-500 h-full"
-                            title={`${otherTasksCount} Other`}
-                          />
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Columns Grid */}
-                  <div className={`grid gap-6 md:grid-cols-${columnCount}`}>
-                    {/* Section 1: Active Now */}
-                    <div className="border-r border-slate-100 pr-6 last:border-none last:pr-0">
-                      <h5 className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500 mb-4 flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                        Active Now (Logs Today)
-                      </h5>
-                      {todayLogs.length === 0 ? (
-                        <p className="text-sm text-slate-400 italic">No tasks logged on this date.</p>
-                      ) : (
-                        <div className="space-y-4 max-h-[540px] overflow-y-auto pr-2">
-                          {todayLogs.map(({ task, minutes }) => {
-                            const project = projectsList.find((p) => p.id === task.workspaceProjectId);
-                            const isSamsung = project?.projectCode === 'SSDB';
-                            const isPaytm = project?.projectCode === 'PUPI';
-                            const projBadgeStyle = isSamsung
-                              ? 'bg-[color:var(--brand-soft)] text-[color:var(--brand)]'
-                              : isPaytm
-                                ? 'bg-orange-50 text-orange-700'
-                                : 'bg-indigo-50 text-indigo-700';
-
-                            const estimatedHours = task.estimatedMinutes ? (task.estimatedMinutes / 60).toFixed(1) : null;
-                            const loggedHours = (minutes / 60).toFixed(1);
-                            const ribbonStyles = getTaskRibbonStyles(task);
-
-                            return (
-                              <button
-                                key={task.id}
-                                type="button"
-                                onClick={() => void onLoadTaskDetail(task.id)}
-                                className={`w-full text-left p-4 rounded-2xl border transition-all flex flex-col gap-2 shadow-sm relative overflow-hidden bg-white hover:bg-slate-50 border-[color:var(--border)] border-l-4 ${ribbonStyles.borderClass}`}
-                              >
-                                {/* Diagonal Ribbon for Priority */}
-                                <div className="absolute top-0 right-0 h-16 w-16 overflow-hidden pointer-events-none">
-                                  <div className={`absolute transform rotate-45 text-[7px] font-bold uppercase text-center py-0.5 w-[80px] -right-[24px] top-[10px] shadow-sm ${ribbonStyles.ribbonClass}`}>
-                                    {task.priority}
-                                  </div>
-                                </div>
-
-                                <div className="pr-12 w-full">
-                                  <div className="flex flex-wrap gap-1.5 items-center">
-                                    <span className={`inline-block max-w-[50%] truncate rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] ${projBadgeStyle}`} title={project ? `${project.projectCode} · ${project.name}` : 'PROJ'}>
-                                      {project ? `${project.projectCode} · ${project.name}` : 'PROJ'}
-                                    </span>
-                                    {task.status === 'pending' && (
-                                      <span className="inline-block rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em]">
-                                        Pending
-                                      </span>
-                                    )}
-                                    {task.status === 'in_progress' && (
-                                      <span className="inline-block rounded-full bg-blue-50 text-blue-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em]">
-                                        In Progress
-                                      </span>
-                                    )}
-                                    {task.status === 'on_hold' && (
-                                      <span className="inline-block rounded-full bg-amber-50 text-amber-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em]">
-                                        On Hold
-                                      </span>
-                                    )}
-                                    {task.status === 'awaiting_review' && (
-                                      <span className="inline-block rounded-full bg-indigo-50 text-indigo-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em]">
-                                        Sent for review
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="font-semibold text-slate-800 text-sm mt-1 leading-snug line-clamp-2">{task.title}</p>
-                                  <p className="text-xs text-slate-500 mt-2">
-                                    <Clock3 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> Logged Today: <strong className="text-slate-800">{loggedHours}h</strong>
-                                    {estimatedHours && ` / Est: ${estimatedHours}h`}
-                                  </p>
-                                  <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2.5 text-[10px] font-medium text-slate-500 border-t border-slate-100 pt-2">
-                                    <span>Start: {task.startDate ? formatDate(task.startDate) : '—'}</span>
-                                    <span>End: {task.dueDate ? formatDate(task.dueDate) : '—'}</span>
-                                    <span>Completed: {task.completedAt ? formatDate(task.completedAt) : '—'}</span>
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Section 2: In Progress */}
-                    <div className="border-r border-slate-100 pr-6 last:border-none last:pr-0">
-                      <h5 className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500 mb-4 flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-blue-500" />
-                        Assigned Tasks (Uncompleted)
-                      </h5>
-                      {(() => {
-                        const inProgressTasks = workspace.tasks.filter((t) => {
-                          if (t.assignee.employeeId !== emp.id) return false;
-                          if (t.workspaceProjectId && !selectedProjects.includes(t.workspaceProjectId)) return false;
-                          const isCompleted = t.completedAt && t.completedAt.slice(0, 10) <= selectedDate;
-                          const inTodayLogs = todayLogs.some((l) => l.task.id === t.id);
-                          return !isCompleted && !inTodayLogs;
-                        });
-
-                        if (inProgressTasks.length === 0) {
-                          return <p className="text-sm text-slate-400 italic">No assigned uncompleted tasks.</p>;
-                        }
-
-                        return (
-                          <div className="space-y-3 max-h-[540px] overflow-y-auto pr-2">
-                            {inProgressTasks.map((task) => {
-                              const project = projectsList.find((p) => p.id === task.workspaceProjectId);
-                              const isSamsung = project?.projectCode === 'SSDB';
-                              const isPaytm = project?.projectCode === 'PUPI';
-                              const projBadgeStyle = isSamsung
-                                ? 'bg-[color:var(--brand-soft)] text-[color:var(--brand)]'
-                                : isPaytm
-                                  ? 'bg-orange-50 text-orange-700'
-                                  : 'bg-indigo-50 text-indigo-700';
-
-                              const isOverrun = task.estimatedMinutes && task.totalTimeLoggedMinutes > task.estimatedMinutes;
-                              const loggedHours = (task.totalTimeLoggedMinutes / 60).toFixed(1);
-                              const estHours = task.estimatedMinutes ? (task.estimatedMinutes / 60).toFixed(1) : null;
-                              const ribbonStyles = getTaskRibbonStyles(task);
-
-                              return (
-                                <button
-                                  key={task.id}
-                                  type="button"
-                                  onClick={() => void onLoadTaskDetail(task.id)}
-                                  className={`w-full text-left p-4 rounded-2xl border transition-all flex flex-col gap-2 shadow-sm relative overflow-hidden bg-white hover:bg-slate-50 border-[color:var(--border)] border-l-4 ${ribbonStyles.borderClass}`}
-                                >
-                                  {/* Diagonal Ribbon for Priority */}
-                                  <div className="absolute top-0 right-0 h-16 w-16 overflow-hidden pointer-events-none">
-                                    <div className={`absolute transform rotate-45 text-[7px] font-bold uppercase text-center py-0.5 w-[80px] -right-[24px] top-[10px] shadow-sm ${ribbonStyles.ribbonClass}`}>
-                                      {task.priority}
-                                    </div>
-                                  </div>
-
-                                  <div className="pr-12 w-full">
-                                    <div className="flex flex-wrap gap-1.5 items-center">
-                                      <span className={`inline-block max-w-[50%] truncate rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] ${projBadgeStyle}`} title={project ? `${project.projectCode} · ${project.name}` : 'PROJ'}>
-                                        {project ? `${project.projectCode} · ${project.name}` : 'PROJ'}
-                                      </span>
-                                      {task.status === 'pending' && (
-                                        <span className="inline-block rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em]">
-                                          Pending
-                                        </span>
-                                      )}
-                                      {task.status === 'in_progress' && (
-                                        <span className="inline-block rounded-full bg-blue-50 text-blue-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em]">
-                                          In Progress
-                                        </span>
-                                      )}
-                                      {task.status === 'on_hold' && (
-                                        <span className="inline-block rounded-full bg-amber-50 text-amber-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em]">
-                                          On Hold
-                                        </span>
-                                      )}
-                                      {task.status === 'awaiting_review' && (
-                                        <span className="inline-block rounded-full bg-indigo-50 text-indigo-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em]">
-                                          Sent for review
-                                        </span>
-                                      )}
-                                    </div>
-                                    <p className="font-semibold text-slate-800 text-sm mt-1 leading-snug line-clamp-2">{task.title}</p>
-                                    <p className="text-xs text-slate-500 mt-2">
-                                      <Clock3 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> Total Spent: <strong className="text-slate-800">{loggedHours}h</strong>
-                                      {estHours && ` / Est: ${estHours}h`}
-                                    </p>
-                                    {isOverrun && (
-                                      <span className="inline-block mt-1 text-[9px] font-bold text-orange-700 bg-orange-50 px-2 py-0.5 rounded-full">
-                                        Budget Overrun
-                                      </span>
-                                    )}
-                                    <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2.5 text-[10px] font-medium text-slate-500 border-t border-slate-100 pt-2">
-                                      <span>Start: {task.startDate ? formatDate(task.startDate) : '—'}</span>
-                                      <span>End: {task.dueDate ? formatDate(task.dueDate) : '—'}</span>
-                                      <span>Completed: {task.completedAt ? formatDate(task.completedAt) : '—'}</span>
-                                    </div>
-                                  </div>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        );
-                      })()}
-                    </div>
-
-                    {/* Section 3: Pending Reviews */}
-                    {pendingReviews.length > 0 && (
-                      <div className="border-r border-slate-100 pr-6 last:border-none last:pr-0">
-                        <h5 className="text-xs font-bold uppercase tracking-[0.16em] text-slate-500 mb-4 flex items-center gap-2">
-                          <span className="h-2 w-2 rounded-full bg-indigo-500 animate-pulse" />
-                          Reviews Pending (As Reviewer)
-                        </h5>
-                        <div className="space-y-3 max-h-[540px] overflow-y-auto pr-2">
-                          {pendingReviews.map((task) => {
-                            const project = projectsList.find((p) => p.id === task.workspaceProjectId);
-                            const isSamsung = project?.projectCode === 'SSDB';
-                            const isPaytm = project?.projectCode === 'PUPI';
-                            const projBadgeStyle = isSamsung
-                              ? 'bg-[color:var(--brand-soft)] text-[color:var(--brand)]'
-                              : isPaytm
-                                ? 'bg-orange-50 text-orange-700'
-                                : 'bg-indigo-50 text-indigo-700';
-
-                            const estHours = task.estimatedMinutes ? (task.estimatedMinutes / 60).toFixed(1) : null;
-                            const ribbonStyles = getTaskRibbonStyles(task);
-
-                            return (
-                              <button
-                                key={task.id}
-                                type="button"
-                                onClick={() => void onLoadTaskDetail(task.id)}
-                                className={`w-full text-left p-4 rounded-2xl border transition-all flex flex-col gap-2 shadow-sm relative overflow-hidden bg-white hover:bg-slate-50 border-[color:var(--border)] border-l-4 ${ribbonStyles.borderClass}`}
-                              >
-                                {/* Diagonal Ribbon for Priority */}
-                                <div className="absolute top-0 right-0 h-16 w-16 overflow-hidden pointer-events-none">
-                                  <div className={`absolute transform rotate-45 text-[7px] font-bold uppercase text-center py-0.5 w-[80px] -right-[24px] top-[10px] shadow-sm ${ribbonStyles.ribbonClass}`}>
-                                    {task.priority}
-                                  </div>
-                                </div>
-
-                                <div className="pr-12 w-full">
-                                  <span className={`inline-block max-w-full truncate rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] ${projBadgeStyle}`} title={project ? `${project.projectCode} · ${project.name}` : 'PROJ'}>
-                                    {project ? `${project.projectCode} · ${project.name}` : 'PROJ'}
-                                  </span>
-                                  <p className="font-semibold text-slate-800 text-sm mt-1 leading-snug line-clamp-2">{task.title}</p>
-                                  <p className="text-xs text-slate-500 mt-2">
-                                    <Clock3 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> Total Spent: <strong className="text-slate-800">{(task.totalTimeLoggedMinutes / 60).toFixed(1)}h</strong>
-                                    {estHours && ` / Est: ${estHours}h`}
-                                  </p>
-                                  <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2.5 text-[10px] font-medium text-slate-500 border-t border-slate-100 pt-2">
-                                    <span>Start: {task.startDate ? formatDate(task.startDate) : '—'}</span>
-                                    <span>End: {task.dueDate ? formatDate(task.dueDate) : '—'}</span>
-                                    <span>Completed: {task.completedAt ? formatDate(task.completedAt) : '—'}</span>
-                                  </div>
-                                </div>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}

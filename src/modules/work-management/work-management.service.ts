@@ -2442,6 +2442,96 @@ export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, 
   };
 };
 
+const teamActivitySummarySchema = z.object({
+  workLogStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  workLogEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  projectIds: z.array(z.string().min(1)).default([])
+});
+
+export const getWorkManagementTenantTeamActivitySummaryData = async (
+  ctx: WorkContext,
+  input: unknown
+) => {
+  assertTenantAdmin(ctx);
+  const parsedInput = teamActivitySummarySchema.parse(input);
+  const start = dateRangeForKey(parsedInput.workLogStartDate).gte;
+  const end = dateRangeForKey(parsedInput.workLogEndDate).lt;
+
+  const [employees, workspaceProjects, logs] = await Promise.all([
+    getTenantAssignableEmployees(ctx),
+    prisma.workspaceProject.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        ...(parsedInput.projectIds.length > 0 ? { id: { in: parsedInput.projectIds } } : {})
+      },
+      select: {
+        id: true,
+        projectCode: true,
+        name: true,
+        managerEmployeeId: true,
+        client: { select: { id: true, clientCode: true, displayName: true } },
+        members: { where: { removedAt: null }, select: { employeeId: true } },
+        workCategories: {
+          where: { archivedAt: null },
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' }
+        }
+      },
+      orderBy: { name: 'asc' }
+    }),
+    prisma.workTimeLog.findMany({
+      where: {
+        tenantId: ctx.tenantId,
+        logDate: { gte: start, lt: end },
+        task: {
+          archivedAt: null,
+          ...(parsedInput.projectIds.length > 0
+            ? { workspaceProjectId: { in: parsedInput.projectIds } }
+            : {})
+        }
+      },
+      select: {
+        employeeId: true,
+        logDate: true,
+        minutesSpent: true,
+        task: { select: { workspaceProjectId: true } }
+      },
+      orderBy: { logDate: 'asc' }
+    })
+  ]);
+
+  const summaries = new Map<string, {
+    employeeId: string;
+    date: string;
+    totalMinutes: number;
+    projectMinutes: Record<string, number>;
+  }>();
+  logs.forEach((log) => {
+    const date = log.logDate.toISOString().slice(0, 10);
+    const key = `${log.employeeId}:${date}`;
+    const summary = summaries.get(key) ?? {
+      employeeId: log.employeeId,
+      date,
+      totalMinutes: 0,
+      projectMinutes: {}
+    };
+    summary.totalMinutes += log.minutesSpent;
+    if (log.task.workspaceProjectId) {
+      summary.projectMinutes[log.task.workspaceProjectId] =
+        (summary.projectMinutes[log.task.workspaceProjectId] ?? 0) + log.minutesSpent;
+    }
+    summaries.set(key, summary);
+  });
+
+  return {
+    employees,
+    workspaceProjects,
+    dailySummaries: Array.from(summaries.values()).sort(
+      (left, right) => left.date.localeCompare(right.date) || left.employeeId.localeCompare(right.employeeId)
+    )
+  };
+};
+
 export const listWorkTasksForTenant = async (input: unknown, ctx: WorkContext) => {
   assertTenantAdmin(ctx);
   const parsedInput = tenantListTasksSchema.parse(input);
