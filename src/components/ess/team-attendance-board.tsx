@@ -351,12 +351,20 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
   const getStatusPillClass = (
     state: TeamAttendanceBoardProps['data']['reports'][number]['attendanceState']
   ) => {
-    if (state === 'completed') {
+    if (state === 'present' || state === 'full_day') {
       return 'status-pill-success';
     }
 
-    if (state === 'not_marked') {
+    if (
+      state === 'short_day' ||
+      state === 'missed' ||
+      state === 'attendance_not_marked'
+    ) {
       return 'status-pill-warning';
+    }
+
+    if (state === 'holiday' || state === 'off_day') {
+      return 'status-pill-neutral';
     }
 
     return 'status-pill-brand';
