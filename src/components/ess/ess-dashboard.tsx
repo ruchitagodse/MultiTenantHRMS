@@ -648,6 +648,18 @@ export function EssDashboard({ data, initialNowIso, dateDisplaySettings }: EssDa
     <SplitPanel
       main={
         <div className="space-y-4">
+          {announcements.items.length > 0 ? (
+            <AnnouncementsAsideCard
+              items={announcements.items}
+              dateDisplaySettings={dateDisplaySettings}
+            />
+          ) : null}
+
+          <EssBirthdayCelebrations
+            birthdays={birthdays}
+            currentEmployeeId={employee.employeeId}
+          />
+
           <EssAttendanceActionHero
             initialToday={attendance}
             initialNowIso={initialNowIso}
@@ -689,11 +701,6 @@ export function EssDashboard({ data, initialNowIso, dateDisplaySettings }: EssDa
               hint={announcements.unreadCount > 0 ? 'New announcements' : 'You are current'}
             />
           </div>
-
-          <EssBirthdayCelebrations
-            birthdays={birthdays}
-            currentEmployeeId={employee.employeeId}
-          />
 
           <section className="surface-card overflow-hidden">
             <div className="flex items-center justify-between border-b border-[color:var(--border)] px-4 py-3 md:px-5 md:py-4">
@@ -743,11 +750,6 @@ export function EssDashboard({ data, initialNowIso, dateDisplaySettings }: EssDa
               employeeCompletedCount={performanceReview.employeeCompletedCount}
               averageScore={performanceReview.averageScore}
               trendSeries={performanceReview.trendSeries}
-            />
-
-            <AnnouncementsAsideCard
-              items={announcements.items}
-              dateDisplaySettings={dateDisplaySettings}
             />
 
             {team ? (

@@ -239,6 +239,7 @@ export function TenantAttendanceReportWorkspace({
   const [search, setSearch] = useState('');
   const [department, setDepartment] = useState('');
   const [legendOpen, setLegendOpen] = useState(false);
+  const [readOnlyTooltipCell, setReadOnlyTooltipCell] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<'approve-payroll' | null>(null);
@@ -255,7 +256,7 @@ export function TenantAttendanceReportWorkspace({
   const payrollFreezeRows = payrollFreeze?.rows ?? null;
   const hasPayrollWorkflow = Boolean(payrollFreeze);
   const isPayrollFinalized = payrollFreeze?.status === 'finalized';
-  const hideMonthlyMatrix = payrollFreeze != null && payrollFreeze.status !== 'open';
+  const isAttendanceReadOnly = payrollFreeze != null && payrollFreeze.status !== 'open';
   const payrollMonthHref = payrollFreeze ? `/app/payroll/periods/${payrollFreeze.payrollPeriodId}` : payrollPeriodsHref;
   const reportRows: Array<AttendanceReportRow> = data.rows;
 
@@ -429,12 +430,12 @@ export function TenantAttendanceReportWorkspace({
         label="Attendance"
         title="Attendance Report"
         subtitle={
-          hideMonthlyMatrix
-            ? `Frozen attendance summary for ${data.filters.monthLabel}.`
+          isAttendanceReadOnly
+            ? `Read-only attendance matrix and frozen summary for ${data.filters.monthLabel}.`
             : `Month-wise attendance matrix for ${data.filters.monthLabel}.`
         }
         actions={
-          hideMonthlyMatrix ? (
+          isAttendanceReadOnly ? (
             <Link href={payrollPeriodsHref} className="btn-secondary no-underline">
               Payroll months
             </Link>
@@ -457,9 +458,9 @@ export function TenantAttendanceReportWorkspace({
         }
       />
 
-      {hideMonthlyMatrix ? (
+      {isAttendanceReadOnly ? (
         <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-          This month has crossed the attendance stage, so only the frozen attendance summary is shown here.
+          This month has crossed the attendance stage. The live attendance matrix is shown read-only alongside the frozen payroll summary.
         </div>
       ) : null}
 
@@ -477,8 +478,7 @@ export function TenantAttendanceReportWorkspace({
         </div>
       ) : null}
 
-      {!hideMonthlyMatrix ? (
-        <>
+      <>
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color:var(--border)] bg-white px-4 py-3">
             <div>
               <p className="text-sm font-semibold text-slate-900">Report codes</p>
@@ -529,7 +529,9 @@ export function TenantAttendanceReportWorkspace({
             title="Monthly attendance matrix"
             description={
               payrollFreezeRows
-                ? 'The live attendance matrix stays here, and the frozen payroll snapshot appears below for review.'
+              ? isAttendanceReadOnly
+                ? 'The live attendance matrix is read-only. The frozen payroll snapshot appears below for review.'
+                : 'The live attendance matrix stays here, and the frozen payroll snapshot appears below for review.'
                 : hasPayrollWorkflow
                   ? 'This month already has a payroll snapshot, but the attendance report stays on the live matrix until payroll is finalized.'
                   : 'Daily attendance codes are shown exactly in the month-wise matrix format used for payroll review.'
@@ -738,19 +740,38 @@ export function TenantAttendanceReportWorkspace({
                               key={`${row.employeeId}-${option.key}-${cell.dateKey}`}
                               className={[
                                 'h-11 min-w-14 border-b border-r border-[color:var(--border-soft)] text-center text-xs font-semibold',
+                                isAttendanceReadOnly ? 'relative cursor-not-allowed' : '',
                                 (cell.code.startsWith('HD/') || cell.code === 'P / LM')
-                                  ? 'relative overflow-hidden p-0'
+                                  ? isAttendanceReadOnly
+                                    ? 'relative p-0'
+                                    : 'relative overflow-hidden p-0'
                                   : 'px-2',
                                 getDetailCellClassName(cell, option.key, false)
                               ].join(' ')}
+                              onClick={isAttendanceReadOnly ? () => {
+                                const tooltipKey = `${row.employeeId}-${option.key}-${cell.dateKey}`;
+                                setReadOnlyTooltipCell((current) =>
+                                  current === tooltipKey ? null : tooltipKey
+                                );
+                              } : undefined}
                               title={
-                                option.key === 'login' && cell.isLateLogin
+                                isAttendanceReadOnly
+                                  ? 'Attendance is frozen. No changes can be made.'
+                                  : option.key === 'login' && cell.isLateLogin
                                   ? `${cell.isLateMarkPenalty ? 'Late mark limit crossed. ' : ''}Late by ${String(cell.loginLateMinutes ?? 0)} minutes. Grace ${String(cell.lateMarkGraceMinutes ?? 0)} minutes from scheduled start ${cell.scheduleStartTime ?? '--'}${cell.lateMarkSequenceNumber ? `. Late count ${String(cell.lateMarkSequenceNumber)}${cell.allowedLateMarksPerMonth ? ` of ${String(cell.allowedLateMarksPerMonth)}` : ''}.` : '.'}`
                                   : option.key === 'break' && cell.isLongBreak
                                     ? `Break exceeded ${String(data.warningRules.breakWarningMinutes)} minutes.`
                                     : undefined
                               }
                             >
+                              {isAttendanceReadOnly && readOnlyTooltipCell === `${row.employeeId}-${option.key}-${cell.dateKey}` ? (
+                                <span
+                                  role="status"
+                                  className="absolute left-1/2 top-full z-50 w-56 -translate-x-1/2 rounded-lg border border-slate-200 bg-slate-900 px-3 py-2 text-left text-xs font-medium leading-5 text-white shadow-lg"
+                                >
+                                  Attendance is frozen. No changes can be made.
+                                </span>
+                              ) : null}
                               {option.key === 'attendance' ? (
                                 (() => {
                                   const href = getCellHref(
@@ -760,7 +781,7 @@ export function TenantAttendanceReportWorkspace({
                                     cell.isLateMarkPenalty
                                   );
 
-                                  return href ? (
+                                  return href && !isAttendanceReadOnly ? (
                                     <a
                                       href={href}
                                       target="_blank"
@@ -825,8 +846,7 @@ export function TenantAttendanceReportWorkspace({
               </table>
             </div>
           </SectionCard>
-        </>
-      ) : null}
+      </>
 
       {payrollFreezeRows ? (
         <SectionCard
