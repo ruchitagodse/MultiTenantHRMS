@@ -11,12 +11,13 @@ import type {
   TenantWorkspacePayload
 } from '@/components/tenant/tenant-work-management-workspace';
 
+const UNASSIGNED_PROJECT_ID = '__unassigned__';
+
 type EmployeeTaskCardProps = {
   task: TaskSummary;
   projectName?: string;
   projectCode?: string;
   onLoadTaskDetail: (taskId: string) => Promise<void>;
-  onSelectDate: (date: string, employeeId: string) => void;
   compact?: boolean;
 };
 
@@ -30,6 +31,12 @@ type EmployeeActivityRingCardProps = {
   selectedDates: string[];
   selectedProjects: string[];
   dailySummaries: TeamActivitySummaryPayload['dailySummaries'];
+  employeeTotals: TeamActivitySummaryPayload['employeeTotals'];
+  summaryLoading: boolean;
+  rangeDetailsLoaded: boolean;
+  rangeDetailsLoading: boolean;
+  onLoadRangeDetails: () => Promise<void>;
+  onOpenDateActivity: (date: string, employeeId: string) => void;
   tasks: TaskSummary[];
   workspaceProjects: TenantWorkspacePayload['workspaceProjects'];
   onLoadTaskDetail: (taskId: string) => Promise<void>;
@@ -167,13 +174,19 @@ function EmployeeActivityRingCard({
   selectedDates,
   selectedProjects,
   dailySummaries,
+  employeeTotals,
+  summaryLoading,
+  rangeDetailsLoaded,
+  rangeDetailsLoading,
+  onLoadRangeDetails,
   tasks,
   workspaceProjects,
   onLoadTaskDetail,
-  onSelectDate,
+  onOpenDateActivity,
   expanded,
   onToggleExpanded
 }: EmployeeActivityRingCardProps) {
+  const [rangeDetailsExpanded, setRangeDetailsExpanded] = useState(false);
   const hasTaskDetails = selectedDates.length === 1;
   const todayLogs: Array<{ task: TaskSummary; minutes: number }> = [];
   let totalMinutes = 0;
@@ -187,9 +200,8 @@ function EmployeeActivityRingCard({
     );
     for (const entry of entries) {
       totalMinutes += entry.minutesSpent;
-      if (task.workspaceProjectId) {
-        projectMinutes[task.workspaceProjectId] = (projectMinutes[task.workspaceProjectId] || 0) + entry.minutesSpent;
-      }
+      const projectId = task.workspaceProjectId ?? UNASSIGNED_PROJECT_ID;
+      projectMinutes[projectId] = (projectMinutes[projectId] || 0) + entry.minutesSpent;
       todayLogs.push({ task, minutes: entry.minutesSpent });
     }
   }
@@ -247,30 +259,49 @@ function EmployeeActivityRingCard({
   const otherTasksCount = totalTasksCount - completedTasksCount - inProgressTasksCount - pendingTasksCount;
 
   const rangeTotalMinutes = selectedDates.length > 1
-    ? dailySummaries
-        .filter((summary) => summary.employeeId === employee.id && selectedDates.includes(summary.date))
-        .reduce((total, summary) => total + summary.totalMinutes, 0)
+    ? rangeDetailsLoaded
+      ? dailySummaries
+          .filter((summary) => summary.employeeId === employee.id && selectedDates.includes(summary.date))
+          .reduce((total, summary) => total + summary.totalMinutes, 0)
+      : employeeTotals.find((total) => total.employeeId === employee.id)?.totalMinutes ?? 0
     : totalMinutes;
+  const rangeProjectMinutes = selectedDates.length > 1
+    ? rangeDetailsLoaded
+      ? dailySummaries
+        .filter((summary) => summary.employeeId === employee.id && selectedDates.includes(summary.date))
+        .reduce<Record<string, number>>((totals, summary) => {
+          Object.entries(summary.projectMinutes).forEach(([projectId, minutes]) => {
+            totals[projectId] = (totals[projectId] ?? 0) + minutes;
+          });
+          return totals;
+        }, {})
+      : employeeTotals.find((total) => total.employeeId === employee.id)?.projectMinutes ?? {}
+    : projectMinutes;
+  const rangeLoggedCount = selectedDates.length > 1
+    ? rangeDetailsLoaded
+      ? dailySummaries
+          .filter((summary) => summary.employeeId === employee.id && selectedDates.includes(summary.date))
+          .reduce((total, summary) => total + summary.logCount, 0)
+      : employeeTotals.find((total) => total.employeeId === employee.id)?.logCount ?? 0
+    : todayLogs.length;
   const displayedHours = (rangeTotalMinutes / 60).toFixed(1);
-  const displayedTargetMinutes = selectedDates.length > 1 ? selectedDates.length * 420 : 420;
-  const displayedProgress = Math.min(1, rangeTotalMinutes / displayedTargetMinutes);
-  const displayedIsCompliant = rangeTotalMinutes >= displayedTargetMinutes;
   const radius = 32;
   const circumference = 2 * Math.PI * radius;
   let currentOffset = 0;
 
-  const segments = Object.entries(projectMinutes).map(([projId, minutes]) => {
+  const segments = Object.entries(rangeProjectMinutes).map(([projId, minutes]) => {
     const project = workspaceProjects.find((p) => p.id === projId);
-    const percentage = totalMinutes > 0 ? minutes / totalMinutes : 0;
-    const targetPercent = Math.min(1, totalMinutes / 420);
-    const length = percentage * targetPercent * circumference;
+    const percentage = rangeTotalMinutes > 0 ? minutes / rangeTotalMinutes : 0;
+    const length = percentage * circumference;
     const dashArray = `${length} ${circumference}`;
     const dashOffset = -currentOffset;
     currentOffset += length;
 
     const isSamsung = project?.projectCode === 'SSDB';
     const isPaytm = project?.projectCode === 'PUPI';
-    const strokeColor = isSamsung ? '#0b6e69' : isPaytm ? '#f97316' : '#4f46e5';
+    const strokeColor = projId === UNASSIGNED_PROJECT_ID
+      ? '#94a3b8'
+      : isSamsung ? '#0b6e69' : isPaytm ? '#f97316' : '#4f46e5';
 
     return {
       projectId: projId,
@@ -291,12 +322,28 @@ function EmployeeActivityRingCard({
         )?.totalMinutes ?? 0
       }))
     : [];
+  const calendarGridDates = (() => {
+    if (rangeSummaries.length === 0) return [];
+    const first = new Date(`${rangeSummaries[0].date}T00:00:00.000Z`);
+    const last = new Date(`${rangeSummaries[rangeSummaries.length - 1].date}T00:00:00.000Z`);
+    first.setUTCDate(first.getUTCDate() - first.getUTCDay());
+    last.setUTCDate(last.getUTCDate() + (6 - last.getUTCDay()));
+    return getDateKeysInRange(first.toISOString().slice(0, 10), last.toISOString().slice(0, 10));
+  })();
+  const calendarWeekRows = Array.from(
+    { length: Math.ceil(calendarGridDates.length / 7) },
+    (_, index) => calendarGridDates.slice(index * 7, index * 7 + 7)
+  );
 
   const columnCount = pendingReviews.length > 0 ? 3 : 2;
 
   return (
     <div
-      className={`surface-card min-w-0 overflow-hidden p-5 transition duration-200 hover:shadow-md ${expanded ? 'ring-2 ring-[color:var(--brand)] xl:col-span-3 md:col-span-2' : ''}`}
+      className={`surface-card w-full min-w-0 overflow-hidden p-5 transition duration-200 hover:shadow-md ${expanded ? 'max-w-none ring-2 ring-[color:var(--brand)]' : 'max-w-[420px]'}`}
+      style={{
+        justifySelf: expanded ? 'stretch' : 'center',
+        gridColumn: expanded ? '1 / -1' : undefined
+      }}
     >
       <div
         className={`flex min-w-0 items-center justify-between gap-4 ${hasTaskDetails ? 'cursor-pointer' : ''}`}
@@ -314,7 +361,7 @@ function EmployeeActivityRingCard({
 
             <div className="flex flex-wrap gap-1.5 mt-2.5">
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-700">
-                {todayLogs.length} Logged
+                {rangeLoggedCount} Logged
               </span>
               {dueCount > 0 && (
                 <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700">
@@ -360,80 +407,184 @@ function EmployeeActivityRingCard({
                 strokeLinecap="round"
               />
             ))}
-            {selectedDates.length > 1 ? (
-              <circle
-                cx="40"
-                cy="40"
-                r={radius}
-                fill="none"
-                stroke={displayedIsCompliant ? '#10b981' : '#f59e0b'}
-                strokeWidth="6"
-                strokeDasharray={`${displayedProgress * circumference} ${circumference}`}
-                strokeLinecap="round"
-              />
-            ) : null}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center">
-            <span className="text-[14px] font-bold text-slate-900 leading-none">{displayedHours}h</span>
-            {displayedIsCompliant ? (
-              <span className="text-[9px] font-semibold text-emerald-600 mt-0.5 flex items-center gap-0.5">
-                ✓ OK
-              </span>
+            {summaryLoading ? (
+              <span className="h-3 w-8 animate-pulse rounded bg-slate-200" aria-label="Loading total hours" />
             ) : (
-              <span className="text-[9px] font-semibold text-amber-600 mt-0.5">
-                Alert
+              <span className="text-[14px] font-bold text-slate-900 leading-none">{displayedHours}h</span>
+            )}
+            {summaryLoading ? (
+              <span className="mt-1 h-2 w-7 animate-pulse rounded bg-slate-200" />
+            ) : (
+              <span className="text-[9px] font-semibold text-slate-500 mt-0.5">
+                logged
               </span>
             )}
           </div>
         </div>
       </div>
 
-      {rangeSummaries.length > 0 ? (
+      {selectedDates.length > 1 && !rangeDetailsLoaded ? (
         <div className="mt-5 border-t border-slate-100 pt-4">
-          <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-            Activity by date
-          </p>
-          <div className="flex gap-4 overflow-x-auto pb-1">
-            {rangeSummaries.map(({ date, minutes }) => {
-              const progress = Math.min(1, minutes / 420);
-              const miniRadius = 25;
-              const miniCircumference = 2 * Math.PI * miniRadius;
-              const dateLabel = new Intl.DateTimeFormat('en-GB', {
-                day: '2-digit',
-                month: 'short',
-                timeZone: 'UTC'
-              }).format(new Date(`${date}T00:00:00.000Z`));
-
-              return (
-                <button
-                  key={date}
-                  type="button"
-                  className="min-w-[72px] rounded-xl p-1 text-center transition hover:bg-slate-50"
-                  onClick={() => onSelectDate(date, employee.id)}
-                  aria-label={`Open ${dateLabel} activity for ${employee.displayName}`}
-                >
-                  <div className="relative mx-auto h-16 w-16">
-                    <svg className="h-full w-full -rotate-90" viewBox="0 0 64 64">
-                      <circle cx="32" cy="32" r={miniRadius} fill="none" stroke="#f1f5f9" strokeWidth="5" />
-                      <circle
-                        cx="32"
-                        cy="32"
-                        r={miniRadius}
-                        fill="none"
-                        stroke={minutes >= 420 ? '#10b981' : '#f59e0b'}
-                        strokeWidth="5"
-                        strokeDasharray={`${progress * miniCircumference} ${miniCircumference}`}
-                        strokeLinecap="round"
-                      />
-                    </svg>
-                    <span className="absolute inset-0 flex items-center justify-center text-[10px] font-bold text-slate-800">
-                      {(minutes / 60).toFixed(1)}h
-                    </span>
+          {rangeDetailsLoading ? (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3" aria-label="Loading activity details">
+              <div className="grid grid-cols-7 gap-1">
+                {Array.from({ length: 14 }, (_, index) => (
+                  <div key={index} className="flex h-[84px] flex-col items-center justify-center gap-2">
+                    <div className="h-2 w-4 animate-pulse rounded bg-slate-200" />
+                    <div className="h-10 w-10 animate-pulse rounded-full border-4 border-slate-200" />
                   </div>
-                  <p className="mt-1 text-[10px] font-semibold text-slate-600">{dateLabel}</p>
-                </button>
-              );
-            })}
+                ))}
+              </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="btn-secondary w-full"
+              onClick={(event) => {
+                event.stopPropagation();
+                setRangeDetailsExpanded(true);
+                if (!rangeDetailsLoaded) void onLoadRangeDetails();
+              }}
+            >
+              View daily details
+            </button>
+          )}
+        </div>
+      ) : selectedDates.length > 1 && rangeDetailsLoaded && !rangeDetailsExpanded ? (
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <button
+            type="button"
+            className="btn-secondary w-full"
+            onClick={(event) => {
+              event.stopPropagation();
+              setRangeDetailsExpanded(true);
+            }}
+          >
+            View daily details
+          </button>
+        </div>
+      ) : rangeSummaries.length > 0 ? (
+        <div className="mt-5 border-t border-slate-100 pt-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+              Activity by date
+            </p>
+            <button
+              type="button"
+              className="text-xs font-semibold text-slate-500 hover:text-slate-800"
+              onClick={(event) => {
+                event.stopPropagation();
+                setRangeDetailsExpanded(false);
+              }}
+            >
+              Hide daily details
+            </button>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+            <div className="grid grid-cols-7 gap-1 border-b border-slate-200 pb-2 text-center">
+              {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((day) => (
+                <span key={day} className="text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                  {day}
+                </span>
+              ))}
+            </div>
+            <div className="mt-2 space-y-2">
+              {calendarWeekRows.map((week, weekIndex) => {
+                const monthSegments: Array<{ monthKey: string }> = [];
+                week.forEach((date) => {
+                  if (!selectedDates.includes(date)) return;
+                  const monthKey = date.slice(0, 7);
+                  const selectedDateIndex = selectedDates.indexOf(date);
+                  const previousMonthKey = selectedDateIndex > 0
+                    ? selectedDates[selectedDateIndex - 1]?.slice(0, 7)
+                    : undefined;
+
+                  if (selectedDateIndex === 0 || previousMonthKey !== monthKey) {
+                    monthSegments.push({ monthKey });
+                  }
+                });
+
+                return (
+                  <div key={`${employee.id}-calendar-week-${weekIndex}`}>
+                    {monthSegments.length > 0 ? (
+                      <div className="space-y-2">
+                        {monthSegments.map(({ monthKey }) => {
+                          const monthLabel = new Intl.DateTimeFormat('en-GB', {
+                            month: 'long',
+                            year: 'numeric',
+                            timeZone: 'UTC'
+                          }).format(new Date(`${monthKey}-01T00:00:00.000Z`));
+
+                          return (
+                            <div
+                              key={`${employee.id}-${monthKey}`}
+                              className="relative flex h-4 items-center justify-center"
+                            >
+                              <span className="absolute inset-x-0 h-px bg-slate-200" aria-hidden="true" />
+                              <span className="relative bg-slate-50/60 px-2 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500">
+                                {monthLabel}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                    <div className="grid grid-cols-7 justify-items-center gap-1">
+                      {week.map((date) => {
+                const inRange = selectedDates.includes(date);
+                const minutes = rangeSummaries.find((summary) => summary.date === date)?.minutes ?? 0;
+                const dateValue = new Date(`${date}T00:00:00.000Z`);
+                const dayNumber = dateValue.getUTCDate();
+                const miniRadius = 19;
+                const miniCircumference = 2 * Math.PI * miniRadius;
+                const hasLoggedTime = minutes > 0;
+
+                        if (!inRange) {
+                          return (
+                            <div key={date} className="flex h-[84px] w-[48px] shrink-0 flex-col items-center justify-center rounded-xl text-sm font-medium text-slate-300">
+                              {dayNumber}
+                              <span className="mt-1 h-12 w-12" aria-hidden="true" />
+                            </div>
+                          );
+                        }
+
+                        return (
+                          <button
+                            key={date}
+                            type="button"
+                            className="flex h-[84px] w-[48px] shrink-0 flex-col items-center justify-center rounded-xl text-center transition-colors hover:bg-white"
+                            onClick={() => onOpenDateActivity(date, employee.id)}
+                            aria-label={`Open ${date} activity for ${employee.displayName}`}
+                          >
+                            <span className="block text-xs font-bold text-slate-700">{dayNumber}</span>
+                            <span className="relative mx-auto mt-1 block h-12 w-12">
+                              <svg className="h-full w-full -rotate-90" viewBox="0 0 48 48">
+                                <circle cx="24" cy="24" r={miniRadius} fill="none" stroke="#e2e8f0" strokeWidth="4" />
+                                <circle
+                                  cx="24"
+                                  cy="24"
+                                  r={miniRadius}
+                                  fill="none"
+                                  stroke={hasLoggedTime ? '#4f46e5' : 'transparent'}
+                                  strokeWidth="4"
+                                  strokeDasharray={`${hasLoggedTime ? miniCircumference : 0} ${miniCircumference}`}
+                                  strokeLinecap="round"
+                                />
+                              </svg>
+                              <span className="absolute inset-0 flex items-center justify-center text-[9px] font-bold text-slate-800">
+                                {(minutes / 60).toFixed(1)}h
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
       ) : null}
@@ -592,6 +743,37 @@ function EmployeeActivityRingCard({
   );
 }
 
+function EmployeeActivityRingSkeleton() {
+  return (
+    <div className="surface-card min-w-0 overflow-hidden p-5" aria-hidden="true">
+      <div className="flex items-center justify-between gap-4">
+        <div className="flex min-w-0 flex-1 items-center gap-4">
+          <div className="h-12 w-12 shrink-0 animate-pulse rounded-full bg-slate-200" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="h-4 w-32 animate-pulse rounded bg-slate-200" />
+            <div className="h-3 w-44 animate-pulse rounded bg-slate-100" />
+            <div className="h-5 w-20 animate-pulse rounded-full bg-slate-100" />
+          </div>
+        </div>
+        <div className="h-20 w-20 shrink-0 animate-pulse rounded-full border-[6px] border-slate-200" />
+      </div>
+      <div className="mt-6 border-t border-slate-100 pt-4">
+        <div className="h-3 w-28 animate-pulse rounded bg-slate-200" />
+        <div className="mt-3 rounded-2xl border border-slate-100 bg-slate-50 p-3">
+          <div className="grid grid-cols-7 gap-2">
+            {Array.from({ length: 28 }, (_, index) => (
+              <div key={index} className="flex h-[84px] flex-col items-center justify-center gap-2">
+                <div className="h-2 w-4 animate-pulse rounded bg-slate-200" />
+                <div className="h-10 w-10 animate-pulse rounded-full border-4 border-slate-200" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function TeamComplianceView({
   workspace: initialWorkspace,
   onLoadComplianceWorkspace,
@@ -604,7 +786,10 @@ export function TeamComplianceView({
   onLoadComplianceSummary: (
     workLogStartDate: string,
     workLogEndDate: string,
-    projectIds: string[]
+    projectIds: string[],
+    includeDetails?: boolean,
+    employeeId?: string,
+    employeeIds?: string[]
   ) => Promise<TeamActivitySummaryPayload>;
   isPending: boolean;
   onLoadTaskDetail: (taskId: string) => Promise<void>;
@@ -622,33 +807,72 @@ export function TeamComplianceView({
   const [selectedProjects, setSelectedProjects] = useState<string[]>(() => workspace.workspaceProjects.map((p) => p.id));
   const [selectedEmployees, setSelectedEmployees] = useState<string[]>(() => workspace.employees.map((employee) => employee.id));
   const [dailySummaries, setDailySummaries] = useState<TeamActivitySummaryPayload['dailySummaries']>([]);
+  const [employeeTotals, setEmployeeTotals] = useState<TeamActivitySummaryPayload['employeeTotals']>([]);
+  const [rangeSummaryLoading, setRangeSummaryLoading] = useState(false);
+  const [rangeSummaryError, setRangeSummaryError] = useState(false);
+  const [rangeSummaryRetry, setRangeSummaryRetry] = useState(0);
+  const [rangeDetailsLoadedEmployees, setRangeDetailsLoadedEmployees] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [rangeDetailsLoadingEmployeeIds, setRangeDetailsLoadingEmployeeIds] = useState<Set<string>>(
+    () => new Set()
+  );
   const [expandedEmployeeId, setExpandedEmployeeId] = useState<string | null>(null);
+  const [dateActivityModalOpen, setDateActivityModalOpen] = useState(false);
+  const [dateActivityLoading, setDateActivityLoading] = useState(false);
+  const [dateActivityDate, setDateActivityDate] = useState<string | null>(null);
+  const [dateActivityEmployeeId, setDateActivityEmployeeId] = useState<string | null>(null);
+  const [dateActivityWorkspace, setDateActivityWorkspace] = useState<TeamActivityPayload | null>(null);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [rangeDraftOpen, setRangeDraftOpen] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => `${new Date().toISOString().slice(0, 7)}-01`);
   const calendarRef = useRef<HTMLDivElement | null>(null);
+  const rangeDetailsScopeRef = useRef('');
+  const dateActivityRequestIdRef = useRef(0);
+  const dateActivityScopeRef = useRef('');
+  rangeDetailsScopeRef.current = JSON.stringify({ rangeStartDate, rangeEndDate, selectedProjects });
+  dateActivityScopeRef.current = JSON.stringify({ date: dateActivityDate, employeeId: dateActivityEmployeeId, selectedProjects });
+
+  const clearRangeData = () => {
+    setDailySummaries([]);
+    setEmployeeTotals([]);
+    setRangeDetailsLoadedEmployees(new Set());
+    setRangeSummaryError(false);
+  };
 
   useEffect(() => {
     let active = true;
     const dates = getDateKeysInRange(rangeStartDate, rangeEndDate);
 
     if (dates.length > 1) {
-      onLoadComplianceSummary(rangeStartDate, rangeEndDate, selectedProjects)
+      setRangeSummaryLoading(true);
+      setRangeSummaryError(false);
+      onLoadComplianceSummary(rangeStartDate, rangeEndDate, selectedProjects, false, undefined, selectedEmployees)
         .then((payload) => {
           if (!active) return;
-          setWorkspace({
-            employees: payload.employees,
+          setWorkspace((current) => ({
+            ...current,
             workspaceProjects: payload.workspaceProjects,
             tasks: []
-          });
-          setDailySummaries(payload.dailySummaries);
+          }));
+          setDailySummaries([]);
+          setEmployeeTotals(payload.employeeTotals);
+          setRangeDetailsLoadedEmployees(new Set());
+          setRangeSummaryLoading(false);
         })
-        .catch(() => {});
+        .catch(() => {
+          if (active) {
+            setRangeSummaryLoading(false);
+            setRangeSummaryError(true);
+          }
+        });
 
       return () => {
         active = false;
       };
     }
+
+    setRangeSummaryLoading(false);
 
     Promise.all(dates.map((date) => onLoadComplianceWorkspace(date, selectedProjects)))
       .then((payloads) => {
@@ -681,6 +905,8 @@ export function TeamComplianceView({
             tasks: Array.from(taskMap.values())
           });
           setDailySummaries([]);
+          setEmployeeTotals([]);
+          setRangeDetailsLoadedEmployees(new Set());
         }
       })
       .catch(() => {});
@@ -693,7 +919,9 @@ export function TeamComplianceView({
     onLoadComplianceWorkspace,
     rangeEndDate,
     rangeStartDate,
-    selectedProjects
+    selectedProjects,
+    selectedEmployees,
+    rangeSummaryRetry
   ]);
 
   const selectedDates = useMemo(
@@ -710,6 +938,8 @@ export function TeamComplianceView({
   };
 
   const selectDate = (dateStr: string) => {
+    setRangeSummaryLoading(false);
+    clearRangeData();
     setSelectedDate(dateStr);
     setRangeStartDate(dateStr);
     setRangeEndDate(dateStr);
@@ -718,10 +948,76 @@ export function TeamComplianceView({
     setRangeDraftOpen(false);
   };
 
-  const openDateActivity = (dateStr: string, employeeId: string) => {
-    selectDate(dateStr);
-    setExpandedEmployeeId(employeeId);
+  const openDateActivity = async (dateStr: string, employeeId: string) => {
+    const requestId = ++dateActivityRequestIdRef.current;
+    const requestScope = JSON.stringify({ date: dateStr, employeeId, selectedProjects });
+    setDateActivityDate(dateStr);
+    setDateActivityEmployeeId(employeeId);
+    setDateActivityModalOpen(true);
+    setDateActivityLoading(true);
+
+    try {
+      const payload = await onLoadComplianceWorkspace(dateStr, selectedProjects);
+      if (requestId !== dateActivityRequestIdRef.current || requestScope !== dateActivityScopeRef.current) return;
+      setDateActivityWorkspace(payload);
+    } catch {
+      if (requestId !== dateActivityRequestIdRef.current || requestScope !== dateActivityScopeRef.current) return;
+      setDateActivityWorkspace(null);
+    } finally {
+      if (requestId === dateActivityRequestIdRef.current && requestScope === dateActivityScopeRef.current) {
+        setDateActivityLoading(false);
+      }
+    }
   };
+
+  const loadRangeDetails = async (employeeId: string) => {
+    const requestScope = rangeDetailsScopeRef.current;
+    setRangeDetailsLoadingEmployeeIds((current) => new Set(current).add(employeeId));
+    try {
+      const payload = await onLoadComplianceSummary(
+        rangeStartDate,
+        rangeEndDate,
+        selectedProjects,
+        true,
+        employeeId
+      );
+      if (requestScope !== rangeDetailsScopeRef.current) return;
+      setDailySummaries((current) => [
+        ...current.filter((summary) => summary.employeeId !== employeeId),
+        ...payload.dailySummaries
+      ]);
+      setRangeDetailsLoadedEmployees((current) => {
+        const next = new Set(current);
+        next.add(employeeId);
+        return next;
+      });
+    } finally {
+      setRangeDetailsLoadingEmployeeIds((current) => {
+        const next = new Set(current);
+        next.delete(employeeId);
+        return next;
+      });
+    }
+  };
+
+  const dateActivityEmployee = dateActivityWorkspace?.employees.find(
+    (employee) => employee.id === dateActivityEmployeeId
+  );
+  const dateActivityTasks = dateActivityWorkspace?.tasks.flatMap((task) => {
+    const minutes = task.workLogEntries
+      .filter(
+        (entry) =>
+          entry.employeeId === dateActivityEmployeeId &&
+          entry.logDate.slice(0, 10) === dateActivityDate
+      )
+      .reduce((total, entry) => total + entry.minutesSpent, 0);
+
+    return minutes > 0 ? [{ task, minutes }] : [];
+  }) ?? [];
+  const dateActivityTotalMinutes = dateActivityTasks.reduce(
+    (total, entry) => total + entry.minutes,
+    0
+  );
 
   useEffect(() => {
     if (!calendarOpen) return;
@@ -788,6 +1084,9 @@ export function TeamComplianceView({
 
   const filteredEmployees = useMemo(() => {
     const ids = new Set<string>();
+    if (selectedDates.length > 1) {
+      employeeTotals.forEach((total) => ids.add(total.employeeId));
+    }
     for (const proj of workspace.workspaceProjects) {
       if (selectedProjects.includes(proj.id)) {
         proj.members?.forEach((m) => {
@@ -812,15 +1111,15 @@ export function TeamComplianceView({
     return workspace.employees
       .filter((emp) => ids.has(emp.id) && selectedEmployees.includes(emp.id))
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
-  }, [selectedDates, selectedEmployees, selectedProjects, workspace.employees, workspace.tasks, workspace.workspaceProjects]);
+  }, [employeeTotals, selectedDates, selectedEmployees, selectedProjects, workspace.employees, workspace.tasks, workspace.workspaceProjects]);
 
   return (
     <div className="space-y-6">
       <div className="surface-card p-5">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div>
-            <h3 className="text-lg font-semibold text-slate-900">Compliance & Activity Rings</h3>
-            <p className="text-sm text-slate-500 mt-1">Filter by project and shift date to inspect individual logs and queues.</p>
+            <h3 className="text-lg font-semibold text-slate-900">Work Log Summary</h3>
+            <p className="text-sm text-slate-500 mt-1">Review logged hours across the selected dates and projects.</p>
           </div>
           <div className="flex flex-wrap items-center gap-6">
             <div className="min-w-[240px]">
@@ -828,7 +1127,11 @@ export function TeamComplianceView({
                 label="Filter Projects"
                 placeholder="Select Projects"
                 selectedValues={selectedProjects}
-                onChange={setSelectedProjects}
+                onChange={(projectIds) => {
+                  setRangeSummaryLoading(rangeStartDate !== rangeEndDate);
+                  clearRangeData();
+                  setSelectedProjects(projectIds);
+                }}
                 options={workspace.workspaceProjects.map((project) => ({
                   value: project.id,
                   label: `${project.projectCode} · ${project.name}`
@@ -841,7 +1144,11 @@ export function TeamComplianceView({
                 label="Filter Employees"
                 placeholder="Select Employees"
                 selectedValues={selectedEmployees}
-                onChange={setSelectedEmployees}
+                onChange={(employeeIds) => {
+                  setRangeSummaryLoading(rangeStartDate !== rangeEndDate);
+                  clearRangeData();
+                  setSelectedEmployees(employeeIds);
+                }}
                 options={workspace.employees.map((employee) => ({
                   value: employee.id,
                   label: employee.displayName
@@ -997,6 +1304,8 @@ export function TeamComplianceView({
                         className="btn-primary mt-4 w-full"
                         disabled={!rangeDraftStartDate || !rangeDraftEndDate || rangeDraftStartDate > rangeDraftEndDate}
                         onClick={() => {
+                          setRangeSummaryLoading(rangeDraftStartDate !== rangeDraftEndDate);
+                          clearRangeData();
                           setRangeStartDate(rangeDraftStartDate);
                           setRangeEndDate(rangeDraftEndDate);
                           setSelectedDate(rangeDraftStartDate);
@@ -1015,24 +1324,121 @@ export function TeamComplianceView({
         </div>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
-        {filteredEmployees.map((emp) => (
-          <EmployeeActivityRingCard
-            key={emp.id}
-            employee={emp}
-            selectedDate={selectedDate}
-            selectedDates={selectedDates}
-            selectedProjects={selectedProjects}
-            dailySummaries={dailySummaries}
-            tasks={workspace.tasks}
-            workspaceProjects={workspace.workspaceProjects}
-            onLoadTaskDetail={onLoadTaskDetail}
-            onSelectDate={openDateActivity}
-            expanded={selectedDates.length === 1 && expandedEmployeeId === emp.id}
-            onToggleExpanded={setExpandedEmployeeId}
-          />
-        ))}
+      {rangeSummaryError && selectedDates.length > 1 ? (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+          <span>Could not load the summary for this date range.</span>
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => {
+              setRangeSummaryLoading(true);
+              setRangeSummaryRetry((attempt) => attempt + 1);
+            }}
+          >
+            Try again
+          </button>
+        </div>
+      ) : null}
+
+      <div
+        className="grid items-start justify-items-center gap-6"
+        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))' }}
+      >
+        {isPending && filteredEmployees.length === 0
+          ? Array.from({ length: Math.max(filteredEmployees.length, 3) }, (_, index) => (
+              <EmployeeActivityRingSkeleton key={`activity-skeleton-${index}`} />
+            ))
+          : filteredEmployees.map((emp) => (
+              <EmployeeActivityRingCard
+                key={emp.id}
+                employee={emp}
+                selectedDate={selectedDate}
+                selectedDates={selectedDates}
+                selectedProjects={selectedProjects}
+                dailySummaries={dailySummaries}
+                employeeTotals={employeeTotals}
+                summaryLoading={selectedDates.length > 1 && rangeSummaryLoading}
+                rangeDetailsLoaded={selectedDates.length === 1 || rangeDetailsLoadedEmployees.has(emp.id)}
+                rangeDetailsLoading={rangeDetailsLoadingEmployeeIds.has(emp.id)}
+                onLoadRangeDetails={() => loadRangeDetails(emp.id)}
+                tasks={workspace.tasks}
+                workspaceProjects={workspace.workspaceProjects}
+                onLoadTaskDetail={onLoadTaskDetail}
+                onOpenDateActivity={openDateActivity}
+                expanded={selectedDates.length === 1 && expandedEmployeeId === emp.id}
+                onToggleExpanded={setExpandedEmployeeId}
+              />
+            ))}
       </div>
+
+      {dateActivityModalOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close date activity modal"
+            className="app-drawer-backdrop"
+            onClick={() => setDateActivityModalOpen(false)}
+          />
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className="max-h-[min(90vh,800px)] w-full max-w-3xl overflow-y-auto rounded-[1.5rem] border border-[color:var(--border)] bg-white p-6 shadow-[0_24px_56px_rgba(15,23,42,0.2)]">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="section-label">Daily activity</p>
+                  <h3 className="mt-2 text-xl font-semibold text-slate-900">
+                    {dateActivityEmployee?.displayName ?? 'Loading activity'}
+                  </h3>
+                  <p className="mt-1 text-sm text-slate-500">
+                    {dateActivityDate ?? 'Selected date'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setDateActivityModalOpen(false)}
+                >
+                  Close
+                </button>
+              </div>
+
+              {dateActivityLoading ? (
+                <p className="mt-8 text-sm text-slate-500">Loading tasks for this date...</p>
+              ) : (
+                <>
+                  <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4">
+                    <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-400">
+                      Total logged
+                    </p>
+                    <p className="mt-2 text-2xl font-bold text-slate-900">
+                      {(dateActivityTotalMinutes / 60).toFixed(1)}h
+                    </p>
+                  </div>
+
+                  <div className="mt-6 space-y-3">
+                    {dateActivityTasks.length === 0 ? (
+                      <p className="text-sm text-slate-500">No tasks were logged on this date.</p>
+                    ) : (
+                      dateActivityTasks.map(({ task, minutes }) => {
+                        const project = dateActivityWorkspace?.workspaceProjects.find(
+                          (item) => item.id === task.workspaceProjectId
+                        );
+                        return (
+                          <TaskSummaryCard
+                            key={task.id}
+                            task={{ ...task, totalTimeLoggedMinutes: minutes }}
+                            projectName={project?.name}
+                            projectCode={project?.projectCode}
+                            onLoadTaskDetail={onLoadTaskDetail}
+                          />
+                        );
+                      })
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </>
+      ) : null}
     </div>
   );
 }

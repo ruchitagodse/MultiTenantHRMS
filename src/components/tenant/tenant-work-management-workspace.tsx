@@ -167,6 +167,13 @@ export type TeamActivitySummaryPayload = Pick<TenantWorkspacePayload, 'employees
     employeeId: string;
     date: string;
     totalMinutes: number;
+    logCount: number;
+    projectMinutes: Record<string, number>;
+  }>;
+  employeeTotals: Array<{
+    employeeId: string;
+    totalMinutes: number;
+    logCount: number;
     projectMinutes: Record<string, number>;
   }>;
 };
@@ -493,10 +500,16 @@ export function TenantWorkManagementWorkspace({
   const loadComplianceSummary = useCallback(async (
     workLogStartDate: string,
     workLogEndDate: string,
-    projectIds: string[]
+    projectIds: string[],
+    includeDetails = true,
+    employeeId?: string,
+    employeeIds?: string[]
   ) => {
     const requestParams = new URLSearchParams({ workLogStartDate, workLogEndDate });
     if (scope === 'team') requestParams.set('scope', 'team');
+    requestParams.set('includeDetails', String(includeDetails));
+    if (employeeId) requestParams.set('employeeId', employeeId);
+    if (employeeIds) requestParams.set('employeeIds', employeeIds.join(','));
     if (projectIds.length > 0) requestParams.set('projectIds', projectIds.join(','));
     setPending(true);
     try {

@@ -15,6 +15,7 @@ import {
   deleteWorkTimeLog,
   getWorkManagementWorkspaceData,
   getWorkManagementTeamData,
+  getWorkManagementTenantTeamActivitySummaryData,
   getWorkTask,
   listWorkCategories,
   listWorkTasks,
@@ -129,6 +130,24 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         workspaceProjects: teamData.workspaceProjects,
         tasks: teamData.tasks
       });
+    }
+
+    if (path[0] === 'team-activity-summary' && path.length === 1) {
+      if (request.nextUrl.searchParams.get('scope') !== 'team') {
+        throw new NotFoundError('Work management API route');
+      }
+      return NextResponse.json(
+        await getWorkManagementTenantTeamActivitySummaryData(session, {
+          workLogStartDate: request.nextUrl.searchParams.get('workLogStartDate'),
+          workLogEndDate: request.nextUrl.searchParams.get('workLogEndDate'),
+          projectIds: parseCsv(request.nextUrl.searchParams.get('projectIds')),
+          employeeIds: request.nextUrl.searchParams.has('employeeIds')
+            ? parseCsv(request.nextUrl.searchParams.get('employeeIds'))
+            : undefined,
+          includeDetails: request.nextUrl.searchParams.get('includeDetails') !== 'false',
+          employeeId: request.nextUrl.searchParams.get('employeeId') ?? undefined
+        }, { allowReportingManagers: true })
+      );
     }
 
     if (path[0] === 'categories') {

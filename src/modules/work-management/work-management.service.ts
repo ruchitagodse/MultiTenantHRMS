@@ -23,6 +23,8 @@ import { logger } from '@/shared/logging/logger';
 
 type WorkContext = TenantScopedSession;
 
+const UNASSIGNED_PROJECT_ID = '__unassigned__';
+
 type ActorEmployee = Awaited<ReturnType<typeof getActorEmployee>>;
 
 const categorySchema = z.object({
@@ -2445,20 +2447,65 @@ export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, 
 const teamActivitySummarySchema = z.object({
   workLogStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   workLogEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-  projectIds: z.array(z.string().min(1)).default([])
+  projectIds: z.array(z.string().min(1)).default([]),
+  employeeIds: z.array(z.string().min(1)).optional(),
+  includeDetails: z.boolean().default(true),
+  employeeId: z.string().min(1).optional()
+}).superRefine((input, context) => {
+  const start = new Date(`${input.workLogStartDate}T00:00:00.000Z`);
+  const end = new Date(`${input.workLogEndDate}T00:00:00.000Z`);
+  const isValidDate = (date: Date, value: string) =>
+    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+
+  if (!isValidDate(start, input.workLogStartDate)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['workLogStartDate'], message: 'Invalid start date' });
+  }
+  if (!isValidDate(end, input.workLogEndDate)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, path: ['workLogEndDate'], message: 'Invalid end date' });
+  }
+  if (isValidDate(start, input.workLogStartDate) && isValidDate(end, input.workLogEndDate)) {
+    const dayCount = Math.floor((end.getTime() - start.getTime()) / 86_400_000) + 1;
+    if (dayCount < 1) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['workLogEndDate'], message: 'End date must be on or after start date' });
+    } else if (dayCount > 366) {
+      context.addIssue({ code: z.ZodIssueCode.custom, path: ['workLogEndDate'], message: 'Date range cannot exceed 366 days' });
+    }
+  }
 });
 
 export const getWorkManagementTenantTeamActivitySummaryData = async (
   ctx: WorkContext,
-  input: unknown
+  input: unknown,
+  options: { allowReportingManagers?: boolean } = {}
 ) => {
-  assertTenantAdmin(ctx);
+  if (!options.allowReportingManagers) assertTenantAdmin(ctx);
   const parsedInput = teamActivitySummarySchema.parse(input);
   const start = dateRangeForKey(parsedInput.workLogStartDate).gte;
   const end = dateRangeForKey(parsedInput.workLogEndDate).lt;
 
+  const actorEmployee = ctx.role === 'tenant_admin' ? null : await getActorEmployee(ctx);
+  if (actorEmployee && actorEmployee.directReports.length === 0) {
+    throw new ForbiddenError('Reporting manager access is required for the team view');
+  }
+  const scopedEmployees = actorEmployee
+    ? actorEmployee.directReports
+        .filter((employee) => Boolean(employee.membershipId) && isActiveEmploymentStatus(employee.employmentStatus))
+        .map((employee) => ({
+          id: employee.id,
+          membershipId: employee.membershipId!,
+          displayName: employee.displayName,
+          email: employee.email
+        }))
+    : await getTenantAssignableEmployees(ctx);
+  const requestedEmployees = parsedInput.employeeId
+    ? scopedEmployees.filter((employee) => employee.id === parsedInput.employeeId)
+    : parsedInput.employeeIds !== undefined
+      ? scopedEmployees.filter((employee) => parsedInput.employeeIds!.includes(employee.id))
+      : scopedEmployees;
+  const requestedEmployeeIds = requestedEmployees.map((employee) => employee.id);
+
   const [employees, workspaceProjects, logs] = await Promise.all([
-    getTenantAssignableEmployees(ctx),
+    Promise.resolve(requestedEmployees),
     prisma.workspaceProject.findMany({
       where: {
         tenantId: ctx.tenantId,
@@ -2482,6 +2529,7 @@ export const getWorkManagementTenantTeamActivitySummaryData = async (
     prisma.workTimeLog.findMany({
       where: {
         tenantId: ctx.tenantId,
+        ...(requestedEmployeeIds ? { employeeId: { in: requestedEmployeeIds } } : {}),
         logDate: { gte: start, lt: end },
         task: {
           archivedAt: null,
@@ -2504,8 +2552,15 @@ export const getWorkManagementTenantTeamActivitySummaryData = async (
     employeeId: string;
     date: string;
     totalMinutes: number;
+    logCount: number;
     projectMinutes: Record<string, number>;
   }>();
+  const totalsByEmployeeId = new Map(employees.map((employee) => [employee.id, {
+    employeeId: employee.id,
+    totalMinutes: 0,
+    logCount: 0,
+    projectMinutes: {} as Record<string, number>
+  }]));
   logs.forEach((log) => {
     const date = log.logDate.toISOString().slice(0, 10);
     const key = `${log.employeeId}:${date}`;
@@ -2513,22 +2568,36 @@ export const getWorkManagementTenantTeamActivitySummaryData = async (
       employeeId: log.employeeId,
       date,
       totalMinutes: 0,
+      logCount: 0,
       projectMinutes: {}
     };
     summary.totalMinutes += log.minutesSpent;
-    if (log.task.workspaceProjectId) {
-      summary.projectMinutes[log.task.workspaceProjectId] =
-        (summary.projectMinutes[log.task.workspaceProjectId] ?? 0) + log.minutesSpent;
-    }
+    summary.logCount += 1;
+    const projectId = log.task.workspaceProjectId ?? UNASSIGNED_PROJECT_ID;
+    summary.projectMinutes[projectId] =
+      (summary.projectMinutes[projectId] ?? 0) + log.minutesSpent;
     summaries.set(key, summary);
+
+    const employeeTotal = totalsByEmployeeId.get(log.employeeId);
+    if (employeeTotal) {
+      employeeTotal.totalMinutes += log.minutesSpent;
+      employeeTotal.logCount += 1;
+      employeeTotal.projectMinutes[projectId] =
+        (employeeTotal.projectMinutes[projectId] ?? 0) + log.minutesSpent;
+    }
   });
+
+  const employeeTotals = Array.from(totalsByEmployeeId.values());
 
   return {
     employees,
     workspaceProjects,
-    dailySummaries: Array.from(summaries.values()).sort(
-      (left, right) => left.date.localeCompare(right.date) || left.employeeId.localeCompare(right.employeeId)
-    )
+    employeeTotals,
+    dailySummaries: parsedInput.includeDetails
+      ? Array.from(summaries.values()).sort(
+          (left, right) => left.date.localeCompare(right.date) || left.employeeId.localeCompare(right.employeeId)
+        )
+      : [],
   };
 };
 

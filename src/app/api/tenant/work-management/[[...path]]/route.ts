@@ -116,7 +116,10 @@ const parseTeamActivityFilters = (searchParams: URLSearchParams) => ({
 const parseTeamActivitySummaryFilters = (searchParams: URLSearchParams) => ({
   workLogStartDate: searchParams.get('workLogStartDate') ?? undefined,
   workLogEndDate: searchParams.get('workLogEndDate') ?? undefined,
-  projectIds: parseCsv(searchParams.get('projectIds'))
+  projectIds: parseCsv(searchParams.get('projectIds')),
+  employeeIds: searchParams.has('employeeIds') ? parseCsv(searchParams.get('employeeIds')) : undefined,
+  includeDetails: searchParams.get('includeDetails') !== 'false',
+  employeeId: searchParams.get('employeeId') ?? undefined
 });
 
 const getRequestContext = async (request: NextRequest) => {
