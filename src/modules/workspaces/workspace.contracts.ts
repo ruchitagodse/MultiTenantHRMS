@@ -221,7 +221,7 @@ export type WorkspaceProjectMemberTaskSummary = {
   estimatedMinutes: number | null;
   completedAt: string | null;
   updatedAt: string;
-  category: { id: string; name: string; categoryType?: 'presales' | 'work' };
+  category: { id: string; name: string; categoryColor?: string; categoryType?: 'presales' | 'work' };
   assignee: { employeeId: string; displayName: string; email: string };
   totalTimeLoggedMinutes: number;
 };
@@ -307,7 +307,7 @@ export type WorkspaceProjectTask = {
   estimatedMinutes: number | null;
   completedAt: string | null;
   updatedAt: string;
-  category: { id: string; name: string; categoryType?: 'presales' | 'work' };
+  category: { id: string; name: string; categoryColor?: string; categoryType?: 'presales' | 'work' };
   assignee: { employeeId: string; displayName: string; email: string };
   totalTimeLoggedMinutes: number;
 };
@@ -315,6 +315,7 @@ export type WorkspaceProjectTask = {
 export type WorkspaceProjectCategory = {
   id: string;
   name: string;
+  categoryColor: string;
   categoryType: 'presales' | 'work';
   description: string | null;
   archivedAt: string | null;

@@ -1,6 +1,7 @@
 'use client';
 
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+import { buildCsv, triggerCsvDownload } from '@/components/tenant/master-export-utils';
 import { TeamComplianceView } from '@/components/tenant/team-activity-view';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -75,6 +76,7 @@ export type TaskSummary = {
     employeeId: string;
     logDate: string;
     minutesSpent: number;
+    notes?: string | null;
   }>;
   totalTimeLoggedMinutes: number;
   workedTodayMinutes: number;
@@ -389,6 +391,7 @@ export function TenantWorkManagementWorkspace({
   const [taskDetail, setTaskDetail] = useState<TaskDetail | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [exportPending, setExportPending] = useState(false);
   const [assigneeFilter, setAssigneeFilter] = useState<string[]>([]);
   const [clientFilter, setClientFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
@@ -1030,6 +1033,120 @@ export function TenantWorkManagementWorkspace({
     }
   };
 
+  const handleExportCsv = async () => {
+    setExportPending(true);
+    try {
+      const params = new URLSearchParams();
+      params.set('filterMode', dateFilterType);
+      if (assigneeFilter.length) {
+        params.set(
+          dateFilterType === 'work_log' ? 'timeLogEmployeeIds' : 'assigneeEmployeeIds',
+          assigneeFilter.join(',')
+        );
+      }
+      if (projectFilter.length) params.set('projectIds', projectFilter.join(','));
+      if (categoryFilter.length) params.set('categoryIds', categoryFilter.join(','));
+      if (dateFilterType === 'work_log') {
+        if (dateFrom) params.set('workLogStartDate', dateFrom);
+        if (dateFrom && dateTo) params.set('workLogEndDate', dateTo);
+      }
+      if (dateFilterType === 'work_date') {
+        if (dateFrom) params.set('startDate', dateFrom);
+        if (dateTo) params.set('endDate', dateTo);
+      }
+      params.set('pageSize', '10000');
+      if (scope === 'team') params.set('scope', 'team');
+
+      const fullData = await requestJson<TenantWorkspacePayload>(api(`/workspace?${params.toString()}`));
+      const tasksToExport = fullData.tasks ?? [];
+
+      const headers = [
+        'Employee Name',
+        'Task Title',
+        'Task Description',
+        'Start Date',
+        'Due Date',
+        'Work Log Date',
+        'Work Log Hours',
+        'Work Log Description',
+        'Logged By',
+        'Category',
+        'Project',
+        'Client',
+        'Status',
+        'Priority',
+        'Assigned By'
+      ];
+
+      const rows: string[][] = [];
+
+      tasksToExport.forEach((task) => {
+        const project = task.workspaceProjectId
+          ? workspace.workspaceProjects.find((item) => item.id === task.workspaceProjectId)
+          : null;
+        const projectLabel = project ? `${project.projectCode} - ${project.name}` : '-';
+        const clientLabel = project ? `${project.client.clientCode} - ${project.client.displayName}` : '-';
+
+        const matchingEntries = (dateFilterType === 'work_log' || hasAppliedWorkLogDate)
+          ? task.workLogEntries.filter((entry) => {
+              if (hasAppliedWorkLogDate && !isOnAppliedWorkLogDate(entry.logDate)) return false;
+              if (assigneeFilter.length > 0 && dateFilterType === 'work_log' && !assigneeFilter.includes(entry.employeeId)) return false;
+              return true;
+            })
+          : task.workLogEntries;
+
+        if (matchingEntries.length > 0) {
+          matchingEntries.forEach((entry) => {
+            const loggerName = employeeNamesById.get(entry.employeeId) ?? task.assignee.displayName;
+            rows.push([
+              task.assignee.displayName,
+              task.title,
+              task.description ?? '',
+              formatDate(task.startDate),
+              formatDate(task.dueDate),
+              formatDate(entry.logDate),
+              formatMinutes(entry.minutesSpent),
+              entry.notes ?? '',
+              loggerName,
+              task.category?.name ?? 'No category',
+              projectLabel,
+              clientLabel,
+              labelize(task.status),
+              labelize(task.priority),
+              task.assignedBy.displayName
+            ]);
+          });
+        } else {
+          rows.push([
+            task.assignee.displayName,
+            task.title,
+            task.description ?? '',
+            formatDate(task.startDate),
+            formatDate(task.dueDate),
+            '-',
+            '-',
+            '-',
+            '-',
+            task.category?.name ?? 'No category',
+            projectLabel,
+            clientLabel,
+            labelize(task.status),
+            labelize(task.priority),
+            task.assignedBy.displayName
+          ]);
+        }
+      });
+
+      const csvContent = buildCsv(headers, rows);
+      const filename = `team-tasks-report-${dateFrom || 'all'}-to-${dateTo || 'all'}.csv`;
+      triggerCsvDownload(filename, csvContent);
+    } catch (exportErr) {
+      setPageError(exportErr instanceof Error ? exportErr.message : 'Failed to export team tasks');
+    } finally {
+      setExportPending(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -1040,7 +1157,18 @@ export function TenantWorkManagementWorkspace({
             ? 'Monitor work assigned to your direct reports and reassign team tasks.'
             : 'Oversee every category and task across the organization and reassign work.'
         }
-        actions={null}
+        actions={
+          scope === 'team' ? (
+            <button
+              type="button"
+              className="btn-secondary !h-11 !px-4 !py-2.5"
+              onClick={handleExportCsv}
+              disabled={pending || exportPending}
+            >
+              {exportPending ? 'Exporting…' : 'Export CSV'}
+            </button>
+          ) : null
+        }
       />
 
       {pageError ? <div className="status-pill-warning">{pageError}</div> : null}
@@ -1244,6 +1372,7 @@ export function TenantWorkManagementWorkspace({
                 </div>
                 <div className="flex flex-wrap items-end justify-end gap-3 border-t border-slate-100 pt-4">
                   <label className="mr-auto grid gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">Rows per page<select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); }} className="control-input min-h-12 w-36 normal-case tracking-normal"><option value={10}>10</option><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option></select></label>
+                  <button type="button" className="btn-secondary !h-12 !rounded-xl !px-5 !py-3" onClick={handleExportCsv} disabled={pending || exportPending}>{exportPending ? 'Exporting…' : 'Export CSV'}</button>
                   <button type="button" className="btn-primary !h-12 !rounded-xl !px-5 !py-3" onClick={applyFiltersAndReload} disabled={pending}>{pending ? 'Applying…' : 'Apply filters'}</button>
                   <button type="button" className="btn-secondary !h-12 !rounded-xl !px-5 !py-3" onClick={resetFiltersAndReload} disabled={pending}>Reset</button>
                 </div>

@@ -27,7 +27,7 @@ type SourceProject = {
   id: string;
   projectCode: string;
   name: string;
-  workCategories: Array<{ id: string; name: string; description: string | null; archivedAt: string | null }>;
+  workCategories: Array<{ id: string; name: string; categoryColor?: string; description: string | null; archivedAt: string | null }>;
 };
 
 function CopyCategoriesButton({ apiBase, currentProjectId }: { apiBase: string; currentProjectId: string }) {
@@ -147,7 +147,7 @@ function CopyCategoriesButton({ apiBase, currentProjectId }: { apiBase: string; 
                         className="mt-1 h-4 w-4"
                       />
                       <span className="min-w-0">
-                        <span className="block font-semibold text-slate-900">{category.name}</span>
+                        <span className="flex items-center gap-2 font-semibold text-slate-900"><span className="h-3 w-3 rounded-full border border-slate-300" style={{ backgroundColor: category.categoryColor ?? '#ffffff' }} aria-hidden="true" />{category.name}</span>
                         <span className="mt-1 block text-sm text-slate-500">{category.description ?? 'No description added.'}</span>
                       </span>
                     </label>
@@ -333,7 +333,7 @@ export function WorkspaceProjectCategoriesSection({
               <tr key={category.id} className="border-t border-[color:var(--border)]">
                 <td className="max-w-64 px-5 py-4">
                   <div className="flex items-center gap-2">
-                    <p className="font-semibold text-slate-900">{category.name}</p>
+                    <p className="flex items-center gap-2 font-semibold text-slate-900"><span className="h-3 w-3 rounded-full border border-slate-300" style={{ backgroundColor: category.categoryColor ?? '#ffffff' }} aria-hidden="true" />{category.name}</p>
                     {category.archivedAt ? (
                       <span className="rounded-full bg-slate-100 px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                         Archived

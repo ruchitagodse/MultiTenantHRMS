@@ -239,6 +239,7 @@ export function CategoryDrawerButton({ projectId, apiBase, category }: { project
     try {
       await send(`${apiBase}/projects/${projectId}/categories${category ? `/${category.id}` : ''}`, category ? 'PATCH' : 'POST', {
         name: form.get('name'),
+        categoryColor: form.get('categoryColor') || '#ffffff',
         categoryType: form.get('categoryType'),
         description: form.get('description') || null
       });
@@ -267,6 +268,13 @@ export function CategoryDrawerButton({ projectId, apiBase, category }: { project
             <input name="name" required defaultValue={category?.name ?? ''} className="control-input" autoFocus />
           </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">Category type<select name="categoryType" defaultValue={category?.categoryType ?? 'work'} className="control-input"><option value="presales">Presales</option><option value="work">Work</option></select></label>
+            <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+              Category background colour
+              <span className="flex items-center gap-3">
+                <input name="categoryColor" type="color" defaultValue={category?.categoryColor ?? '#ffffff'} className="h-11 w-16 cursor-pointer rounded-lg border border-slate-200 bg-white p-1" aria-label="Category background colour" />
+                <span className="text-xs text-slate-500">Use white for the default background.</span>
+              </span>
+            </label>
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Description or note
               <textarea name="description" defaultValue={category?.description ?? ''} className="control-textarea" rows={5} />

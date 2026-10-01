@@ -471,6 +471,7 @@ const summarizeCategory = (
   category: {
     id: string;
     name: string;
+    categoryColor: string;
     categoryType: 'presales' | 'work';
     description: string | null;
     shareWithDirectReports: boolean;
@@ -499,6 +500,7 @@ const summarizeCategory = (
 ) => ({
   id: category.id,
   name: category.name,
+  categoryColor: category.categoryColor,
   categoryType: category.categoryType,
   description: category.description,
   shareWithDirectReports: category.shareWithDirectReports,
@@ -534,6 +536,7 @@ const summarizeTask = (
     category: {
       id: string;
       name: string;
+      categoryColor: string;
       categoryType: 'presales' | 'work';
     } | null;
     workspaceProjectId: string | null;
@@ -573,6 +576,7 @@ const summarizeTask = (
       employeeId: string;
       minutesSpent: number;
       logDate: Date;
+      notes?: string | null;
     }>;
     reviews?: Array<{
       id: string;
@@ -627,7 +631,8 @@ const summarizeTask = (
   workLogEntries: task.timeLogs.map((entry) => ({
     employeeId: entry.employeeId,
     logDate: entry.logDate.toISOString(),
-    minutesSpent: entry.minutesSpent
+    minutesSpent: entry.minutesSpent,
+    notes: entry.notes ?? null
   })),
   totalTimeLoggedMinutes: task.timeLogs.reduce((total, entry) => total + entry.minutesSpent, 0),
   workedTodayMinutes: task.timeLogs.reduce(
@@ -705,6 +710,7 @@ const workTaskInclude = {
     select: {
       id: true,
       name: true,
+      categoryColor: true,
       categoryType: true,
       workspaceProjectId: true
     }
@@ -759,7 +765,8 @@ const workTaskInclude = {
     select: {
       employeeId: true,
       minutesSpent: true,
-      logDate: true
+      logDate: true,
+      notes: true
     }
   },
   reviews: {
@@ -1033,7 +1040,8 @@ const listTasksInternal = async (
       workLogEntries: employeeLogs.map((entry) => ({
         employeeId: entry.employeeId,
         logDate: entry.logDate.toISOString(),
-        minutesSpent: entry.minutesSpent
+        minutesSpent: entry.minutesSpent,
+        notes: entry.notes ?? null
       })),
       totalTimeLoggedMinutes: employeeLogs.reduce((total, entry) => total + entry.minutesSpent, 0),
       workedTodayMinutes: employeeLogs.reduce(
@@ -1551,7 +1559,7 @@ const listReviewsForActor = async (ctx: WorkContext, direction: 'received' | 'se
       ? { tenantId: ctx.tenantId, reviewerMembershipId: ctx.membershipId }
       : { tenantId: ctx.tenantId, submittedByMembershipId: ctx.membershipId },
     include: {
-      task: { select: { id: true, title: true, description: true, status: true, priority: true, startDate: true, dueDate: true, workspaceProjectId: true, category: { select: { id: true, name: true } }, assigneeEmployee: { select: { displayName: true } } } },
+      task: { select: { id: true, title: true, description: true, status: true, priority: true, startDate: true, dueDate: true, workspaceProjectId: true, category: { select: { id: true, name: true, categoryColor: true } }, assigneeEmployee: { select: { displayName: true } } } },
       comments: { where: { authorMembershipId: { not: ctx.membershipId } }, select: { id: true } }
     },
     orderBy: [{ status: 'asc' }, { submittedAt: 'desc' }]
@@ -1731,7 +1739,7 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext) => {
         },
         workCategories: {
           where: { archivedAt: null },
-          select: { id: true, name: true },
+          select: { id: true, name: true, categoryColor: true },
           orderBy: { name: 'asc' }
         }
       },
@@ -2305,7 +2313,7 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
         },
         workCategories: {
           where: { archivedAt: null },
-          select: { id: true, name: true },
+          select: { id: true, name: true, categoryColor: true },
           orderBy: { name: 'asc' }
         }
       },
@@ -2387,7 +2395,7 @@ export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, 
         members: { where: { removedAt: null }, select: { employeeId: true } },
         workCategories: {
           where: { archivedAt: null },
-          select: { id: true, name: true },
+          select: { id: true, name: true, categoryColor: true },
           orderBy: { name: 'asc' }
         }
       },

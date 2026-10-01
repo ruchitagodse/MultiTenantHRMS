@@ -40,6 +40,7 @@ import {
 type CategorySummary = {
   id: string;
   name: string;
+  categoryColor?: string;
   categoryType: 'presales' | 'work';
   description: string | null;
   shareWithDirectReports: boolean;
@@ -106,6 +107,7 @@ type TaskBase = {
   category: {
     id: string;
     name: string;
+    categoryColor?: string;
   } | null;
   assignee: {
     membershipId: string;
@@ -2699,7 +2701,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       {filteredCategories.map((category) => (
                         <tr key={category.id} className="border-t border-[color:var(--border)]">
                           <td className="px-5 py-4">
-                            <p className="font-semibold text-slate-900">{category.name}</p>
+                            <p className="flex items-center gap-2 font-semibold text-slate-900"><span className="h-3 w-3 rounded-full border border-slate-300" style={{ backgroundColor: category.categoryColor ?? '#ffffff' }} aria-hidden="true" />{category.name}</p>
                           </td>
                           <td className="max-w-96 px-5 py-4 leading-6 text-[color:var(--text-muted)]">
                             {category.description || 'No description'}
@@ -2856,6 +2858,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                               ? 'border-[color:var(--border)] border-b-4 border-b-[color:var(--brand)] bg-white'
                               : 'border-[color:var(--border)] bg-white hover:bg-slate-50'
                           } border-l-4 ${ribbonStyles.borderClass}`}
+                          style={{ backgroundColor: task.category?.categoryColor && task.category.categoryColor !== '#ffffff' ? `color-mix(in srgb, ${task.category.categoryColor} 14%, white)` : '#ffffff' }}
                         >
                           {/* Diagonal Ribbon for Priority */}
                           <div className="absolute top-0 right-0 h-24 w-20 overflow-hidden pointer-events-none">
@@ -2913,7 +2916,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                 </span>
                               ) : null}
                               <span className="text-[color:var(--text-muted)]">{taskProject ? `${taskProject.projectCode} | ${taskProject.name}` : 'No project'}</span>
-                              <span className="text-[color:var(--text-muted)]">{task.category?.name ?? 'No activity'}</span>
+                              <span className="inline-flex items-center gap-1.5 text-[color:var(--text-muted)]"><span className="h-2.5 w-2.5 rounded-full border border-slate-300" style={{ backgroundColor: task.category?.categoryColor ?? '#ffffff' }} aria-hidden="true" />{task.category?.name ?? 'No activity'}</span>
                             </div>
                             <span className={`text-[color:var(--text-muted)] ${isOverdue ? 'text-red-500 font-semibold' : ''}`}>
                               {friendlyDue}

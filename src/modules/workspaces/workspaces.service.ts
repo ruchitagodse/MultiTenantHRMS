@@ -700,7 +700,7 @@ export const updateWorkspaceProjectMember = async (projectId: string, memberId: 
 export const removeWorkspaceProjectMember = async (projectId: string, memberId: string, ctx: TenantScopedSession) => { const project = await getManagedProject(projectId, ctx, true); const member = await prisma.workspaceProjectMember.findFirst({ where: { id: memberId, projectId, tenantId: ctx.tenantId, removedAt: null } }); if (!member) throw new NotFoundError('Project member'); if (member.employeeId === project.managerEmployeeId) throw new ConflictError('Project manager cannot be removed'); return prisma.workspaceProjectMember.update({ where: { id: memberId }, data: { removedAt: new Date(), removedByMembershipId: ctx.membershipId } }); };
 
 
-const categoryInput = z.object({ name: z.string().trim().min(2).max(180), categoryType: z.nativeEnum(WorkCategoryType).default(WorkCategoryType.work), description: nullableText(5000), shareWithDirectReports: z.boolean().optional() });
+const categoryInput = z.object({ name: z.string().trim().min(2).max(180), categoryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).default('#ffffff'), categoryType: z.nativeEnum(WorkCategoryType).default(WorkCategoryType.work), description: nullableText(5000), shareWithDirectReports: z.boolean().optional() });
 const copyCategoriesInput = z.object({ sourceProjectId: z.string().min(1), categoryIds: z.array(z.string().min(1)).min(1).max(100) });
 
 export const copyWorkspaceProjectCategories = async (projectId: string, input: unknown, ctx: TenantScopedSession) => {
@@ -720,7 +720,7 @@ export const copyWorkspaceProjectCategories = async (projectId: string, input: u
         id: { in: data.categoryIds },
         archivedAt: null
       },
-      select: { id: true, name: true, categoryType: true, description: true, shareWithDirectReports: true },
+      select: { id: true, name: true, categoryColor: true, categoryType: true, description: true, shareWithDirectReports: true },
       orderBy: { name: 'asc' }
     });
     const existingCategories = await tx.workCategory.findMany({
@@ -745,6 +745,7 @@ export const copyWorkspaceProjectCategories = async (projectId: string, input: u
           tenantId: ctx.tenantId,
           workspaceProjectId: projectId,
           name: category.name,
+          categoryColor: category.categoryColor,
           categoryType: category.categoryType,
           description: category.description,
           shareWithDirectReports: category.shareWithDirectReports,
@@ -762,7 +763,7 @@ export const createWorkspaceProjectCategory = async (projectId: string, input: u
   const canManageCategories = await getProjectCategoryManagerAccess(projectId, ctx); if (!canManageCategories) throw new ForbiddenError('Category management permission is required'); const project = await getManagedProject(projectId, ctx); const data = categoryInput.parse(input); const employee = await getEmployeeContext(ctx);
   const duplicate = await prisma.workCategory.findFirst({ where: { tenantId: ctx.tenantId, workspaceProjectId: project.id, name: { equals: data.name, mode: 'insensitive' } } });
   if (duplicate) throw new ConflictError('Category name already exists');
-  return prisma.workCategory.create({ data: { tenantId: ctx.tenantId, name: data.name, categoryType: data.categoryType, description: data.description ?? null, shareWithDirectReports: data.shareWithDirectReports ?? false, createdByMembershipId: ctx.membershipId, createdByEmployeeId: employee?.id ?? project.managerEmployeeId, workspaceProjectId: project.id } as never });
+  return prisma.workCategory.create({ data: { tenantId: ctx.tenantId, name: data.name, categoryColor: data.categoryColor, categoryType: data.categoryType, description: data.description ?? null, shareWithDirectReports: data.shareWithDirectReports ?? false, createdByMembershipId: ctx.membershipId, createdByEmployeeId: employee?.id ?? project.managerEmployeeId, workspaceProjectId: project.id } as never });
 };
 
 export const updateWorkspaceProjectCategory = async (projectId: string, categoryId: string, input: unknown, ctx: TenantScopedSession) => {

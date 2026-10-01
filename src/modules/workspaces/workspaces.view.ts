@@ -240,7 +240,8 @@ const memberTaskInclude = {
   category: {
     select: {
       id: true,
-      name: true
+      name: true,
+      categoryColor: true
     }
   },
   assigneeEmployee: {
@@ -262,7 +263,8 @@ const memberTaskDetailInclude = {
   category: {
     select: {
       id: true,
-      name: true
+      name: true,
+      categoryColor: true
     }
   },
   assigneeEmployee: {
@@ -636,6 +638,7 @@ const category = (
   return {
     id: item.id,
     name: item.name,
+    categoryColor: item.categoryColor,
     categoryType: item.categoryType,
     description: item.description,
     archivedAt: item.archivedAt?.toISOString() ?? null,
@@ -665,7 +668,7 @@ const projectTasks = (row: Awaited<ReturnType<typeof getWorkspaceProject>>): Wor
         estimatedMinutes: task.estimatedMinutes,
         completedAt: task.completedAt?.toISOString() ?? null,
         updatedAt: task.updatedAt.toISOString(),
-        category: { id: workCategory.id, name: workCategory.name, categoryType: workCategory.categoryType },
+        category: { id: workCategory.id, name: workCategory.name, categoryColor: workCategory.categoryColor, categoryType: workCategory.categoryType },
         assignee: {
           employeeId: task.assigneeEmployee?.id ?? '',
           displayName: task.assigneeEmployee?.displayName ?? 'Unassigned',
@@ -900,6 +903,7 @@ const getWorkspaceProjectCategoryRows = async (
     Array<{
       id: string;
       name: string;
+      category_color: string;
       category_type: 'presales' | 'work';
       description: string | null;
       task_count: bigint | number | string;
@@ -914,6 +918,7 @@ const getWorkspaceProjectCategoryRows = async (
     SELECT
       c.id,
       c.name,
+      c.category_color,
       c.category_type,
       c.description,
       c.archived_at,
@@ -931,13 +936,14 @@ const getWorkspaceProjectCategoryRows = async (
     WHERE c.tenant_id = ${tenantId}
       AND c.workspace_project_id = ${projectId}
       AND (${includeArchived} OR c.archived_at IS NULL)
-    GROUP BY c.id, c.name, c.category_type, c.description, c.archived_at
+    GROUP BY c.id, c.name, c.category_color, c.category_type, c.description, c.archived_at
     ORDER BY c.name ASC
   `);
 
   return rows.map((categoryRow) => ({
     id: categoryRow.id,
     name: categoryRow.name,
+    categoryColor: categoryRow.category_color,
     categoryType: categoryRow.category_type,
     description: categoryRow.description,
     archivedAt: categoryRow.archived_at

@@ -4008,6 +4008,7 @@ model WorkCategory {
   id                     String             @id @default(cuid())
   tenantId               String             @map("tenant_id")
   name                   String
+  categoryColor          String             @default("#ffffff") @map("category_color")
   categoryType           WorkCategoryType  @default(work) @map("category_type")
   description            String?
   shareWithDirectReports Boolean            @default(false) @map("share_with_direct_reports")
