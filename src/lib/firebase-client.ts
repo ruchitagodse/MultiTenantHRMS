@@ -120,12 +120,27 @@ export const getFirebaseFirestore = async () => {
   return getFirestore(app);
 };
 
-const getFirebaseMessagingServiceWorkerRegistration = async () => {
+export const getFirebaseMessagingServiceWorkerRegistration = async () => {
   if (!('serviceWorker' in navigator)) {
     return null;
   }
 
-  const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+  // Migrate clients that previously installed Firebase at the root scope.
+  const rootRegistration = await navigator.serviceWorker.getRegistration('/');
+  const rootWorkerUrls = [
+    rootRegistration?.active?.scriptURL,
+    rootRegistration?.waiting?.scriptURL,
+    rootRegistration?.installing?.scriptURL
+  ];
+  if (rootRegistration && rootWorkerUrls.some((url) => url?.endsWith('/firebase-messaging-sw.js'))) {
+    await rootRegistration.unregister();
+  }
+
+  // Keep Firebase Messaging out of the root scope owned by next-pwa's /sw.js.
+  // A second root-scoped registration can replace the application service worker.
+  const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js', {
+    scope: '/firebase-messaging/'
+  });
   if (registration.active) {
     return registration;
   }
@@ -146,7 +161,7 @@ const getFirebaseMessagingServiceWorkerRegistration = async () => {
     });
   }
 
-  return navigator.serviceWorker.ready;
+  return registration;
 };
 
 export const getFirebaseMessagingToken = async () => {

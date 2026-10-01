@@ -11,6 +11,7 @@ import {
 } from '@/components/ess/ess-attendance-status-context';
 import { TenantDateTimeFormatProvider } from '@/components/shared/tenant-date-time-format-provider';
 import { UnifiedShell } from '@/components/shared/unified-shell';
+import { getFirebaseMessagingServiceWorkerRegistration } from '@/lib/firebase-client';
 
 type EssShellProps = {
   user: {
@@ -244,7 +245,13 @@ function EssFloatingEndBreakButton() {
     : 0;
 
   useEffect(() => {
-    if (!activeBreak || elapsedMinutes < 60 || Notification.permission !== 'granted') {
+    if (
+      !activeBreak ||
+      elapsedMinutes < 60 ||
+      !('Notification' in window) ||
+      Notification.permission !== 'granted' ||
+      !('serviceWorker' in navigator)
+    ) {
       return;
     }
 
@@ -253,19 +260,19 @@ function EssFloatingEndBreakButton() {
     }
 
     breakNotificationRef.current = activeBreak.id;
-    const notification = new Notification('Break still active', {
-      body: 'Your break has crossed 1 hour. Please end it if you are back.',
-      icon: '/icons/icon-192x192.png',
-      data: {
-        actionUrl: '/ess/attendance'
-      }
-    });
+    void getFirebaseMessagingServiceWorkerRegistration()
+      .then((registration) => {
+        if (!registration) {
+          return;
+        }
 
-    notification.onclick = () => {
-      window.focus();
-      window.location.assign('/ess/attendance');
-      notification.close();
-    };
+        return registration.showNotification('Break still active', {
+          body: 'Your break has crossed 1 hour. Please end it if you are back.',
+          icon: '/icons/icon-192x192.png',
+          data: { actionUrl: '/ess/attendance' }
+        });
+      })
+      .catch(() => undefined);
   }, [activeBreak, elapsedMinutes]);
 
   if (!activeBreak) {
