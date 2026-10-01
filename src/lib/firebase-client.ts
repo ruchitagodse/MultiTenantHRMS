@@ -5,12 +5,14 @@ import {
   type AuthCredential,
   fetchSignInMethodsForEmail,
   getAuth,
+  getRedirectResult,
   GoogleAuthProvider,
   linkWithCredential,
   linkWithPopup,
   OAuthProvider,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut
 } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
@@ -56,6 +58,19 @@ const getErrorEmail = (error: unknown) =>
     'string'
     ? (error as { customData: { email: string } }).customData.email
     : null;
+
+const shouldUseRedirectAuth = () => {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
+  const isAppleMobile = /iPhone|iPad|iPod/i.test(window.navigator.userAgent);
+
+  return isStandalone || isAppleMobile;
+};
 
 export class ProviderAccountCollisionError extends Error {
   readonly provider: TenantProvider;
@@ -226,8 +241,15 @@ export const signInWithTenantPassword = async (
 
 export const signInWithGoogleProvider = async () => {
   const auth = await getFirebaseAuth();
+  const provider = getProviderForTenant('google');
+
+  if (shouldUseRedirectAuth()) {
+    await signInWithRedirect(auth, provider);
+    return null;
+  }
+
   try {
-    const credentials = await signInWithPopup(auth, getProviderForTenant('google'));
+    const credentials = await signInWithPopup(auth, provider);
 
     return await credentials.user.getIdToken();
   } catch (error) {
@@ -246,8 +268,15 @@ export const signInWithGoogleProvider = async () => {
 
 export const signInWithMicrosoftProvider = async () => {
   const auth = await getFirebaseAuth();
+  const provider = getProviderForTenant('microsoft');
+
+  if (shouldUseRedirectAuth()) {
+    await signInWithRedirect(auth, provider);
+    return null;
+  }
+
   try {
-    const credentials = await signInWithPopup(auth, getProviderForTenant('microsoft'));
+    const credentials = await signInWithPopup(auth, provider);
 
     return await credentials.user.getIdToken();
   } catch (error) {
@@ -262,6 +291,13 @@ export const signInWithMicrosoftProvider = async () => {
       : [];
     throw new ProviderAccountCollisionError('microsoft', email, signInMethods, credential);
   }
+};
+
+export const getFirebaseRedirectIdToken = async () => {
+  const auth = await getFirebaseAuth();
+  const result = await getRedirectResult(auth);
+
+  return result ? result.user.getIdToken() : null;
 };
 
 export const linkTenantProviderForCurrentUser = async (

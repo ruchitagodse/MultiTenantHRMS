@@ -6,6 +6,7 @@ import type { CSSProperties } from 'react';
 import { useCallback, useEffect, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import {
+  getFirebaseRedirectIdToken,
   linkTenantProviderCredentialForCurrentUser,
   ProviderAccountCollisionError,
   signInWithGoogleProvider,
@@ -233,6 +234,35 @@ export function HomePortal({
   }, [refreshSession]);
 
   useEffect(() => {
+    let cancelled = false;
+
+    void getFirebaseRedirectIdToken()
+      .then(async (idToken) => {
+        if (!idToken || cancelled) {
+          return;
+        }
+
+        const data = await apiRequest<SessionResponse>('/api/auth/tenant/login', {
+          method: 'POST',
+          body: JSON.stringify({ idToken })
+        });
+
+        if (!cancelled) {
+          continueWithSession(data);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          setTenantError(formatTenantAuthError(error));
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [continueWithSession, formatTenantAuthError]);
+
+  useEffect(() => {
     setHostLabel(window.location.host);
     setHostname(window.location.hostname);
   }, []);
@@ -276,6 +306,10 @@ export function HomePortal({
           provider === 'google'
             ? await signInWithGoogleProvider()
             : await signInWithMicrosoftProvider();
+
+        if (!idToken) {
+          return;
+        }
 
         const data = await apiRequest<SessionResponse>('/api/auth/tenant/login', {
           method: 'POST',
