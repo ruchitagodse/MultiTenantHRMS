@@ -13,7 +13,6 @@ import {
   useTransition
 } from 'react';
 import { AssetImportPanel } from '@/components/tenant/asset-import-panel';
-import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import {
@@ -587,14 +586,6 @@ const useFilePreviews = (files: File[]) => {
 
 export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps) {
   const { settings: dateDisplaySettings } = useTenantDateTimeFormat();
-  const AssetDateAssist = ({ value }: { value: string | null | undefined }) => (
-    <DateInputAssist
-      mode="date"
-      value={value}
-      settings={dateDisplaySettings}
-      showValue={false}
-    />
-  );
   const PAGE_SIZE_OPTIONS = [10, 30, 50] as const;
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const [assets, setAssets] = useState<Asset[]>(initialResponse?.assets ?? []);
@@ -623,6 +614,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
   const [editingSpaceAllocationId, setEditingSpaceAllocationId] = useState<string | null>(null);
   const [editingSpaceId, setEditingSpaceId] = useState<string | null>(null);
   const [assignmentTarget, setAssignmentTarget] = useState<DrawerAssignmentTarget>('individual');
+  const [assignableToEmployee, setAssignableToEmployee] = useState(true);
   const [selectedDrawerSpaceId, setSelectedDrawerSpaceId] = useState('');
   const [newSpaceName, setNewSpaceName] = useState('');
   const [newSpaceCode, setNewSpaceCode] = useState('');
@@ -989,7 +981,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       setLifecycleStatusNotes(event.target.value);
                     }}
                     className="control-input min-h-20"
-                    placeholder="Optional status update notes"
+                    placeholder="e.g. Asset inspected and returned to available stock"
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1053,7 +1045,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     }}
                     className={`control-input ${lifecycleEntryErrors.maintenance.eventDate ? 'border-red-500 focus:border-red-500' : ''}`}
                   />
-                  <AssetDateAssist value={maintenanceDate} />
                   {lifecycleEntryErrors.maintenance.eventDate ? (
                     <span className="text-xs text-red-600">{lifecycleEntryErrors.maintenance.eventDate}</span>
                   ) : null}
@@ -1236,7 +1227,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     }}
                     className={`control-input ${lifecycleEntryErrors.disposal.disposalDate ? 'border-red-500 focus:border-red-500' : ''}`}
                   />
-                  <AssetDateAssist value={disposalDate} />
                   {lifecycleEntryErrors.disposal.disposalDate ? (
                     <span className="text-xs text-red-600">{lifecycleEntryErrors.disposal.disposalDate}</span>
                   ) : null}
@@ -1253,7 +1243,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       clearLifecycleEntryError('disposal', 'disposalMethod');
                     }}
                     className={`control-input ${lifecycleEntryErrors.disposal.disposalMethod ? 'border-red-500 focus:border-red-500' : ''}`}
-                    placeholder="Sale, scrap, recycling, etc."
+                      placeholder="e.g. Sale, scrap, recycling"
                   />
                   {lifecycleEntryErrors.disposal.disposalMethod ? (
                     <span className="text-xs text-red-600">{lifecycleEntryErrors.disposal.disposalMethod}</span>
@@ -1271,7 +1261,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       clearLifecycleEntryError('disposal', 'disposalReason');
                     }}
                     className={`control-input ${lifecycleEntryErrors.disposal.disposalReason ? 'border-red-500 focus:border-red-500' : ''}`}
-                    placeholder="Reason for disposal"
+                  placeholder="e.g. Beyond economical repair"
                   />
                   {lifecycleEntryErrors.disposal.disposalReason ? (
                     <span className="text-xs text-red-600">{lifecycleEntryErrors.disposal.disposalReason}</span>
@@ -1285,7 +1275,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       setDisposalRemarks(event.target.value);
                     }}
                     className="control-input min-h-20"
-                    placeholder="Optional disposal remarks"
+                  placeholder="e.g. Approved for disposal by Finance"
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -1725,6 +1715,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setEditingSpaceAllocationId(null);
     setEditingSpaceId(null);
     setAssignmentTarget('individual');
+    setAssignableToEmployee(true);
     setSelectedDrawerSpaceId('');
     setAssetName('');
     setAssetTag('');
@@ -1828,6 +1819,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       setEditingSpaceAllocationId(asset.currentSpaceAllocation?.id ?? null);
       setEditingSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? null);
       setAssignmentTarget(asset.currentSpaceAllocation ? 'common_space' : 'individual');
+      setAssignableToEmployee(asset.assignableToEmployee);
       setSelectedDrawerSpaceId(asset.currentSpaceAllocation?.assetSpace.id ?? '');
       setAssetName(asset.assetName);
       setAssetTag(asset.assetTag ?? asset.assetCode);
@@ -1978,6 +1970,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         formData.set('conditionStatus', conditionStatus);
         formData.set('orderNumber', orderNumber);
         formData.set('remarks', remarks);
+        formData.set('assignableToEmployee', String(assignableToEmployee));
         formData.set('description', description);
         formData.set('status', status);
         if (procuredOn) {
@@ -4279,7 +4272,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     setNewSpaceName(event.target.value);
                   }}
                   className="control-input"
-                  placeholder="Meeting Room"
+                placeholder="e.g. Meeting Room"
                 />
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -4290,7 +4283,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     setNewSpaceCode(event.target.value);
                   }}
                   className="control-input"
-                  placeholder="MEETING_ROOM"
+                placeholder="e.g. MEETING_ROOM"
                 />
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -4301,7 +4294,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     setNewSpaceDescription(event.target.value);
                   }}
                   className="control-input min-h-24"
-                  placeholder="Optional notes about this shared space."
+                placeholder="e.g. Shared equipment for the meeting room"
                 />
               </label>
               <div className="flex flex-wrap gap-3">
@@ -4396,7 +4389,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       setAssetName(event.target.value);
                     }}
                     className="control-input"
-                    placeholder="MacBook Pro 14"
+                    placeholder="e.g. MacBook Pro 14"
                   />
                 </label>
                 <div className="grid gap-4 min-w-0">
@@ -4439,7 +4432,109 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       value={assetTag}
                       className="control-input cursor-not-allowed bg-slate-50"
                       disabled
-                      placeholder="Select a category"
+                      placeholder="e.g. Mouse"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border-soft)] p-4">
+                <div>
+                  <p className="text-sm font-semibold text-slate-900">Allocation readiness</p>
+                  <p className="text-xs text-[color:var(--text-muted)]">
+                    Decide whether this asset can be issued to an employee or held in a common space.
+                  </p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <FormLabel required>Assignment flow</FormLabel>
+                    <select
+                      value={assignmentTarget}
+                      onChange={(event) => {
+                        const nextTarget = event.target.value as DrawerAssignmentTarget;
+                        setAssignmentTarget(nextTarget);
+                        if (nextTarget === 'common_space' && !editingSpaceAllocationId) {
+                          setStatus('available');
+                        }
+                      }}
+                      className="control-input"
+                    >
+                      <option value="individual">Individual allocation</option>
+                      <option value="common_space">Common space allocation</option>
+                    </select>
+                  </label>
+                  {assignmentTarget === 'common_space' ? (
+                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                      Common space
+                      <select
+                        value={selectedDrawerSpaceId}
+                        onChange={(event) => {
+                          setSelectedDrawerSpaceId(event.target.value);
+                        }}
+                        className="control-input"
+                      >
+                        <option value="">Select common space</option>
+                        {activeAssetSpaces.map((space) => (
+                          <option key={space.id} value={space.id}>
+                            {space.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-[color:var(--border)] px-3 py-2 text-sm text-[color:var(--text-muted)]">
+                      Asset will stay ready for employee-level allocation flow.
+                    </div>
+                  )}
+                </div>
+                <label className="flex items-start gap-3 rounded-xl border border-[color:var(--border-soft)] p-4 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={assignableToEmployee}
+                    onChange={(event) => {
+                      setAssignableToEmployee(event.target.checked);
+                    }}
+                    className="mt-0.5 h-4 w-4 accent-[color:var(--brand)]"
+                  />
+                  <span>
+                    <span className="block font-medium text-slate-900">
+                      Eligible for employee allocation
+                    </span>
+                    <span className="mt-1 block text-xs text-[color:var(--text-muted)]">
+                      Allow this asset to appear in the employee allocation picker.
+                    </span>
+                  </span>
+                </label>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Status
+                    <select
+                      value={status}
+                      onChange={(event) => {
+                        setStatus(event.target.value as AssetStatus);
+                      }}
+                      className="control-input"
+                    >
+                      <option value="available">Available</option>
+                      <option value="allocated">Allocated</option>
+                      <option value="under_maintenance">Under maintenance</option>
+                      <option value="retired">Retired</option>
+                      <option value="disposed">Disposed</option>
+                    </select>
+                  </label>
+                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    Procured on
+                    <FormattedDateInput
+                      value={procuredOn}
+                      onChange={(event) => {
+                        setProcuredOn(event.target.value);
+                      }}
+                      className="control-input mt-4"
+                      placeholder={
+                        dateDisplaySettings.dateFormat === 'mm-dd-yyyy'
+                          ? 'e.g. 03-24-2026'
+                          : 'e.g. 24-03-2026'
+                      }
                     />
                   </label>
                 </div>
@@ -4454,7 +4549,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       setItemType(event.target.value);
                     }}
                     className="control-input"
-                    placeholder="Electronic Item"
+                    placeholder="e.g. Electronic Item"
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -4465,7 +4560,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       setSerialNumber(event.target.value);
                     }}
                     className="control-input"
-                    placeholder="SN123456789"
+                    placeholder="e.g. SN123456789"
                   />
                 </label>
               </div>
@@ -4497,7 +4592,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       setManufacturer(event.target.value);
                     }}
                     className="control-input"
-                    placeholder="Dell"
+                    placeholder="e.g. Dell"
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -4508,7 +4603,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       setModel(event.target.value);
                     }}
                     className="control-input"
-                    placeholder="Latitude"
+                    placeholder="e.g. Latitude"
                   />
                 </label>
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -4519,7 +4614,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       setColor(event.target.value);
                     }}
                     className="control-input"
-                    placeholder="Silver"
+                    placeholder="e.g. Silver"
                   />
                 </label>
               </div>
@@ -4552,7 +4647,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       setContents(event.target.value);
                     }}
                     className="control-input"
-                    placeholder="Power cable, adapter, sleeve"
+                    placeholder="e.g. Power cable, adapter, sleeve"
                   />
                 </label>
               </div>
@@ -4566,7 +4661,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       setOrderNumber(event.target.value);
                     }}
                     className="control-input"
-                    placeholder="PO-2026-0142"
+                    placeholder="e.g. PO-2026-0142"
                   />
                 </label>
                 <div className="rounded-xl border border-dashed border-[color:var(--border)] px-4 py-3 text-sm text-[color:var(--text-muted)]">
@@ -4602,7 +4697,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         setPurchaseOrRentalPrice(event.target.value);
                       }}
                       className="control-input"
-                      placeholder="0.00"
+                      placeholder="e.g. 0.00"
                     />
                   </label>
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -4616,7 +4711,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         setWarrantyCost(event.target.value);
                       }}
                       className="control-input"
-                      placeholder="0.00"
+                      placeholder="e.g. 0.00"
                     />
                   </label>
                 </div>
@@ -4665,7 +4760,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                       }}
                       className="control-input"
                     />
-                    <AssetDateAssist value={warrantyDueDate} />
                   </label>
                 ) : null}
               </div>
@@ -4741,7 +4835,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         }}
                         className="control-input"
                       />
-                      <AssetDateAssist value={rentalStartDate} />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>End Date</FormLabel>
@@ -4752,7 +4845,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         }}
                         className="control-input"
                       />
-                      <AssetDateAssist value={rentalEndDate} />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                       <FormLabel required>Rental Amount</FormLabel>
@@ -4765,7 +4857,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           setRentalAmount(event.target.value);
                         }}
                         className="control-input"
-                        placeholder="0.00"
+                        placeholder="e.g. 0.00"
                       />
                     </label>
                   </div>
@@ -4879,7 +4971,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         }}
                         className="control-input"
                       />
-                      <AssetDateAssist value={amcStartDate} />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                       <FormLabel required>End Date</FormLabel>
@@ -4890,7 +4981,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                         }}
                         className="control-input"
                       />
-                      <AssetDateAssist value={amcEndDate} />
                     </label>
                     <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                       <FormLabel required>AMC Amount</FormLabel>
@@ -4903,7 +4993,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                           setAmcAmount(event.target.value);
                         }}
                         className="control-input"
-                        placeholder="0.00"
+                        placeholder="e.g. 0.00"
                       />
                     </label>
                   </div>
@@ -4946,79 +5036,6 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 ) : null}
               </div>
 
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  <FormLabel required>Assignment flow</FormLabel>
-                  <select
-                    value={assignmentTarget}
-                    onChange={(event) => {
-                      const nextTarget = event.target.value as DrawerAssignmentTarget;
-                      setAssignmentTarget(nextTarget);
-                      if (nextTarget === 'common_space' && !editingSpaceAllocationId) {
-                        setStatus('available');
-                      }
-                    }}
-                    className="control-input"
-                  >
-                    <option value="individual">Individual allocation</option>
-                    <option value="common_space">Common space allocation</option>
-                  </select>
-                </label>
-                {assignmentTarget === 'common_space' ? (
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Common space
-                    <select
-                      value={selectedDrawerSpaceId}
-                      onChange={(event) => {
-                        setSelectedDrawerSpaceId(event.target.value);
-                      }}
-                      className="control-input"
-                    >
-                      <option value="">Select common space</option>
-                      {activeAssetSpaces.map((space) => (
-                        <option key={space.id} value={space.id}>
-                          {space.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-[color:var(--border)] px-3 py-2 text-sm text-[color:var(--text-muted)]">
-                    Asset will stay ready for employee-level allocation flow.
-                  </div>
-                )}
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Status
-                  <select
-                    value={status}
-                    onChange={(event) => {
-                      setStatus(event.target.value as AssetStatus);
-                    }}
-                    className="control-input"
-                  >
-                    <option value="available">Available</option>
-                    <option value="allocated">Allocated</option>
-                    <option value="under_maintenance">Under maintenance</option>
-                    <option value="retired">Retired</option>
-                    <option value="disposed">Disposed</option>
-                  </select>
-                </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                  Procured on
-                  <FormattedDateInput
-                                        value={procuredOn}
-                    onChange={(event) => {
-                      setProcuredOn(event.target.value);
-                    }}
-                    className="control-input"
-                  />
-                  <AssetDateAssist value={procuredOn} />
-                </label>
-              </div>
-
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Asset Specifications
                 <textarea
@@ -5027,7 +5044,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     setSpecifications(event.target.value);
                   }}
                   className="control-input min-h-24"
-                  placeholder="Key technical specifications for this asset."
+                  placeholder="e.g. 16GB RAM, 512GB SSD, wireless keyboard"
                 />
               </label>
 
@@ -5039,7 +5056,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     setRemarks(event.target.value);
                   }}
                   className="control-input min-h-24"
-                  placeholder="Free-form notes about this asset."
+                  placeholder="e.g. Purchased for the design team"
                 />
               </label>
 
@@ -5051,7 +5068,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                     setDescription(event.target.value);
                   }}
                   className="control-input min-h-24"
-                  placeholder="Optional notes for this asset."
+                  placeholder="e.g. Keep the original adapter with the asset"
                 />
               </label>
 

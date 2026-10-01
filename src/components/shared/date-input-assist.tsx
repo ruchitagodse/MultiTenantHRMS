@@ -51,7 +51,7 @@ export function DateInputAssist({
       {mode === 'datetime' && timezone ? (
         <p>Displayed in {timezone}</p>
       ) : null}
-      <p>Format: {formatLabel}</p>
+      <p>{formatLabel}</p>
       {showValue && valueLabel ? (
         <p className="font-semibold text-[color:var(--brand-strong)]">Value: {valueLabel}</p>
       ) : null}
