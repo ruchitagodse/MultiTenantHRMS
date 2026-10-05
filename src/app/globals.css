@@ -544,6 +544,17 @@ textarea {
   .employee-accrual-history-card summary::-webkit-details-marker {
     display: none;
   }
+
+  .employee-leave-balance-table .employee-leave-balance-bucket-sticky {
+    position: sticky;
+    left: 0;
+    z-index: 10;
+    box-shadow: 8px 0 12px -12px rgba(15, 23, 42, 0.45);
+  }
+
+  .employee-leave-balance-table thead .employee-leave-balance-bucket-sticky {
+    z-index: 20;
+  }
 }
 
 @keyframes app-route-progress-slide {

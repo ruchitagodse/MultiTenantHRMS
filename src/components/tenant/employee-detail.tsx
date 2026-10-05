@@ -5772,10 +5772,10 @@ function LeaveTab({
             </div>
 
             <div className="overflow-x-auto rounded-[var(--radius-lg)] border border-[color:var(--border)]">
-              <table className="min-w-[1180px] border-separate border-spacing-0">
+              <table className="employee-leave-balance-table min-w-[1180px] border-separate border-spacing-0">
                 <thead>
                   <tr>
-                    <th className="border-b border-[color:var(--border)] bg-slate-100 px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-900">
+                    <th className="employee-leave-balance-bucket-sticky border-b border-[color:var(--border)] bg-slate-100 px-4 py-3 text-left text-xs font-semibold uppercase tracking-[0.18em] text-slate-900">
                       Bucket
                     </th>
                     <th className="border-b border-[color:var(--border)] bg-emerald-900 px-4 py-3 text-right text-xs font-semibold uppercase tracking-[0.18em] text-white">
@@ -5813,7 +5813,7 @@ function LeaveTab({
                 <tbody>
                   {balanceSummaryRows.map((row) => (
                     <tr key={row.id} className={row.isTotal ? 'bg-slate-100 font-semibold' : 'bg-white'}>
-                      <td className="border-b border-[color:var(--border)] px-4 py-3 text-sm text-slate-900">
+                      <td className={`employee-leave-balance-bucket-sticky border-b border-[color:var(--border)] px-4 py-3 text-sm text-slate-900 ${row.isTotal ? 'bg-slate-100' : 'bg-white'}`}>
                         {row.label}
                       </td>
                       <td className="border-b border-[color:var(--border)] px-4 py-3 text-right text-sm text-slate-900">
