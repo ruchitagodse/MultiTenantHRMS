@@ -1065,6 +1065,84 @@ export const previewTenantAccrualRefresh = async (
   };
 };
 
+export const getTenantAccrualHistory = async (
+  tenantId: string,
+  ctx: LeaveSettingsContext,
+  limit = 24
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+  const policy = await getEffectiveLeavePolicy(tenantId);
+  const now = new Date();
+  const currentYear = now.getUTCFullYear();
+  const currentMonth = now.getUTCMonth() + 1;
+  const financialYearStartYear = currentMonth >= policy.accrualYearStartMonth
+    ? currentYear
+    : currentYear - 1;
+  const financialYearEndYear = financialYearStartYear + 1;
+  const startMonthKey = `${financialYearStartYear}-${String(policy.accrualYearStartMonth).padStart(2, '0')}`;
+  const endMonthKey = `${financialYearEndYear}-${String(policy.accrualYearStartMonth).padStart(2, '0')}`;
+
+  const summaries = await prisma.leaveAccrualRun.groupBy({
+    by: ['accrualMonthKey'],
+    where: {
+      tenantId,
+      accrualMonthKey: { gte: startMonthKey, lt: endMonthKey }
+    },
+    _count: { _all: true },
+    _sum: { amount: true },
+    orderBy: { accrualMonthKey: 'desc' },
+    take: Math.max(1, Math.min(limit, 60))
+  });
+
+  return {
+    financialYear: `${financialYearStartYear}-${String(financialYearEndYear).slice(-2)}`,
+    startMonthKey,
+    endMonthKey,
+    months: summaries.map((summary) => ({
+      accrualMonthKey: summary.accrualMonthKey,
+      accrualCount: summary._count._all,
+      totalAmount: Number(summary._sum.amount ?? 0)
+    }))
+  };
+};
+
+export const getTenantAccrualMonthDetails = async (
+  tenantId: string,
+  ctx: LeaveSettingsContext,
+  accrualMonthKey: string
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(tenantId, ctx);
+  parseAccrualMonthKey(accrualMonthKey);
+
+  const runs = await prisma.leaveAccrualRun.findMany({
+    where: { tenantId, accrualMonthKey },
+    orderBy: { processedAt: 'desc' },
+    select: {
+      amount: true,
+      status: true,
+      processedAt: true,
+      employee: { select: { id: true, displayName: true, employeeCode: true } },
+      bucket: { select: { name: true, code: true } }
+    }
+  });
+
+  return {
+    accrualMonthKey,
+    rows: runs.map((run) => ({
+      employeeId: run.employee.id,
+      displayName: run.employee.displayName,
+      employeeCode: run.employee.employeeCode,
+      bucketName: run.bucket?.name ?? 'Leave',
+      bucketCode: run.bucket?.code ?? '-',
+      amount: Number(run.amount),
+      status: run.status,
+      processedAt: run.processedAt.toISOString()
+    }))
+  };
+};
+
 export const runEmployeeAccrualForMonth = async (
   tenantId: string,
   ctx: LeaveSettingsContext,
