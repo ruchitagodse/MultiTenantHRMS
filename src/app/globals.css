@@ -450,6 +450,100 @@ textarea {
     border-color: var(--brand);
     color: var(--brand-deep);
   }
+
+  .employee-detail-content {
+    width: min(100%, 900px);
+    margin-inline: auto;
+  }
+
+  .employee-detail-tabs {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .employee-detail-tabs > div {
+    min-width: max-content;
+  }
+
+  .employee-detail-card {
+    border-radius: 1rem;
+    padding: 1.25rem;
+  }
+
+  .employee-detail-content > .surface-card {
+    border-radius: 1rem;
+    padding: 1.25rem;
+  }
+
+  .employee-detail-content > .surface-card h2 {
+    font-size: 1.125rem;
+    line-height: 1.5rem;
+  }
+
+  .employee-detail-card h2 {
+    font-size: 1.125rem;
+    line-height: 1.5rem;
+  }
+
+  .employee-detail-card > div:last-child {
+    margin-top: 1.25rem;
+  }
+
+  .employee-detail-subcard {
+    border: 1px solid var(--border);
+    border-radius: 0.875rem;
+    background: var(--surface-muted);
+    padding: 1rem;
+  }
+
+  .employee-detail-subcard-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+  }
+
+  .employee-detail-subcard-header .btn-secondary {
+    border-radius: 999px;
+    padding: 0.45rem 0.8rem;
+    font-size: 0.75rem;
+  }
+
+  .employee-detail-subcard + .employee-detail-subcard {
+    margin-top: 0.875rem;
+  }
+
+  .employee-detail-page fieldset:disabled .control-input,
+  .employee-detail-page fieldset:disabled textarea,
+  .employee-detail-page fieldset:disabled select {
+    color: var(--text);
+    -webkit-text-fill-color: var(--text);
+    opacity: 1;
+    background: transparent;
+    border-color: transparent;
+    padding-inline: 0;
+    cursor: not-allowed;
+  }
+
+  .employee-detail-page fieldset:disabled {
+    cursor: not-allowed;
+  }
+
+  .employee-detail-page fieldset:disabled label {
+    cursor: not-allowed;
+    gap: 0.25rem;
+  }
+
+  .employee-accrual-history-card {
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+    background: var(--surface-muted);
+    padding: 1rem;
+  }
+
+  .employee-accrual-history-card summary::-webkit-details-marker {
+    display: none;
+  }
 }
 
 @keyframes app-route-progress-slide {

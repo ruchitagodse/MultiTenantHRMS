@@ -2863,7 +2863,7 @@ export function EmployeeDetail({
   const activeTabState = tabState[activeTab];
 
   return (
-    <div className="space-y-6">
+    <div className="employee-detail-page space-y-6">
       <PageHeader
         title={employeeShell.displayName}
         subtitle=""
@@ -2953,7 +2953,7 @@ export function EmployeeDetail({
         </SectionCard>
       ) : null}
 
-      <div className="border-b border-[color:var(--border)]">
+      <div className="employee-detail-tabs border-b border-[color:var(--border)]">
         <div className="flex flex-wrap gap-6">
           {tabs.map((tab) => (
             <button
@@ -2978,6 +2978,7 @@ export function EmployeeDetail({
         </div>
       </div>
 
+      <div className="employee-detail-content">
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
 
       {activeTabState.loading ? (
@@ -2990,7 +2991,6 @@ export function EmployeeDetail({
         <GeneralTab
           error={tabState.general.error}
           form={generalForm}
-          isEditing={editingTabs.general}
           saving={savingSection === 'general'}
           onChange={(patch) => {
             setGeneralForm((current) => ({ ...current, ...patch }));
@@ -3616,6 +3616,7 @@ export function EmployeeDetail({
       {!activeTabState.loading && activeTab === 'assets' ? (
         <EmployeeAssetsTab employeeId={employeeId} />
       ) : null}
+      </div>
 
       {pending ? <p className="text-sm text-[color:var(--text-muted)]">Saving changes...</p> : null}
 
@@ -3644,7 +3645,6 @@ export function EmployeeDetail({
 type GeneralTabProps = {
   error: string | null;
   form: GeneralForm;
-  isEditing: boolean;
   saving: boolean;
   onChange: (patch: Partial<GeneralForm>) => void;
   onStartEdit: () => void;
@@ -3655,13 +3655,68 @@ type GeneralTabProps = {
 function GeneralTab({
   error,
   form,
-  isEditing,
   saving,
   onChange,
   onStartEdit,
   onCancelEdit,
   onSave
 }: GeneralTabProps) {
+  type GeneralCardKey = 'basic' | 'contact' | 'currentAddress' | 'commuteAddress' | 'references';
+  const [editingCards, setEditingCards] = useState<Record<GeneralCardKey, boolean>>({
+    basic: false,
+    contact: false,
+    currentAddress: false,
+    commuteAddress: false,
+    references: false
+  });
+
+  const startCardEdit = (card: GeneralCardKey) => {
+    onStartEdit();
+    setEditingCards((current) => ({ ...current, [card]: true }));
+  };
+
+  const resetEditingCards = () => {
+    setEditingCards({
+      basic: false,
+      contact: false,
+      currentAddress: false,
+      commuteAddress: false,
+      references: false
+    });
+  };
+
+  const cancelCardEdit = () => {
+    resetEditingCards();
+    onCancelEdit();
+  };
+
+  const saveCard = () => {
+    onSave();
+    resetEditingCards();
+  };
+
+  const cardActions = (card: GeneralCardKey) =>
+    renderEditModeActions({
+      isEditing: editingCards[card],
+      saving,
+      onStartEdit: () => { startCardEdit(card); },
+      onCancelEdit: cancelCardEdit
+    });
+
+  const cardSaveButton = (card: GeneralCardKey, label: string) =>
+    editingCards[card] ? (
+      <div className="mt-4 flex justify-end">
+        <button
+          type="button"
+          onClick={saveCard}
+          disabled={saving}
+          className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {saving ? 'Saving...' : label}
+        </button>
+      </div>
+    ) : null;
+
   const personalEmailError =
     form.personalEmail.trim() && !isValidEmailAddress(form.personalEmail)
       ? 'Invalid email'
@@ -3717,15 +3772,20 @@ function GeneralTab({
     <SectionCard
       title="Personal and contact info"
       description="Capture identity and contact data."
-      actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
+      className="employee-detail-card"
     >
       {renderTabFeedback(error)}
       <div className="relative">
         {renderSavingOverlay(saving, 'Saving general details...')}
-        {renderReadOnlyOverlay(isEditing, saving)}
-        <div className={getSectionInteractionClass(saving, isEditing)}>
-          <fieldset disabled={!isEditing || saving} className="space-y-4">
-            <div className="grid gap-4 md:grid-cols-[minmax(8rem,12rem)_minmax(0,1fr)_minmax(0,1fr)]">
+        <div className={getSectionInteractionClass(saving, true)}>
+          <fieldset disabled={saving} className="space-y-4">
+            <div className="employee-detail-subcard">
+              <div className="employee-detail-subcard-header">
+                <p className="text-sm font-semibold text-slate-900">Basic details</p>
+                {cardActions('basic')}
+              </div>
+              <fieldset disabled={!editingCards.basic || saving}>
+              <div className="mt-4 grid gap-4 md:grid-cols-[minmax(8rem,12rem)_minmax(0,1fr)_minmax(0,1fr)]">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
                 Salutation
                 <select
@@ -3753,7 +3813,7 @@ function GeneralTab({
                 </select>
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                First name <span className="text-red-600" aria-hidden="true">*</span>
+                <span>First name <span className="text-red-600" aria-hidden="true">*</span></span>
                 <input
                   required
                   value={form.firstName}
@@ -3763,7 +3823,7 @@ function GeneralTab({
                 />
               </label>
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Last name <span className="text-red-600" aria-hidden="true">*</span>
+                <span>Last name <span className="text-red-600" aria-hidden="true">*</span></span>
                 <input
                   required
                   value={form.lastName}
@@ -3772,11 +3832,20 @@ function GeneralTab({
                   placeholder="e.g. Kumar"
                 />
               </label>
+              </div>
+              {cardSaveButton('basic', 'Save basic details')}
+              </fieldset>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="employee-detail-subcard">
+              <div className="employee-detail-subcard-header">
+                <p className="text-sm font-semibold text-slate-900">Contact information</p>
+                {cardActions('contact')}
+              </div>
+              <fieldset disabled={!editingCards.contact || saving}>
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
               <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                Work email <span className="text-red-600" aria-hidden="true">*</span>
+                <span>Work email <span className="text-red-600" aria-hidden="true">*</span></span>
                 <input
                   required
                   type="email"
@@ -3835,11 +3904,18 @@ function GeneralTab({
                   <option value="prefer_not_to_say">Prefer not to say</option>
                 </select>
               </label>
+              </div>
+              {cardSaveButton('contact', 'Save contact information')}
+              </fieldset>
             </div>
 
           <div className="mt-4 space-y-6">
-            <div>
-              <p className="section-label">Current address</p>
+            <div className="employee-detail-subcard">
+              <div className="employee-detail-subcard-header">
+                <p className="section-label">Current address</p>
+                {cardActions('currentAddress')}
+              </div>
+              <fieldset disabled={!editingCards.currentAddress || saving}>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                   Street / house / apartment
@@ -3913,11 +3989,14 @@ function GeneralTab({
                   />
                 </label>
               </div>
+              {cardSaveButton('currentAddress', 'Save current address')}
+              </fieldset>
             </div>
 
-            <div>
+            <div className="employee-detail-subcard">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="section-label">Commute address</p>
+                <div className="flex items-center gap-3">
                 <label className="flex items-center gap-2 text-sm text-[color:var(--text-muted)]">
                   <input
                     type="checkbox"
@@ -3935,7 +4014,10 @@ function GeneralTab({
                   />
                   Same as current address
                 </label>
+                {cardActions('commuteAddress')}
+                </div>
               </div>
+              <fieldset disabled={!editingCards.commuteAddress || saving}>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
                   Street / house / apartment
@@ -4016,12 +4098,15 @@ function GeneralTab({
                   />
                 </label>
               </div>
+              {cardSaveButton('commuteAddress', 'Save commute address')}
+              </fieldset>
             </div>
 
-            <div>
+            <div className="employee-detail-subcard">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="section-label">Professional references</p>
-                {isEditing ? (
+                <div className="flex items-center gap-3">
+                {editingCards.references ? (
                   <button
                     type="button"
                     onClick={addProfessionalReference}
@@ -4030,7 +4115,10 @@ function GeneralTab({
                     Add reference
                   </button>
                 ) : null}
+                {cardActions('references')}
+                </div>
               </div>
+              <fieldset disabled={!editingCards.references || saving}>
               <div className="mt-3 space-y-4">
                 {form.professionalReferences.length === 0 ? (
                   <div className="rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/60 p-4 text-sm text-[color:var(--text-muted)]">
@@ -4046,7 +4134,7 @@ function GeneralTab({
                         <p className="text-sm font-semibold text-slate-900">
                           Reference {index + 1}
                         </p>
-                        {isEditing ? (
+                        {editingCards.references ? (
                           <button
                             type="button"
                             onClick={() => { removeProfessionalReference(index); }}
@@ -4124,22 +4212,12 @@ function GeneralTab({
                   ))
                 )}
               </div>
+              {cardSaveButton('references', 'Save references')}
+              </fieldset>
             </div>
           </div>
 
           </fieldset>
-          {isEditing ? (
-            <div className="mt-4 flex justify-end">
-              <button
-                type="button"
-                onClick={onSave}
-                disabled={saving}
-                className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {saving ? 'Saving...' : 'Save General'}
-              </button>
-            </div>
-          ) : null}
         </div>
       </div>
     </SectionCard>
@@ -6066,7 +6144,7 @@ function DocumentsTab({
 
                 <div className="mt-8 grid gap-4 md:grid-cols-2">
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Category <span className="text-red-600" aria-hidden="true">*</span>
+                  <span>Category <span className="text-red-600" aria-hidden="true">*</span></span>
                     <select
                       required
                       value={form.categoryId}
@@ -6090,7 +6168,7 @@ function DocumentsTab({
                     </select>
                   </label>
                   <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
-                    Title <span className="text-red-600" aria-hidden="true">*</span>
+                  <span>Title <span className="text-red-600" aria-hidden="true">*</span></span>
                     <input
                       required
                       value={form.title}
@@ -6133,7 +6211,7 @@ function DocumentsTab({
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
                       <p className="section-label">
-                        Attachments{formMode === 'create' ? <span className="text-red-600" aria-hidden="true"> *</span> : null}
+                  <span>Attachments{formMode === 'create' ? <span className="text-red-600" aria-hidden="true"> *</span> : null}</span>
                       </p>
                       <p className="mt-2 text-sm text-[color:var(--text-muted)]">
                         Add doc/img files to this document. You can remove a selected file before saving,

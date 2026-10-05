@@ -1,6 +1,8 @@
 export {
   createLeaveBucket,
   createLeaveType,
+  getTenantAccrualHistory,
+  getTenantAccrualMonthDetails,
   getLeaveSettings,
   listLeaveBuckets,
   listLeaveTypes,
