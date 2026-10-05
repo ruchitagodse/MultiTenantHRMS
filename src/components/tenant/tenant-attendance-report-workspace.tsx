@@ -35,6 +35,13 @@ const toCsvValue = (value: string | number | null | undefined) =>
 const formatNumber = (value: number) =>
   Number.isInteger(value) ? String(value) : value.toFixed(1);
 
+const formatMinutesAsHours = (minutes: number) => {
+  const safeMinutes = Math.max(0, Math.round(minutes));
+  const hours = Math.floor(safeMinutes / 60);
+  const remainingMinutes = safeMinutes % 60;
+  return `${hours}h ${String(remainingMinutes).padStart(2, '0')}m`;
+};
+
 const formatWorkMode = (workMode: AttendanceReportRow['cells'][number]['workMode']) => {
   if (workMode === 'wfo') {
     return 'Office';
@@ -219,6 +226,10 @@ const getDetailCellClassName = (
     return frozen ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 text-amber-800';
   }
 
+  if (option === 'totalWork' && cell.isTotalWorkExceeded) {
+    return frozen ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 text-amber-800';
+  }
+
   if (option === 'break' && cell.isLongBreak) {
     return frozen ? 'bg-slate-100 text-slate-500' : 'bg-rose-50 text-rose-700';
   }
@@ -377,7 +388,8 @@ export function TenantAttendanceReportWorkspace({
         'Absent',
         'Half day count',
         'LOP',
-        'Late marks'
+        'Late marks',
+        'Exceeded work hours'
       ],
       [
         'Employee Name',
@@ -403,7 +415,10 @@ export function TenantAttendanceReportWorkspace({
           option.key === 'attendance' ? formatNumber(row.summary.absent) : '',
           option.key === 'attendance' ? formatNumber(row.summary.halfDay) : '',
           option.key === 'attendance' ? row.summary.lop : '',
-          option.key === 'attendance' ? row.summary.lateMarkCount : ''
+          option.key === 'attendance' ? row.summary.lateMarkCount : '',
+          option.key === 'attendance'
+            ? `${row.summary.exceededWorkDayCount} days / ${row.summary.totalExceededWorkLabel}`
+            : ''
         ])
       ),
       [''],
@@ -668,6 +683,9 @@ export function TenantAttendanceReportWorkspace({
                     <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
                       Late marks
                     </th>
+                    <th className="sticky top-0 z-30 border-b border-r border-[color:var(--border)] bg-white px-4 py-2 text-center text-xs font-semibold text-slate-900">
+                      Exceeded work hours
+                    </th>
                   </tr>
                   <tr>
                     <th className="sticky left-0 top-[2.375rem] z-40 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
@@ -693,13 +711,14 @@ export function TenantAttendanceReportWorkspace({
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                     <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
+                    <th className="sticky top-[2.375rem] z-30 border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-2" />
                   </tr>
                 </thead>
                 <tbody>
                   {liveVisibleRows.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={data.days.length + 9}
+                        colSpan={data.days.length + 10}
                         className="px-4 py-8 text-center text-[color:var(--text-muted)]"
                       >
                         No employees match the selected filters.
@@ -761,6 +780,8 @@ export function TenantAttendanceReportWorkspace({
                                   ? `${cell.isLateMarkPenalty ? 'Late mark limit crossed. ' : ''}Late by ${String(cell.loginLateMinutes ?? 0)} minutes. Grace ${String(cell.lateMarkGraceMinutes ?? 0)} minutes from scheduled start ${cell.scheduleStartTime ?? '--'}${cell.lateMarkSequenceNumber ? `. Late count ${String(cell.lateMarkSequenceNumber)}${cell.allowedLateMarksPerMonth ? ` of ${String(cell.allowedLateMarksPerMonth)}` : ''}.` : '.'}`
                                   : option.key === 'break' && cell.isLongBreak
                                     ? `Break exceeded ${String(data.warningRules.breakWarningMinutes)} minutes.`
+                                    : option.key === 'totalWork' && cell.isTotalWorkExceeded
+                                      ? `Worked ${cell.totalWorkedLabel} against scheduled ${formatMinutesAsHours(cell.scheduledWorkMinutes)}. Exceeded by ${formatMinutesAsHours(cell.exceededWorkMinutes)}.`
                                     : undefined
                               }
                             >
@@ -837,6 +858,16 @@ export function TenantAttendanceReportWorkspace({
                           </td>
                           <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
                             {option.key === 'attendance' ? row.summary.lateMarkCount : ''}
+                          </td>
+                          <td className="border-b border-r border-[color:var(--border)] bg-slate-50 px-4 py-3 text-center font-semibold text-slate-900">
+                            {option.key === 'attendance' ? (
+                              <span className="block">
+                                <span className="block">{row.summary.exceededWorkDayCount} days</span>
+                                <span className="mt-1 block text-xs font-normal text-[color:var(--text-muted)]">
+                                  {row.summary.totalExceededWorkLabel}
+                                </span>
+                              </span>
+                            ) : ''}
                           </td>
                         </tr>
                       ));
