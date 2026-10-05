@@ -4560,8 +4560,11 @@ export const getTenantAttendanceWorkspaceData = async (
      attendanceLabel: string;
      reportCode: string;
      workMode: AttendanceWorkMode | null;
-     nextAction: string;
+    nextAction: string;
+    totalWorkedMinutes: number;
     totalWorkedLabel: string;
+    scheduledWorkMinutes: number;
+    exceededWorkMinutes: number;
     totalBreakLabel: string;
     totalBreakMinutes: number;
     loginLateMinutes: number | null;
@@ -4655,6 +4658,13 @@ export const getTenantAttendanceWorkspaceData = async (
         }
       }
       const totalWorkedMinutes = dayState?.totalWorkedMinutes ?? 0;
+      const scheduledWorkMinutes = scheduleContext?.scheduleDay.enabled
+        ? scheduleContext.scheduleDay.dailyMinutes
+        : 0;
+      const exceededWorkMinutes =
+        scheduledWorkMinutes > 0
+          ? Math.max(0, totalWorkedMinutes - scheduledWorkMinutes)
+          : 0;
       const totalBreakMinutes = dayState?.totalBreakMinutes ?? 0;
       const scheduleStartTime = scheduleContext?.scheduleDay.startTime ?? null;
       const lateMarkPolicy = resolveAttendanceReportLateMarkPolicy({
@@ -4811,7 +4821,10 @@ export const getTenantAttendanceWorkspaceData = async (
         reportCode,
         workMode: day?.workMode ?? null,
         nextAction,
+        totalWorkedMinutes,
         totalWorkedLabel: formatMinutesAsHours(totalWorkedMinutes),
+        scheduledWorkMinutes,
+        exceededWorkMinutes,
         totalBreakLabel: formatMinutesAsHours(totalBreakMinutes),
         totalBreakMinutes,
         loginLateMinutes,
@@ -5536,6 +5549,9 @@ export const getTenantMonthlyAttendanceReportData = async (
           loginTimeLabel: '--',
           logoutTimeLabel: '--',
           totalWorkedLabel: '--',
+          totalWorkedMinutes: 0,
+          scheduledWorkMinutes: 0,
+          exceededWorkMinutes: 0,
           breakTimeLabel: '--',
           breakMinutes: 0,
           scheduleStartTime: null,
@@ -5547,6 +5563,7 @@ export const getTenantMonthlyAttendanceReportData = async (
           isLateMarkPenalty: false,
           lateMarkPenaltyMode: null,
           isLongBreak: false,
+          isTotalWorkExceeded: false,
           isBeforeJoinDate: true
         };
       }
@@ -5583,6 +5600,9 @@ export const getTenantMonthlyAttendanceReportData = async (
         loginTimeLabel: report?.loginTimeLabel ?? '--',
         logoutTimeLabel: report?.logoutTimeLabel ?? '--',
         totalWorkedLabel: report?.totalWorkedLabel ?? '--',
+        totalWorkedMinutes: report?.totalWorkedMinutes ?? 0,
+        scheduledWorkMinutes: report?.scheduledWorkMinutes ?? 0,
+        exceededWorkMinutes: report?.exceededWorkMinutes ?? 0,
         breakTimeLabel: report?.totalBreakLabel ?? '--',
         breakMinutes: report?.totalBreakMinutes ?? 0,
         scheduleStartTime: report?.scheduleStartTime ?? null,
@@ -5595,10 +5615,14 @@ export const getTenantMonthlyAttendanceReportData = async (
         lateMarkPenaltyMode: report?.lateMarkPenaltyMode ?? null,
         isLongBreak:
           (report?.totalBreakMinutes ?? 0) > ATTENDANCE_REPORT_BREAK_WARNING_MINUTES,
+        isTotalWorkExceeded: (report?.exceededWorkMinutes ?? 0) > 0,
         isBeforeJoinDate: false
       };
     });
     const includedCells = cells.filter((cell) => !cell.isBeforeJoinDate && cell.code !== '');
+    const exceededWorkCells = cells.filter(
+      (cell) => !cell.isBeforeJoinDate && cell.isTotalWorkExceeded
+    );
     const workingDays = includedCells.filter(
       (cell) => cell.code !== 'WO' && cell.code !== 'NH'
     ).length;
@@ -5648,7 +5672,15 @@ export const getTenantMonthlyAttendanceReportData = async (
         absent: Number(attendanceSummaryBreakdown.absent.toFixed(2)),
         halfDay: Number(attendanceSummaryBreakdown.halfDay.toFixed(2)),
         lop: Number(attendanceSummaryBreakdown.lop.toFixed(2)),
-        lateMarkCount
+        lateMarkCount,
+        exceededWorkDayCount: exceededWorkCells.length,
+        totalExceededWorkMinutes: exceededWorkCells.reduce(
+          (total, cell) => total + cell.exceededWorkMinutes,
+          0
+        ),
+        totalExceededWorkLabel: formatMinutesAsHours(
+          exceededWorkCells.reduce((total, cell) => total + cell.exceededWorkMinutes, 0)
+        )
       }
     };
   });
