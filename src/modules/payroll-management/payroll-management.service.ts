@@ -94,11 +94,8 @@ type FrozenAttendanceSummary = {
   absentDays: number;
   lateMarkCount: number;
   notes: string;
-};
-
-type AttendanceReportSummaryOverride = {
-  presentAdjustedLeaves: number;
-  lop: number;
+  nonWorkingDayLopDays?: number;
+  reportSnapshot?: Prisma.InputJsonValue;
 };
 
 const addUtcDays = (date: Date, days: number) => {
@@ -892,7 +889,8 @@ const resolvePayrollMonthScheduleContextMap = async (
           include: {
             days: {
               include: {
-                occurrences: true
+                occurrences: true,
+                breaks: { orderBy: { sortOrder: 'asc' } }
               }
             }
           }
@@ -909,7 +907,8 @@ const resolvePayrollMonthScheduleContextMap = async (
       include: {
         days: {
           include: {
-            occurrences: true
+            occurrences: true,
+            breaks: { orderBy: { sortOrder: 'asc' } }
           }
         }
       }
@@ -988,6 +987,9 @@ const calculateFrozenAttendanceSummary = (input: {
   lateMarkCount: number;
   periodLabel: string;
   lateMarkHalfDayLopDays?: number;
+  workingDayLopDays?: number;
+  nonWorkingDayLopDays?: number;
+  absentDays?: number;
 }): FrozenAttendanceSummary => {
   const roundedPresentDays = Number(input.presentDays.toFixed(2));
   const roundedHalfDayDays = Number(input.halfDayDays.toFixed(2));
@@ -1014,7 +1016,9 @@ const calculateFrozenAttendanceSummary = (input: {
       ).toFixed(2)
     )
   );
-  const workingDayLopDays = Math.max(0, Number((input.workingDays - workingDayPayableDays).toFixed(2)));
+  const workingDayLopDays = Math.max(0, Number((input.workingDayLopDays ?? input.workingDays - workingDayPayableDays).toFixed(2)));
+  const nonWorkingDayLopDays = Math.max(0, Number((input.nonWorkingDayLopDays ?? 0).toFixed(2)));
+  const totalLopDays = Number((workingDayLopDays + nonWorkingDayLopDays).toFixed(2));
   const scheduledWorkingDays = Math.max(0, Number((input.workingDays + roundedHolidayDays).toFixed(2)));
   const fullPeriodScheduledWorkingDays = Math.max(
     scheduledWorkingDays,
@@ -1022,17 +1026,17 @@ const calculateFrozenAttendanceSummary = (input: {
   );
   const calendarDayLopDays = Math.max(
     0,
-    Number((workingDayLopDays + roundedExitAdjustmentDays).toFixed(2))
+    Number((totalLopDays + roundedExitAdjustmentDays).toFixed(2))
   );
   const calendarDayPayableDays = Math.max(
     0,
-    Number((employmentWindowCalendarDays - workingDayLopDays).toFixed(2))
+    Number((employmentWindowCalendarDays - totalLopDays).toFixed(2))
   );
   const salaryEligibleWorkingDays = Math.max(
     0,
     Number(Math.min(fullPeriodScheduledWorkingDays, workingDayPayableDays + roundedHolidayDays).toFixed(2))
   );
-  const absentDays = workingDayLopDays;
+  const absentDays = input.absentDays ?? workingDayLopDays;
   const payableDays = workingDayPayableDays;
 
   return {
@@ -1048,7 +1052,8 @@ const calculateFrozenAttendanceSummary = (input: {
     weeklyOffDays: input.offDays,
     holidayDays: roundedHolidayDays,
     payableDays,
-    lopDays: workingDayLopDays,
+    lopDays: totalLopDays,
+    nonWorkingDayLopDays,
     workingDayPayableDays,
     workingDayLopDays,
     calendarDayPayableDays,
@@ -1069,54 +1074,6 @@ const calculateFrozenAttendanceSummary = (input: {
     absentDays,
     lateMarkCount: input.lateMarkCount,
     notes: `Frozen from attendance, approved leave, holidays, and resolved work schedule off-days for ${input.periodLabel}. Regular half-day and short-day attendance are weighted at 0.5 for payroll and tracked separately from half-day late-mark LOP penalties. Attendance LOP is limited to the employment window; pre-joining non-service days are retained separately for joining proration.`
-  };
-};
-
-const alignFrozenAttendanceSummaryWithAttendanceReport = (
-  summary: FrozenAttendanceSummary,
-  reportSummary: AttendanceReportSummaryOverride | null | undefined
-) => {
-  if (!reportSummary) {
-    return summary;
-  }
-
-  const workingDayPayableDays = Math.max(
-    0,
-    Number(Math.min(summary.workingDays, reportSummary.presentAdjustedLeaves).toFixed(2))
-  );
-  const workingDayLopDays = Math.max(
-    0,
-    Number((summary.workingDays - workingDayPayableDays).toFixed(2))
-  );
-  const calendarDayLopDays = Math.max(
-    0,
-    Number((workingDayLopDays + summary.exitAdjustmentDays).toFixed(2))
-  );
-  const calendarDayPayableDays = Math.max(
-    0,
-    Number((summary.employmentWindowCalendarDays - workingDayLopDays).toFixed(2))
-  );
-  const salaryEligibleWorkingDays = Math.max(
-    0,
-    Number(
-      Math.min(
-        summary.fullPeriodScheduledWorkingDays,
-        workingDayPayableDays + summary.holidayDays
-      ).toFixed(2)
-    )
-  );
-
-  return {
-    ...summary,
-    payableDays: workingDayPayableDays,
-    lopDays: workingDayLopDays,
-    workingDayPayableDays,
-    workingDayLopDays,
-    calendarDayPayableDays,
-    calendarDayLopDays,
-    salaryEligibleCalendarDays: calendarDayPayableDays,
-    salaryEligibleWorkingDays,
-    absentDays: workingDayLopDays
   };
 };
 
@@ -1281,13 +1238,6 @@ const getPayrollAttendanceDayBreakdown = (
   };
 };
 
-type PayrollAttendanceBreakdown = {
-  presentDays: number;
-  halfDayDays: number;
-  lateMarkHalfDayLopDays: number;
-  lateMarkCount: number;
-};
-
 const getPayrollAttendanceDayValue = (
   day: PayrollAttendanceDayRecord,
   scheduleContext: {
@@ -1302,429 +1252,24 @@ const getPayrollAttendanceDayValue = (
   return breakdown.presentDays + breakdown.halfDayDays;
 };
 
-const getPayrollAttendanceFirstLoginAt = (day: PayrollAttendanceDayRecord) => {
-  let firstLoginAt: Date | null = null;
-
-  for (const session of day.sessions) {
-    if (!firstLoginAt || session.loginAt < firstLoginAt) {
-      firstLoginAt = session.loginAt;
-    }
-  }
-
-  return firstLoginAt;
-};
-
-const getFrozenAttendanceSummary = async (periodId: string, tenantId: string) => {
-  const period = await getPayrollPeriodOrThrow(periodId, tenantId);
-  const monthDays = getDayOverlapCount(period.startDate, period.endDate, period.startDate, period.endDate);
-  const activeEmployees = await prisma.employee.findMany({
-    where: {
-      tenantId,
-      employmentStatus: {
-        equals: 'active'
-      },
-      OR: [
-        {
-          joinDate: null
-        },
-        {
-          joinDate: {
-            lte: period.endDate
-          }
-        }
-      ]
-    },
-    select: {
-      id: true,
-      displayName: true,
-      employeeCode: true,
-      departmentId: true,
-      joinDate: true,
-      office: true,
-      exitDetails: {
-        select: {
-          lastWorkingDay: true
-        }
-      }
-    },
-    orderBy: {
-      displayName: 'asc'
-    }
+const buildFrozenAttendanceSummaryFromReport = (
+  row: Awaited<ReturnType<typeof getTenantMonthlyAttendanceReportData>>['rows'][number],
+  period: { startDate: Date; endDate: Date; periodLabel: string }
+): FrozenAttendanceSummary => {
+  const start = new Date(row.employmentWindowStart + 'T00:00:00.000Z');
+  const end = new Date(row.employmentWindowEnd + 'T00:00:00.000Z');
+  const summary = calculateFrozenAttendanceSummary({
+    employeeId: row.employeeId, employeeName: row.displayName, employeeCode: row.employeeCode,
+    monthDays: getDayOverlapCount(period.startDate, period.endDate, period.startDate, period.endDate),
+    ...row.accounting,
+    fullPeriodScheduledWorkingDays: row.fullPeriodScheduledWorkingDays,
+    employmentWindowStart: start.toISOString(), employmentWindowEnd: end.toISOString(),
+    employmentWindowCalendarDays: getDayOverlapCount(start, end, period.startDate, period.endDate),
+    joiningAdjustmentDays: getDayOverlapCount(period.startDate, addUtcDays(start, -1), period.startDate, period.endDate),
+    exitAdjustmentDays: getDayOverlapCount(addUtcDays(end, 1), period.endDate, period.startDate, period.endDate),
+    lateMarkCount: row.summary.lateMarkCount, periodLabel: period.periodLabel
   });
-
-  const employeeIds = activeEmployees.map((employee) => employee.id);
-  const departmentIds = activeEmployees.map((employee) => employee.departmentId).filter(Boolean) as string[];
-
-  const [attendanceDays, allocations, holidays, scheduleContextEntries] = await Promise.all([
-    prisma.attendanceDay.findMany({
-      where: {
-        tenantId,
-        employeeId: {
-          in: employeeIds
-        },
-        businessDate: {
-          gte: period.startDate,
-          lte: period.endDate
-        }
-      },
-      select: {
-        employeeId: true,
-        businessDateKey: true,
-        timezone: true,
-        isHoliday: true,
-        sessions: {
-          select: {
-            loginAt: true,
-            logoutAt: true,
-            breaks: {
-              select: {
-                breakStartAt: true,
-                breakEndAt: true
-              },
-              orderBy: {
-                breakStartAt: 'asc'
-              }
-            }
-          },
-          orderBy: {
-            loginAt: 'asc'
-          }
-        }
-      }
-    }),
-    prisma.leaveRequestAllocation.findMany({
-      where: {
-        tenantId,
-        employeeId: {
-          in: employeeIds
-        },
-        startDate: {
-          lte: period.endDate
-        },
-        endDate: {
-          gte: period.startDate
-        },
-        request: {
-          status: 'approved'
-        }
-      },
-        select: {
-          employeeId: true,
-          startDate: true,
-          endDate: true,
-          totalDays: true,
-          paidDays: true
-        }
-      }),
-    prisma.holiday.findMany({
-      where: {
-        tenantId,
-        holidayDate: {
-          gte: period.startDate,
-          lte: period.endDate
-        },
-        OR: [
-          {
-            scope: 'tenant'
-          },
-          {
-            scope: 'department',
-            departmentId: {
-              in: departmentIds.length ? departmentIds : ['__none__']
-            }
-          }
-        ]
-      },
-      select: {
-        holidayDate: true,
-        scope: true,
-        departmentId: true
-      }
-    }),
-    Promise.all(
-      activeEmployees.map(async (employee) => [
-        employee.id,
-        await resolvePayrollMonthScheduleContextMap(
-          {
-            id: employee.id,
-            tenantId,
-            departmentId: employee.departmentId,
-            office: employee.office
-          },
-          period.startDate,
-          period.endDate,
-          period.startDate,
-          period.endDate
-        ).catch(() => null)
-      ] as const)
-    )
-  ]);
-
-  const attendanceDaysByEmployee = attendanceDays.reduce<Record<string, Array<PayrollAttendanceDayRecord>>>(
-    (acc, day) => {
-      acc[day.employeeId] ??= [];
-      acc[day.employeeId].push(day as PayrollAttendanceDayRecord);
-      return acc;
-    },
-    {}
-  );
-
-  const attendanceDayKeysByEmployee = attendanceDays.reduce<Record<string, Set<string>>>((acc, day) => {
-    acc[day.employeeId] ??= new Set<string>();
-    acc[day.employeeId].add(day.businessDateKey);
-    return acc;
-  }, {});
-
-  const scheduleContextByEmployee = new Map(scheduleContextEntries);
-
-  const holidayKeySetByDepartment = holidays.reduce<Partial<Record<string, Set<string>>>>((acc, holiday) => {
-    const key = holiday.scope === 'tenant' ? 'tenant' : holiday.departmentId ?? 'tenant';
-    const dateKey = holiday.holidayDate.toISOString().slice(0, 10);
-    acc[key] ??= new Set<string>();
-    acc[key].add(dateKey);
-    return acc;
-  }, {});
-
-  return activeEmployees.map((employee) => {
-    const employeeStartDate =
-      employee.joinDate && employee.joinDate > period.startDate ? employee.joinDate : period.startDate;
-    const employeeEndDate =
-      employee.exitDetails?.lastWorkingDay && employee.exitDetails.lastWorkingDay < period.endDate
-        ? employee.exitDetails.lastWorkingDay
-        : period.endDate;
-    const joiningAdjustmentDays =
-      employee.joinDate && employee.joinDate > period.startDate
-        ? getDayOverlapCount(period.startDate, addUtcDays(employee.joinDate, -1), period.startDate, period.endDate)
-        : 0;
-    const exitAdjustmentDays =
-      employee.exitDetails?.lastWorkingDay && employee.exitDetails.lastWorkingDay < period.endDate
-        ? getDayOverlapCount(
-            addUtcDays(employee.exitDetails.lastWorkingDay, 1),
-            period.endDate,
-            period.startDate,
-            period.endDate
-          )
-        : 0;
-    const tenantHolidayKeys = holidayKeySetByDepartment.tenant ?? new Set<string>();
-    const departmentHolidayKeys =
-      employee.departmentId ? holidayKeySetByDepartment[employee.departmentId] ?? new Set<string>() : new Set<string>();
-    const holidayKeys = new Set<string>([
-      ...Array.from(tenantHolidayKeys),
-      ...Array.from(departmentHolidayKeys)
-    ]);
-    const scheduleContextMap = scheduleContextByEmployee.get(employee.id) ?? null;
-    const employeeAttendanceDays = attendanceDaysByEmployee[employee.id] ?? [];
-    const attendanceKeys = attendanceDayKeysByEmployee[employee.id] ?? new Set<string>();
-
-    const workingDateKeys = new Set<string>();
-    const offDayKeys = new Set<string>();
-    const fullPeriodScheduledWorkingDateKeys = new Set<string>();
-
-    if (scheduleContextMap) {
-      for (
-        let cursor = period.startDate;
-        cursor <= period.endDate;
-        cursor = addUtcDays(cursor, 1)
-      ) {
-        const businessDateKey = getPayrollBusinessDateKey(cursor);
-        if (scheduleContextMap.get(businessDateKey)?.scheduleDay.enabled) {
-          fullPeriodScheduledWorkingDateKeys.add(businessDateKey);
-        }
-      }
-    } else {
-      for (
-        let cursor = period.startDate;
-        cursor <= period.endDate;
-        cursor = addUtcDays(cursor, 1)
-      ) {
-        fullPeriodScheduledWorkingDateKeys.add(getPayrollBusinessDateKey(cursor));
-      }
-    }
-
-    if (scheduleContextMap) {
-      for (
-        let cursor = employeeStartDate;
-        cursor <= employeeEndDate;
-        cursor = addUtcDays(cursor, 1)
-      ) {
-        const businessDateKey = getPayrollBusinessDateKey(cursor);
-        const scheduleContext = scheduleContextMap.get(businessDateKey);
-        if (scheduleContext?.scheduleDay.enabled) {
-          workingDateKeys.add(businessDateKey);
-        } else if (scheduleContext) {
-          offDayKeys.add(businessDateKey);
-        }
-      }
-    } else {
-      for (
-        let cursor = employeeStartDate;
-        cursor <= employeeEndDate;
-        cursor = addUtcDays(cursor, 1)
-      ) {
-        workingDateKeys.add(getPayrollBusinessDateKey(cursor));
-      }
-    }
-
-    const holidayDays = Array.from(workingDateKeys).filter((dateKey) => holidayKeys.has(dateKey)).length;
-    const effectiveWorkingDateKeys = new Set(
-      Array.from(workingDateKeys).filter((dateKey) => !holidayKeys.has(dateKey))
-    );
-    const workingDays = Math.max(0, effectiveWorkingDateKeys.size);
-    const offDays = offDayKeys.size;
-    const employmentWindowCalendarDays = getDayOverlapCount(
-      employeeStartDate,
-      employeeEndDate,
-      period.startDate,
-      period.endDate
-    );
-    const sortedEmployeeAttendanceDays = [...employeeAttendanceDays].sort((left, right) =>
-      left.businessDateKey.localeCompare(right.businessDateKey)
-    );
-    const attendanceBreakdown: PayrollAttendanceBreakdown = scheduleContextMap
-      ? sortedEmployeeAttendanceDays.reduce<PayrollAttendanceBreakdown>(
-          (total, day) => {
-            if (!effectiveWorkingDateKeys.has(day.businessDateKey)) {
-              return total;
-            }
-
-            const scheduleContext = scheduleContextMap.get(day.businessDateKey);
-            if (!scheduleContext) {
-              return {
-                presentDays: total.presentDays + 1,
-                halfDayDays: total.halfDayDays,
-                lateMarkHalfDayLopDays: total.lateMarkHalfDayLopDays,
-                lateMarkCount: total.lateMarkCount
-              };
-            }
-
-            const currentBusinessDateKey = attendanceUtils.getBusinessDateKey(new Date(), day.timezone);
-            const referenceNow =
-              currentBusinessDateKey === day.businessDateKey
-                ? new Date()
-                : new Date(`${day.businessDateKey}T23:59:59.999Z`);
-
-            const breakdown = getPayrollAttendanceDayBreakdown(day, scheduleContext, referenceNow);
-            const lateMarkPolicy = attendanceUtils.resolveAttendanceReportLateMarkPolicy({
-              resolution:
-                scheduleContext.resolution as Parameters<
-                  typeof attendanceUtils.resolveAttendanceReportLateMarkPolicy
-                >[0]['resolution'],
-              scheduleDay: scheduleContext.scheduleDay
-            });
-            const firstLoginAt = getPayrollAttendanceFirstLoginAt(day);
-            const loginLateMinutes =
-              firstLoginAt && scheduleContext.scheduleDay.startTime
-                ? Math.max(
-                    0,
-                    Math.round(
-                      (firstLoginAt.getTime() -
-                        attendanceUtils.localDateTimeToUtc(
-                          day.businessDateKey,
-                          scheduleContext.scheduleDay.startTime,
-                          day.timezone
-                        ).getTime()) /
-                        60_000
-                    )
-                  )
-                : null;
-            const isLateMark =
-              lateMarkPolicy.enabled &&
-              attendanceUtils.isAttendanceStatusEligibleForLateMark(
-                breakdown.dayResult === 'full_day' ? 'full_day' : 'attendance_not_marked'
-              ) &&
-              !day.sessions.some((session) => session.logoutAt === null) &&
-              (loginLateMinutes ?? 0) > (lateMarkPolicy.graceMinutes ?? 0);
-            const nextLateMarkCount = isLateMark ? total.lateMarkCount + 1 : total.lateMarkCount;
-            const isLateMarkPenalty = isLateMark
-              ? attendanceUtils.isLateMarkPenaltySequence({
-                  sequenceNumber: nextLateMarkCount,
-                  allowedLateMarksPerMonth: lateMarkPolicy.allowedLateMarksPerMonth,
-                  penaltyMode: lateMarkPolicy.penaltyMode
-                })
-              : false;
-            const adjustedBreakdown = isLateMarkPenalty
-              ? lateMarkPolicy.penaltyMode === 'lop_half_day'
-                ? {
-                    presentDays: 0,
-                    halfDayDays: 0,
-                    lateMarkHalfDayLopDays: 0.5,
-                    lateMarkCount: nextLateMarkCount
-                  }
-                : {
-                    presentDays: 0,
-                    halfDayDays: 0,
-                    lateMarkHalfDayLopDays: 0,
-                    lateMarkCount: nextLateMarkCount
-                  }
-              : breakdown;
-            return {
-              presentDays: total.presentDays + adjustedBreakdown.presentDays,
-              halfDayDays: total.halfDayDays + adjustedBreakdown.halfDayDays,
-              lateMarkHalfDayLopDays:
-                total.lateMarkHalfDayLopDays + adjustedBreakdown.lateMarkHalfDayLopDays,
-              lateMarkCount: nextLateMarkCount
-            };
-          },
-          {
-            presentDays: 0,
-            halfDayDays: 0,
-            lateMarkHalfDayLopDays: 0,
-            lateMarkCount: 0
-          }
-        )
-      : {
-          presentDays: Array.from(attendanceKeys).filter((dateKey) => effectiveWorkingDateKeys.has(dateKey)).length,
-          halfDayDays: 0,
-          lateMarkHalfDayLopDays: 0,
-          lateMarkCount: 0
-        };
-    const presentDays = Number(attendanceBreakdown.presentDays.toFixed(2));
-    const halfDayDays = Number(attendanceBreakdown.halfDayDays.toFixed(2));
-    const lateMarkHalfDayLopDays = Number(attendanceBreakdown.lateMarkHalfDayLopDays.toFixed(2));
-    const lateMarkCount = attendanceBreakdown.lateMarkCount;
-
-    let paidLeaveDays = 0;
-
-    allocations
-      .filter((allocation) => allocation.employeeId === employee.id)
-      .forEach((allocation) => {
-        const overlapDays = getDayOverlapCount(
-          allocation.startDate,
-          allocation.endDate,
-          period.startDate,
-          period.endDate
-        );
-        if (overlapDays <= 0) {
-          return;
-        }
-
-        const totalDays = Math.max(1, toNumber(allocation.totalDays));
-        const ratio = overlapDays / totalDays;
-        paidLeaveDays += toNumber(allocation.paidDays) * ratio;
-      });
-
-    return calculateFrozenAttendanceSummary({
-      employeeId: employee.id,
-      employeeName: employee.displayName,
-      employeeCode: employee.employeeCode ?? null,
-      monthDays,
-      workingDays,
-      fullPeriodScheduledWorkingDays: fullPeriodScheduledWorkingDateKeys.size,
-      offDays,
-      employmentWindowStart: employeeStartDate.toISOString(),
-      employmentWindowEnd: employeeEndDate.toISOString(),
-      employmentWindowCalendarDays,
-      joiningAdjustmentDays,
-      exitAdjustmentDays,
-      presentDays,
-      halfDayDays,
-      paidLeaveDays,
-      holidayDays,
-      lateMarkCount,
-      lateMarkHalfDayLopDays,
-      periodLabel: period.periodLabel
-    });
-  });
+  return { ...summary, halfDayCount: row.accounting.halfDayCount, reportSnapshot: row };
 };
 
 const getEffectiveAssignment = async (
@@ -3335,27 +2880,46 @@ export const finalizePayrollAttendanceForMonth = async (
   };
 };
 
-export const preparePayrollAttendanceSummary = async (periodId: string, session: TenantScopedSession) => {
+const ensurePayrollAttendanceSessionsClosed = (rows: Array<{
+  displayName: string;
+  cells: Array<{ dateKey: string; logoutTimeLabel: string }>;
+}>) => {
+  const unclosed = rows.flatMap(row => row.cells
+    .filter(cell => cell.logoutTimeLabel === 'Active')
+    .map(cell => `${row.displayName} (${cell.dateKey})`));
+  if (unclosed.length === 0) return;
+
+  const details = unclosed.slice(0, 5).join(', ');
+  const additional = unclosed.length > 5 ? `, and ${unclosed.length - 5} more` : '';
+  throw new ConflictError(
+    `Attendance checkout is missing for ${unclosed.length} session${unclosed.length === 1 ? '' : 's'}: ${details}${additional}. Correct these attendance records before freezing or refreshing attendance.`
+  );
+};
+
+export const preparePayrollAttendanceSummary = async (
+  periodId: string,
+  session: TenantScopedSession,
+  requireClosedAttendance = false
+) => {
   const period = await getPayrollPeriodOrThrow(periodId, session.tenantId);
   ensureTenantScope(period.tenantId, session);
   ensurePeriodMutable(period.status);
 
   const monthKey = `${String(period.periodYear).padStart(4, '0')}-${String(period.periodMonth).padStart(2, '0')}`;
   const attendanceReport = await getTenantMonthlyAttendanceReportData(session, {
-    month: monthKey
+    month: monthKey, live: true
   });
-  const attendanceReportSummaryByEmployeeId = new Map(
-    attendanceReport.rows.map((row) => [row.employeeId, row.summary])
-  );
-
-  const summaries = (await getFrozenAttendanceSummary(periodId, session.tenantId)).map((summary) =>
-    alignFrozenAttendanceSummaryWithAttendanceReport(
-      summary,
-      attendanceReportSummaryByEmployeeId.get(summary.employeeId) ?? null
-    )
-  );
+  const summaries = attendanceReport.rows.map(row => buildFrozenAttendanceSummaryFromReport(row, period));
+  if (requireClosedAttendance || period.status !== 'open') {
+    ensurePayrollAttendanceSessionsClosed(attendanceReport.rows);
+  }
 
   await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM payroll_periods WHERE id = ${period.id} FOR UPDATE`;
+    const currentPeriod = await tx.payrollPeriod.findUnique({ where: { id: period.id } });
+    if (!currentPeriod || currentPeriod.status !== period.status) {
+      throw new ConflictError('Payroll period changed while attendance was being prepared. Try again.');
+    }
     await tx.payrollInput.deleteMany({
       where: {
         payrollPeriodId: period.id,
@@ -3392,7 +2956,7 @@ export const freezePayrollAttendance = async (periodId: string, session: TenantS
   ensureTenantScope(period.tenantId, session);
   ensureAttendanceSummaryRefreshable(period.status);
 
-  const summaries = await preparePayrollAttendanceSummary(periodId, session);
+  const summaries = await preparePayrollAttendanceSummary(periodId, session, true);
 
   await prisma.payrollPeriod.update({
     where: {
@@ -4286,7 +3850,8 @@ export const payrollManagementUtils = {
   getMonthDateRange,
   getDayOverlapCount,
   calculateFrozenAttendanceSummary,
-  alignFrozenAttendanceSummaryWithAttendanceReport,
+  buildFrozenAttendanceSummaryFromReport,
+  ensurePayrollAttendanceSessionsClosed,
   calculateLossOfPayDeductionBase,
   calculatePayrollComponentProration,
   getPayrollScheduleDaySnapshot,

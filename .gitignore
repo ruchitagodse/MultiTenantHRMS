@@ -70,3 +70,5 @@ next-env.d.ts
 
 # Local code-review reports and working files
 /code review/
+/tmp
+/docs/research

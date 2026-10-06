@@ -2,11 +2,38 @@ import { describe, expect, it } from 'vitest';
 import { attendanceUtils } from '@/modules/attendance';
 import { formatWorkSchedule } from '@/modules/work-schedules';
 import { payrollManagementUtils } from '@/modules/payroll-management';
+import { createEmptyAttendanceReportCell, summarizeAttendanceAccounting, type AttendanceAccountingDay } from '@/modules/attendance/attendance-accounting';
 
 type FormattedWorkScheduleInput = Parameters<typeof formatWorkSchedule>[0];
 type FormattedWorkSchedule = ReturnType<typeof formatWorkSchedule>;
 type FormattedWorkScheduleDay = FormattedWorkScheduleInput['days'][number];
 type PayrollAttendanceDayRecord = Parameters<typeof payrollManagementUtils.getPayrollAttendanceDayValue>[0];
+
+describe('payroll attendance checkout validation', () => {
+  it('allows completed and unmarked attendance', () => {
+    expect(() => { payrollManagementUtils.ensurePayrollAttendanceSessionsClosed([
+      { displayName: 'Employee', cells: [
+        { dateKey: '2026-09-01', logoutTimeLabel: '18:00:00' },
+        { dateKey: '2026-09-02', logoutTimeLabel: '--' }
+      ] }
+    ]); }).not.toThrow();
+  });
+
+  it('identifies each employee and date requiring a checkout correction', () => {
+    expect(() => { payrollManagementUtils.ensurePayrollAttendanceSessionsClosed([
+      { displayName: 'Kavita Ubhe', cells: [{ dateKey: '2026-09-30', logoutTimeLabel: 'Active' }] },
+      { displayName: 'Prasad Mhaismale', cells: [{ dateKey: '2026-09-25', logoutTimeLabel: 'Active' }] }
+    ]); }).toThrow('Attendance checkout is missing for 2 sessions: Kavita Ubhe (2026-09-30), Prasad Mhaismale (2026-09-25). Correct these attendance records before freezing or refreshing attendance.');
+  });
+
+  it('limits the displayed list while retaining the total number of missing checkouts', () => {
+    expect(() => { payrollManagementUtils.ensurePayrollAttendanceSessionsClosed([
+      { displayName: 'Employee', cells: Array.from({ length: 7 }, (_, index) => ({
+        dateKey: `2026-09-${String(index + 1).padStart(2, '0')}`, logoutTimeLabel: 'Active'
+      })) }
+    ]); }).toThrow('Attendance checkout is missing for 7 sessions: Employee (2026-09-01), Employee (2026-09-02), Employee (2026-09-03), Employee (2026-09-04), Employee (2026-09-05), and 2 more.');
+  });
+});
 
 const buildWorkDay = (
   dayOfWeek: FormattedWorkScheduleDay['dayOfWeek'],
@@ -62,6 +89,43 @@ describe('payrollManagementUtils.normalizeCode', () => {
   it('normalizes payroll codes into uppercase underscore format', () => {
     expect(payrollManagementUtils.normalizeCode('Basic pay')).toBe('BASIC_PAY');
     expect(payrollManagementUtils.normalizeCode('hra-1')).toBe('HRA_1');
+  });
+});
+
+describe('shared report payroll snapshots', () => {
+  it('preserves sandwich LOP, raw absence and the daily checkpoint together', () => {
+    const makeDay = (code: string, working = true): AttendanceAccountingDay => ({
+      dateKey: '2026-09-01', code, isServiceDay: true, isScheduledWorkingDay: working,
+      isHoliday: code === 'NH', attendancePayable: code === 'P' ? 1 : code === 'HD' ? 0.5 : 0,
+      paidLeave: 0, unpaidLeave: code === 'LOP' ? 1 : 0, isHalfDay: code === 'HD',
+      isLateMarkPenalty: code === 'P / LM', lateMarkPenaltyMode: 'lop'
+    });
+    const accounting = summarizeAttendanceAccounting([
+      ...Array.from({ length: 10 }, () => makeDay('P')),
+      ...Array.from({ length: 3 }, () => makeDay('HD')),
+      ...Array.from({ length: 2 }, () => makeDay('P / LM')),
+      ...Array.from({ length: 2 }, () => makeDay('A')),
+      ...Array.from({ length: 4 }, () => makeDay('LOP')),
+      ...Array.from({ length: 2 }, () => makeDay('LOP', false)),
+      ...Array.from({ length: 6 }, () => makeDay('WO', false)), makeDay('NH')
+    ]);
+    const row = {
+      employeeId: 'emp-dnyanesh', employeeCode: 'EMP013', displayName: 'Dnyanesh Chavan',
+      departmentName: 'PMC', joinDate: '2026-04-20', lastWorkingDay: null,
+      cells: [createEmptyAttendanceReportCell('2026-09-01')], accounting,
+      employmentWindowStart: '2026-09-01', employmentWindowEnd: '2026-09-30',
+      fullPeriodScheduledWorkingDays: 22,
+      summary: { workingDays: 21, wfhWorkdays: 0, wfoWorkdays: 15, presentAdjustedLeaves: 11.5,
+        absent: 2, halfDay: 3, lop: 11.5, lateMarkCount: 8,
+        exceededWorkDayCount: 0, totalExceededWorkMinutes: 0, totalExceededWorkLabel: '0h 00m' }
+    };
+    const frozen = payrollManagementUtils.buildFrozenAttendanceSummaryFromReport(row, {
+      startDate: new Date('2026-09-01'), endDate: new Date('2026-09-30'), periodLabel: 'September 2026'
+    });
+    expect(frozen).toMatchObject({ workingDays: 21, payableDays: 11.5, lopDays: 11.5,
+      workingDayLopDays: 9.5, nonWorkingDayLopDays: 2, calendarDayLopDays: 11.5,
+      calendarDayPayableDays: 18.5, absentDays: 2, halfDayCount: 3, lateMarkCount: 8 });
+    expect(frozen.reportSnapshot).toEqual(row);
   });
 });
 
@@ -191,39 +255,6 @@ describe('payrollManagementUtils.calculateFrozenAttendanceSummary half-day handl
     expect(summary.lateMarkHalfDayLopDays).toBe(0.5);
     expect(summary.payableDays).toBe(11.5);
     expect(summary.lopDays).toBe(8.5);
-  });
-});
-
-describe('payrollManagementUtils.alignFrozenAttendanceSummaryWithAttendanceReport', () => {
-  it('keeps the frozen payroll summary aligned with the live attendance report totals', () => {
-    const frozenSummary = payrollManagementUtils.calculateFrozenAttendanceSummary({
-      employeeId: 'emp-ruchita',
-      employeeName: 'Ruchita Godse',
-      employeeCode: 'KSPL000004',
-      monthDays: 30,
-      workingDays: 24,
-      offDays: 6,
-      presentDays: 17,
-      halfDayDays: 2,
-      paidLeaveDays: 0,
-      holidayDays: 0,
-      lateMarkCount: 5,
-      periodLabel: 'June 2026'
-    });
-
-    const alignedSummary = payrollManagementUtils.alignFrozenAttendanceSummaryWithAttendanceReport(
-      frozenSummary,
-      {
-        presentAdjustedLeaves: 19.5,
-        lop: 4.5
-      }
-    );
-
-    expect(alignedSummary.payableDays).toBe(19.5);
-    expect(alignedSummary.lopDays).toBe(4.5);
-    expect(alignedSummary.workingDayPayableDays).toBe(19.5);
-    expect(alignedSummary.workingDayLopDays).toBe(4.5);
-    expect(alignedSummary.absentDays).toBe(4.5);
   });
 });
 

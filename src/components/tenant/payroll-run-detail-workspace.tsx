@@ -2,7 +2,8 @@
 
 import Link from 'next/link';
 import { Fragment, useState, useTransition } from 'react';
-import { PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
+import { InfoPopover, PageHeader, SectionCard } from '@/components/ui/workspace-primitives';
+import { getPayrollRunKpis } from '@/components/tenant/payroll-run-kpis';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
 import {
@@ -151,6 +152,9 @@ const compareText = (left: string, right: string) =>
   left.localeCompare(right, undefined, { sensitivity: 'base' });
 
 const formatNetPay = (value: number) => value.toFixed(0);
+const formatKpiMoney = (value: number) => new Intl.NumberFormat('en-IN', {
+  style: 'currency', currency: 'INR', minimumFractionDigits: 2, maximumFractionDigits: 2
+}).format(value);
 
 const buildAttendanceHref = (employeeId: string, startDate: string, endDate: string) => {
   const query = new URLSearchParams({
@@ -179,6 +183,7 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
   const [pending, startTransition] = useTransition();
   const lopWarningEmployees = run.employees.filter((employee) => (employee.attendanceSummary?.lopDays ?? 0) >= 0.5);
   const employeeStatusOptions = Array.from(new Set(run.employees.map((employee) => employee.status))).sort(compareText);
+  const kpis = getPayrollRunKpis(run.employees);
 
   const load = () => {
     startTransition(async () => {
@@ -381,6 +386,28 @@ export function PayrollRunDetailWorkspace({ initialRun }: { initialRun: PayrollR
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
+
+      <dl aria-label="Payroll run totals" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
+        {[
+          { label: 'Employees', value: kpis.employees, hint: 'Included in this run', meaning: 'Number of employees included in this payroll run. All KPI totals include the complete run and do not change with search, filters or pagination.' },
+          { label: 'Total gross salary', value: kpis.gross == null ? '--' : formatKpiMoney(kpis.gross), hint: 'Before LOP and deductions', meaning: 'Total earning component amounts, including earning inputs, before LOP, joining or exit adjustments and other deductions. Uses the original amounts saved in this run. Shows -- when an older run does not contain those amounts.' },
+          { label: 'Total earnings', value: formatKpiMoney(kpis.earnings), hint: 'After LOP, before other deductions', meaning: 'Total calculated earnings after applicable LOP and joining or exit adjustments, before deduction components such as PT, PF, TDS or recoveries. LOP has already reduced these earnings and is not subtracted again.' },
+          { label: 'Total deductions', value: formatKpiMoney(kpis.deductions), hint: 'Includes professional tax', meaning: 'Total calculated deduction components, including PT and any configured PF, TDS or recoveries. Excludes LOP and other attendance adjustments, which are already applied to earnings.' },
+          { label: 'Total PT', value: formatKpiMoney(kpis.professionalTax), hint: 'Included in deductions', meaning: 'Total professional tax deducted in this payroll run. This is part of Total deductions, not an additional deduction from payable salary.' },
+          { label: 'Total payable salary', value: formatKpiMoney(kpis.payable), hint: 'Calculated net pay', primary: true, meaning: 'Total saved employee net pay: Total earnings minus Total deductions. LOP and PT are not subtracted again. This is the calculated payable amount, not confirmation that payment has been made.' }
+        ].map(kpi => (
+          <div key={kpi.label} className="kpi-card min-w-0">
+            <dt className="flex items-start justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-soft)]">{kpi.label}</span>
+              <InfoPopover content={kpi.meaning} label={`Meaning of ${kpi.label}`} align="right" />
+            </dt>
+            <dd className={`mt-4 break-words text-lg font-semibold tabular-nums tracking-tight ${kpi.primary ? 'text-emerald-700' : 'text-slate-900'}`}>
+              {kpi.value}
+            </dd>
+            <dd className="mt-2 text-xs text-[color:var(--text-muted)]">{kpi.hint}</dd>
+          </div>
+        ))}
+      </dl>
 
       <SectionCard title="Run status" description="Move the run through review and finalization without recalculating finalized results.">
         <div className="flex flex-wrap gap-3">

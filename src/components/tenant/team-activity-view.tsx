@@ -274,30 +274,32 @@ function EmployeeActivityRingCard({
   const otherTasksCount = totalTasksCount - completedTasksCount - inProgressTasksCount - pendingTasksCount;
 
   const rangeTotalMinutes = selectedDates.length > 1
-    ? rangeDetailsLoaded
-      ? dailySummaries
-          .filter((summary) => summary.employeeId === employee.id && selectedDates.includes(summary.date))
-          .reduce((total, summary) => total + summary.totalMinutes, 0)
-      : employeeTotals.find((total) => total.employeeId === employee.id)?.totalMinutes ?? 0
+    ? tasks.reduce((total, task) => {
+        if (task.workspaceProjectId && !selectedProjects.includes(task.workspaceProjectId)) return total;
+        return total + task.workLogEntries
+          .filter((entry) => entry.employeeId === employee.id && selectedDates.includes(entry.logDate.slice(0, 10)))
+          .reduce((taskTotal, entry) => taskTotal + entry.minutesSpent, 0);
+      }, 0)
     : totalMinutes;
   const rangeProjectMinutes = selectedDates.length > 1
-    ? rangeDetailsLoaded
-      ? dailySummaries
-        .filter((summary) => summary.employeeId === employee.id && selectedDates.includes(summary.date))
-        .reduce<Record<string, number>>((totals, summary) => {
-          Object.entries(summary.projectMinutes).forEach(([projectId, minutes]) => {
-            totals[projectId] = (totals[projectId] ?? 0) + minutes;
+    ? tasks.reduce<Record<string, number>>((totals, task) => {
+        if (task.workspaceProjectId && !selectedProjects.includes(task.workspaceProjectId)) return totals;
+        const projectId = task.workspaceProjectId ?? UNASSIGNED_PROJECT_ID;
+        task.workLogEntries
+          .filter((entry) => entry.employeeId === employee.id && selectedDates.includes(entry.logDate.slice(0, 10)))
+          .forEach((entry) => {
+            totals[projectId] = (totals[projectId] ?? 0) + entry.minutesSpent;
           });
-          return totals;
-        }, {})
-      : employeeTotals.find((total) => total.employeeId === employee.id)?.projectMinutes ?? {}
+        return totals;
+      }, {})
     : projectMinutes;
   const rangeLoggedCount = selectedDates.length > 1
-    ? rangeDetailsLoaded
-      ? dailySummaries
-          .filter((summary) => summary.employeeId === employee.id && selectedDates.includes(summary.date))
-          .reduce((total, summary) => total + summary.logCount, 0)
-      : employeeTotals.find((total) => total.employeeId === employee.id)?.logCount ?? 0
+    ? tasks.reduce((total, task) => {
+        if (task.workspaceProjectId && !selectedProjects.includes(task.workspaceProjectId)) return total;
+        return total + task.workLogEntries.filter(
+          (entry) => entry.employeeId === employee.id && selectedDates.includes(entry.logDate.slice(0, 10))
+        ).length;
+      }, 0)
     : todayLogs.length;
   const displayedDuration = formatMinutes(rangeTotalMinutes);
   const radius = 32;
