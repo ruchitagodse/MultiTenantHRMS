@@ -138,11 +138,13 @@ type SectionCardProps = {
 type InfoPopoverProps = {
   content: ReactNode;
   label?: string;
+  align?: 'left' | 'right';
 };
 
 export function InfoPopover({
   content,
-  label = 'Show section information'
+  label = 'Show section information',
+  align = 'left'
 }: InfoPopoverProps) {
   const [open, setOpen] = useState(false);
   const popoverId = useId();
@@ -203,7 +205,7 @@ export function InfoPopover({
         <span
           id={popoverId}
           role="tooltip"
-          className="absolute left-0 top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-[color:var(--border)] bg-white p-4 text-sm leading-6 text-[color:var(--text-muted)] shadow-xl"
+          className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} top-full z-50 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-[color:var(--border)] bg-white p-4 text-sm leading-6 text-[color:var(--text-muted)] shadow-xl`}
         >
           {content}
         </span>
