@@ -4255,6 +4255,7 @@ function PersonalTab({
           ? 'Keep medical, lifestyle, and emergency health information separate.'
           : 'Add family contacts, marital details, and blood group.'
       }
+      className="employee-detail-card"
       actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
@@ -4265,7 +4266,7 @@ function PersonalTab({
           <fieldset disabled={!isEditing || saving} className="space-y-8">
           <div className="space-y-8">
             {mode === 'personal' ? (
-            <div>
+            <div className="employee-detail-subcard">
               <p className="section-label">Parent info</p>
               <div className="mt-3 grid gap-6 md:grid-cols-2">
                 <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
@@ -4333,7 +4334,7 @@ function PersonalTab({
             ) : null}
 
             {mode === 'personal' ? (
-            <div>
+            <div className="employee-detail-subcard">
               <p className="section-label">Marriage details</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -4393,7 +4394,7 @@ function PersonalTab({
             ) : null}
 
             {mode === 'health' ? (
-            <div>
+            <div className="employee-detail-subcard">
               <p className="section-label">Medical history</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
@@ -4635,6 +4636,7 @@ function EmploymentTab({
     <SectionCard
       title="Employment and assignment"
       description="Track assignment, lifecycle milestones, and core employment context."
+      className="employee-detail-card"
       actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
@@ -4643,6 +4645,7 @@ function EmploymentTab({
         {renderReadOnlyOverlay(isEditing, saving)}
         <div className={getSectionInteractionClass(saving, isEditing)}>
           <fieldset disabled={!isEditing || saving} className="space-y-4">
+          <div className="employee-detail-subcard">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Employee code
@@ -4868,7 +4871,8 @@ function EmploymentTab({
               />
             </label>
           </div>
-          <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-subtle)] p-4">
+          </div>
+          <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-slate-900">Current employee band</p>
@@ -4973,6 +4977,7 @@ function ComplianceTab({
     <SectionCard
       title="Statutory and compliance details"
       description="Store statutory identifiers separately from the basic HR profile."
+      className="employee-detail-card"
       actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
@@ -4981,6 +4986,7 @@ function ComplianceTab({
         {renderReadOnlyOverlay(isEditing, saving)}
         <div className={getSectionInteractionClass(saving, isEditing)}>
           <fieldset disabled={!isEditing || saving} className="space-y-4">
+          <div className="employee-detail-subcard">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               PAN number
@@ -5027,6 +5033,7 @@ function ComplianceTab({
                 placeholder="e.g. MH/BAN/1234567/123/1234567"
               />
             </label>
+          </div>
           </div>
           </fieldset>
           {isEditing ? (
@@ -5078,6 +5085,7 @@ function BankingTab({
     <SectionCard
       title="Banking details"
       description="Keep payroll-facing bank fields in a dedicated section."
+      className="employee-detail-card"
       actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
@@ -5086,6 +5094,7 @@ function BankingTab({
         {renderReadOnlyOverlay(isEditing, saving)}
         <div className={getSectionInteractionClass(saving, isEditing)}>
           <fieldset disabled={!isEditing || saving} className="space-y-4">
+          <div className="employee-detail-subcard">
           <div className="grid gap-4 md:grid-cols-2">
             <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
               Bank name
@@ -5179,6 +5188,7 @@ function BankingTab({
                 <p className="mt-2">No file selected.</p>
               )}
             </div>
+          </div>
           </div>
           </fieldset>
           {isEditing ? (
@@ -5463,6 +5473,7 @@ function LeaveTab({
     <SectionCard
       title="Leave ledger"
       description="This section shows the employee balance snapshot and the underlying leave ledger rows."
+      className="employee-detail-card"
       actions={
         <div className="flex flex-wrap gap-2">
           {renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
@@ -6091,6 +6102,7 @@ function DocumentsTab({
     <SectionCard
       title="Employee documents"
       description="Register, edit, archive, and review employee-specific documents."
+      className="employee-detail-card"
       actions={
         <button type="button" onClick={onToggleForm} className="btn-secondary">
           {showAddDocumentForm ? 'Close document form' : 'Add document'}
@@ -6643,6 +6655,7 @@ function PayrollTab({
     <SectionCard
       title="Employee payroll"
       description="Assign salary structures by effective date and review legacy manually uploaded payslips during the transition."
+      className="employee-detail-card"
       actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
@@ -7425,6 +7438,7 @@ function ExitClearanceSection({ exitCaseId }: { exitCaseId: string }) {
       <SectionCard
         title="Clearance checklist"
         description={`Clearance status: ${clearance.status.replaceAll('_', ' ')}`}
+        className="employee-detail-card"
       >
         <div className="space-y-6">
           {renderSection('Asset recovery', clearance.assets, 'Asset')}
@@ -7501,6 +7515,7 @@ function ExitTab({
         <SectionCard
           title="Exit details"
           description="Keep resignation and settlement fields isolated from active employment data."
+          className="employee-detail-card"
           actions={!linkedExitCase ? renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit }) : undefined}
         >
           {renderTabFeedback(error)}
@@ -7637,6 +7652,7 @@ function SettingsTab({
     <SectionCard
       title="Account and access settings"
       description="Keep access state separate from employment and schedule data."
+      className="employee-detail-card"
       actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
@@ -7808,6 +7824,7 @@ function ScheduleOverrideTab({
     <SectionCard
       title="Employee schedule override"
       description="Load and manage schedule resolution only when this tab is opened."
+      className="employee-detail-card"
       actions={renderEditModeActions({ isEditing, saving, onStartEdit, onCancelEdit })}
     >
       {renderTabFeedback(error)}
