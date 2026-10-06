@@ -2146,7 +2146,7 @@ export function PayrollPeriodDetailWorkspace({
               {attendanceSummaryPrepared ? (
         <SectionCard
           label="Payroll snapshot"
-          title="Frozen attendance summary"
+          title={data.period.status === 'open' ? 'Prepared attendance summary' : 'Frozen attendance summary'}
           description={
             workspaceStage === 'adjustments' || workspaceStage === 'preview'
               ? 'This frozen attendance snapshot is loaded from payroll because attendance has already been finalized.'

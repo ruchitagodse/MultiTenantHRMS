@@ -475,7 +475,9 @@ export function TenantAttendanceReportWorkspace({
 
       {isAttendanceReadOnly ? (
         <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-          This month has crossed the attendance stage. The live attendance matrix is shown read-only alongside the frozen payroll summary.
+          {data.dailyDetailsAvailable
+            ? 'Attendance and totals are shown from the saved payroll checkpoint.'
+            : 'Totals are shown from the saved payroll checkpoint. Daily details are unavailable for this older checkpoint.'}
         </div>
       ) : null}
 
@@ -882,7 +884,7 @@ export function TenantAttendanceReportWorkspace({
       {payrollFreezeRows ? (
         <SectionCard
             label="Payroll snapshot"
-            title="Frozen attendance summary"
+            title={payrollFreeze?.status === 'open' ? 'Prepared attendance summary' : 'Frozen attendance summary'}
             description={
               isPayrollFinalized
                 ? 'This frozen attendance snapshot is loaded from payroll because attendance has been finalized.'

@@ -7,6 +7,7 @@ import {
   type Prisma
 } from '@prisma/client';
 import { cache } from 'react';
+import { createEmptyAttendanceReportCell, distributeApprovedLeave, summarizeAttendanceAccounting } from './attendance-accounting';
 import { HolidayType } from '@prisma/client';
 import { resolveHolidayForDepartment } from '@/modules/holidays';
 import type { PlatformAdminSession, TenantScopedSession } from '@/modules/auth-session/types';
@@ -4171,10 +4172,9 @@ const resolveTenantAttendanceStatus = ({
       };
     }
 
-    return {
-      state: 'present',
-      label: 'Present'
-    };
+    return businessDateKey < todayKey
+      ? { state: 'missed', label: 'Missed' }
+      : { state: 'attendance_not_marked', label: 'Attendance not marked' };
   }
 
   if (hasApprovedLeave) {
@@ -4296,9 +4296,17 @@ export const getTenantAttendanceWorkspaceData = async (
   const employees = await prisma.employee.findMany({
     where: {
       tenantId: session.tenantId,
-      employmentStatus: 'active'
+      AND: [
+        { OR: [{ joinDate: null }, { joinDate: { lte: rangeEnd } }] },
+        { OR: [{ exitDetails: null }, { exitDetails: { lastWorkingDay: null } },
+          { exitDetails: { lastWorkingDay: { gte: rangeStart } } }] },
+        { OR: [{ employmentStatus: 'active' },
+          { exitDetails: { lastWorkingDay: { gte: rangeStart } } },
+          { attendanceDays: { some: { businessDate: { gte: rangeStart, lte: rangeEnd }, sessions: { some: {} } } } }] }
+      ]
     },
     include: {
+      exitDetails: { select: { lastWorkingDay: true } },
       department: {
         select: {
           id: true,
@@ -4395,6 +4403,8 @@ export const getTenantAttendanceWorkspaceData = async (
           endDate: true,
           allocations: {
             select: {
+              startDate: true,
+              endDate: true,
               totalDays: true,
               paidDays: true,
               lopDays: true
@@ -4454,7 +4464,7 @@ export const getTenantAttendanceWorkspaceData = async (
               rangeEndCursor,
               rangeStart,
               rangeEnd
-            ).catch(() => new Map<string, ResolvedMonthScheduleContext>())
+            )
           ]
         )
       )
@@ -4469,47 +4479,45 @@ export const getTenantAttendanceWorkspaceData = async (
     attendanceDaysByEmployeeAndDate.set(day.employeeId, daysByDate);
   }
 
+  const scheduleContextByEmployee = new Map<string, Map<string, ResolvedMonthScheduleContext>>(
+    scheduleContextEntries
+  );
   const approvedLeaveByEmployeeAndDate = new Map<
     string,
     { leaveType: string; paidFraction: number | null; lopFraction: number | null }
   >();
   for (const leaveRequest of approvedLeaveRequests) {
-    const clampedStart =
-      leaveRequest.startDate < rangeStart ? rangeStart : leaveRequest.startDate;
-    const clampedEnd = leaveRequest.endDate > rangeEnd ? rangeEnd : leaveRequest.endDate;
-    const leaveKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd);
+    const employee = employees.find(current => current.id === leaveRequest.employeeId)!;
+    const leaveKeys = buildBusinessDateKeysInRange(leaveRequest.startDate, leaveRequest.endDate);
+    const existingSchedule = scheduleContextByEmployee.get(employee.id)!;
+    const leaveSchedule = leaveKeys.every(key => existingSchedule.has(key)) ? existingSchedule
+      : await resolveMonthScheduleContextMap(employee,
+          toBusinessDateReference(leaveKeys[0]), toBusinessDateReference(leaveKeys[leaveKeys.length - 1]),
+          leaveRequest.startDate, leaveRequest.endDate);
+    const leaveHolidays = leaveRequest.startDate >= rangeStart && leaveRequest.endDate <= rangeEnd
+      ? buildHolidayLookupMap(holidays.map(holiday => buildHolidaySnapshot(holiday)), employee.departmentId)
+      : await resolveMonthHolidayLookupMap(employee, leaveRequest.startDate, leaveRequest.endDate);
     const hasAllocations = leaveRequest.allocations.length > 0;
-    let remainingPaidDays = leaveRequest.allocations.reduce(
-      (total, allocation) => total + Number(allocation.paidDays),
-      0
-    );
-    let remainingLopDays = leaveRequest.allocations.reduce(
-      (total, allocation) => total + Number(allocation.lopDays),
-      0
-    );
     const requestStartKey = leaveRequest.startDate.toISOString().slice(0, 10);
     const requestEndKey = leaveRequest.endDate.toISOString().slice(0, 10);
+    const distributed = distributeApprovedLeave(leaveKeys.map(dateKey => ({
+      dateKey,
+      weight: (leaveRequest.halfDayPlacement === 'start' && dateKey === requestStartKey) ||
+        (leaveRequest.halfDayPlacement === 'end' && dateKey === requestEndKey) ? 0.5 : 1,
+      isWorkingDay: Boolean(leaveSchedule.get(dateKey)?.scheduleDay.enabled) && !leaveHolidays.has(dateKey)
+    })), leaveRequest.allocations.map(allocation => ({
+      startDate: allocation.startDate, endDate: allocation.endDate,
+      totalDays: Number(allocation.totalDays), paidDays: Number(allocation.paidDays), lopDays: Number(allocation.lopDays)
+    })));
 
     for (const businessDateKey of leaveKeys) {
+      if (businessDateKey < dateRange.fromDateKey || businessDateKey > dateRange.toDateKey) continue;
+      if (hasAllocations && !distributed.has(businessDateKey)) continue;
       const leaveMapKey = `${leaveRequest.employeeId}:${businessDateKey}`;
       if (!approvedLeaveByEmployeeAndDate.has(leaveMapKey)) {
-        const dayFraction =
-          leaveRequest.halfDayPlacement === 'start' && businessDateKey === requestStartKey
-            ? 0.5
-            : leaveRequest.halfDayPlacement === 'end' && businessDateKey === requestEndKey
-              ? 0.5
-              : 1;
-        const paidFraction = hasAllocations
-          ? Math.min(remainingPaidDays, dayFraction)
-          : null;
-        const lopFraction = hasAllocations
-          ? Math.min(remainingLopDays, Math.max(0, dayFraction - (paidFraction ?? 0)))
-          : null;
+        const paidFraction = hasAllocations ? distributed.get(businessDateKey)!.paidFraction : null;
+        const lopFraction = hasAllocations ? distributed.get(businessDateKey)!.lopFraction : null;
 
-        if (hasAllocations) {
-          remainingPaidDays = Math.max(0, remainingPaidDays - (paidFraction ?? 0));
-          remainingLopDays = Math.max(0, remainingLopDays - (lopFraction ?? 0));
-        }
 
         approvedLeaveByEmployeeAndDate.set(leaveMapKey, {
           leaveType: leaveRequest.leaveType,
@@ -4533,15 +4541,17 @@ export const getTenantAttendanceWorkspaceData = async (
     );
   }
 
-  const scheduleContextByEmployee = new Map<string, Map<string, ResolvedMonthScheduleContext>>(
-    scheduleContextEntries
-  );
   const reports: Array<{
     reportId: string;
     employeeId: string;
     employeeCode: string | null;
     displayName: string;
     joinDate: string | null;
+    lastWorkingDay: string | null;
+    isScheduledWorkingDay: boolean;
+    isHoliday: boolean;
+    paidLeaveFraction: number;
+    lopLeaveFraction: number;
     email: string;
     phone: string | null;
     designation: string | null;
@@ -4776,7 +4786,9 @@ export const getTenantAttendanceWorkspaceData = async (
               lopFraction: leave.lopFraction
             })
         : null;
-      const baseReportCode = getAttendanceDayReportCode({
+      const baseReportCode = status.state === 'logged_in'
+        ? dayResult === 'full_day' ? 'P' : dayResult === 'half_day' || dayResult === 'short_day' ? 'HD' : ''
+        : getAttendanceDayReportCode({
         attendanceState: status.state,
         liveActivityDetail: liveActivity.detail,
         isLateMark
@@ -4785,7 +4797,9 @@ export const getTenantAttendanceWorkspaceData = async (
         !isLateMark && status.state === 'half_day' && leaveCode
           ? `HD/${leaveCode}`
           : !isLateMark && status.state === 'on_leave' && leaveCode
-            ? leaveCode
+            ? leaveCode && (leave?.paidFraction ?? 0) + (leave?.lopFraction ?? 0) < 1 &&
+                leave?.paidFraction !== null && businessDateKey < todayBusinessDateKey
+              ? `${leaveCode}/A` : leaveCode
             : baseReportCode;
 
       reports.push({
@@ -4794,6 +4808,11 @@ export const getTenantAttendanceWorkspaceData = async (
         employeeCode: employee.employeeCode,
         displayName: employee.displayName,
         joinDate: employee.joinDate?.toISOString() ?? null,
+        lastWorkingDay: employee.exitDetails?.lastWorkingDay?.toISOString() ?? null,
+        isScheduledWorkingDay: scheduleContext?.scheduleDay.enabled ?? false,
+        isHoliday: holiday !== null,
+        paidLeaveFraction: leave?.paidFraction ?? 0,
+        lopLeaveFraction: leave?.lopFraction ?? 0,
         email: employee.email,
         phone: employee.personalDetails?.phone ?? null,
         designation: employee.designation,
@@ -5104,11 +5123,6 @@ const getAttendanceReportAttendancePayableValue = (input: string | {
   return 0;
 };
 
-const getAttendanceReportAbsentValue = (code: string) => (code === 'A' ? 1 : 0);
-
-const getAttendanceReportHalfDayValue = (code: string) =>
-  code === 'HD' || code.startsWith('HD/') ? 1 : 0;
-
 const getAttendanceReportLopValue = (input: {
   code: string;
   isLateMarkPenalty?: boolean;
@@ -5142,18 +5156,6 @@ const combineAttendanceAndLeaveDisplayCode = (attendanceCode: string, leaveCode?
   return attendanceCode;
 };
 
-const getDateOverlapCount = (rangeStart: Date, rangeEnd: Date, periodStart: Date, periodEnd: Date) => {
-  const start = rangeStart > periodStart ? rangeStart : periodStart;
-  const end = rangeEnd < periodEnd ? rangeEnd : periodEnd;
-
-  if (start > end) {
-    return 0;
-  }
-
-  const diffMs = end.getTime() - start.getTime();
-  return Math.floor(diffMs / 86_400_000) + 1;
-};
-
 type AttendanceReportFrozenSummary = {
   employeeId: string;
   employeeName: string;
@@ -5173,6 +5175,8 @@ type AttendanceReportFrozenSummary = {
   holidayDays: number;
   lateMarkCount: number;
   notes: string;
+  nonWorkingDayLopDays?: number;
+  reportSnapshot?: unknown;
 };
 
 type AttendanceReportPayrollFreezeRow = AttendanceReportFrozenSummary & {
@@ -5294,26 +5298,28 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
         payableDays: summary.payableDays,
         lopDays: summary.lopDays,
         halfDayDays: summary.halfDayDays,
-        halfDayCount: summary.halfDayCount,
-        lateMarkHalfDayLopDays: summary.lateMarkHalfDayLopDays,
+        halfDayCount: summary.halfDayCount ?? Math.round(summary.halfDayDays * 2),
+        lateMarkHalfDayLopDays: summary.lateMarkHalfDayLopDays ?? 0,
         paidLeaveDays: summary.paidLeaveDays,
         presentDays: summary.presentDays,
-        presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
+        presentAdjustedLeaves: summary.payableDays,
         absentDays: summary.absentDays,
         holidayDays: summary.holidayDays,
         lateMarkCount: summary.lateMarkCount,
         notes: summary.notes,
+        reportSnapshot: summary.reportSnapshot,
+        nonWorkingDayLopDays: summary.nonWorkingDayLopDays,
         summary: {
           monthDays: summary.monthDays,
           workingDays: summary.workingDays,
-          presentAdjustedLeaves: Number((summary.presentDays + summary.paidLeaveDays).toFixed(1)),
+          presentAdjustedLeaves: summary.payableDays,
           lop: summary.lopDays,
           offDays: summary.offDays,
           payableDays: summary.payableDays,
           lopDays: summary.lopDays,
           halfDayDays: summary.halfDayDays,
-          halfDayCount: summary.halfDayCount,
-          lateMarkHalfDayLopDays: summary.lateMarkHalfDayLopDays,
+          halfDayCount: summary.halfDayCount ?? Math.round(summary.halfDayDays * 2),
+          lateMarkHalfDayLopDays: summary.lateMarkHalfDayLopDays ?? 0,
           paidLeaveDays: summary.paidLeaveDays,
           presentDays: summary.presentDays,
           absentDays: summary.absentDays,
@@ -5323,7 +5329,7 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
         }
       };
     })
-    .filter((row): row is AttendanceReportPayrollFreezeRow => row !== null)
+    .filter((row) => row !== null)
     .sort((left, right) => left.employeeName.localeCompare(right.employeeName));
 
   if (rows.length === 0) {
@@ -5344,6 +5350,7 @@ export const getTenantMonthlyAttendanceReportData = async (
   session: TenantScopedSession,
   filters?: {
     month?: string;
+    live?: boolean;
   }
 ) => {
   const tenantSettings = await prisma.tenantSettings.findUnique({
@@ -5367,15 +5374,15 @@ export const getTenantMonthlyAttendanceReportData = async (
   const monthStart = toBusinessDate(fromDateKey);
   const monthEnd = toBusinessDate(toDateKey);
   const dateKeys = buildBusinessDateKeysInRange(monthStart, monthEnd);
-  const workspaceData = await getTenantAttendanceWorkspaceData(session, {
-    fromDate: fromDateKey,
-    toDate: toDateKey
-  });
   const payrollFreeze = await getPayrollFrozenAttendanceForMonth({
     tenantId: session.tenantId,
     monthKey: requestedMonth,
     monthLabel: formatAttendanceReportMonthLabel(requestedMonth)
   });
+  const useSnapshot = payrollFreeze !== null && payrollFreeze.status !== 'open' && !filters?.live;
+  const workspaceData = useSnapshot
+    ? { reports: [] as Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>['reports'] }
+    : await getTenantAttendanceWorkspaceData(session, { fromDate: fromDateKey, toDate: toDateKey });
   const reportByEmployeeAndDate = new Map<
     string,
     (typeof workspaceData.reports)[number]
@@ -5394,7 +5401,8 @@ export const getTenantMonthlyAttendanceReportData = async (
             employeeCode: report.employeeCode,
             displayName: report.displayName,
             departmentName: report.departmentName,
-            joinDate: report.joinDate
+            joinDate: report.joinDate,
+            lastWorkingDay: report.lastWorkingDay
           });
         }
 
@@ -5405,146 +5413,25 @@ export const getTenantMonthlyAttendanceReportData = async (
         displayName: string;
         departmentName: string | null;
         joinDate: string | null;
+        lastWorkingDay: string | null;
       }>())
       .values()
   ).sort((left, right) => left.displayName.localeCompare(right.displayName));
-  const employeeIds = employees.map((employee) => employee.employeeId);
-  const approvedLeaveRequests = await prisma.leaveRequest.findMany({
-    where: {
-      tenantId: session.tenantId,
-      employeeId: {
-        in: employeeIds
-      },
-      status: 'approved',
-      startDate: {
-        lte: monthEnd
-      },
-      endDate: {
-        gte: monthStart
-      }
-    },
-    select: {
-      employeeId: true,
-      leaveType: true,
-      halfDayPlacement: true,
-      startDate: true,
-      endDate: true,
-      allocations: {
-        select: {
-          paidDays: true,
-          lopDays: true
-        }
-      }
-    }
-  });
-  const paidLeaveAllocations = await prisma.leaveRequestAllocation.findMany({
-    where: {
-      tenantId: session.tenantId,
-      employeeId: {
-        in: employeeIds
-      },
-      startDate: {
-        lte: monthEnd
-      },
-      endDate: {
-        gte: monthStart
-      },
-      request: {
-        status: 'approved'
-      }
-    },
-    select: {
-      employeeId: true,
-      startDate: true,
-      endDate: true,
-      totalDays: true,
-      paidDays: true
-    }
-  });
-  const paidLeaveDaysByEmployee = paidLeaveAllocations.reduce<Map<string, number>>((acc, allocation) => {
-    const overlapDays = getDateOverlapCount(
-      allocation.startDate,
-      allocation.endDate,
-      monthStart,
-      monthEnd
-    );
-
-    if (overlapDays <= 0) {
-      return acc;
-    }
-
-    const totalDays = Math.max(1, Number(allocation.totalDays));
-    const nextValue = (acc.get(allocation.employeeId) ?? 0) + Number(allocation.paidDays) * (overlapDays / totalDays);
-    acc.set(allocation.employeeId, nextValue);
-    return acc;
-  }, new Map<string, number>());
-  const approvedLeaveDisplayByEmployeeAndDate = new Map<string, { code: string; leaveType: string }>();
-
-  for (const leaveRequest of approvedLeaveRequests) {
-    const clampedStart = leaveRequest.startDate < monthStart ? monthStart : leaveRequest.startDate;
-    const clampedEnd = leaveRequest.endDate > monthEnd ? monthEnd : leaveRequest.endDate;
-    const requestStartKey = leaveRequest.startDate.toISOString().slice(0, 10);
-    const requestEndKey = leaveRequest.endDate.toISOString().slice(0, 10);
-    const leaveDateKeys = buildBusinessDateKeysInRange(clampedStart, clampedEnd).filter((businessDateKey) => {
-      const report = reportByEmployeeAndDate.get(`${leaveRequest.employeeId}:${businessDateKey}`);
-      return report?.attendanceState === 'on_leave' || report?.attendanceState === 'half_day';
-    });
-
-    if (leaveDateKeys.length === 0) {
-      continue;
-    }
-
-    const leaveDayFractions = leaveDateKeys.map((businessDateKey) => ({
-      businessDateKey,
-      fraction:
-        leaveRequest.halfDayPlacement === 'start' && businessDateKey === requestStartKey
-          ? 0.5
-          : leaveRequest.halfDayPlacement === 'end' && businessDateKey === requestEndKey
-            ? 0.5
-            : 1
-    }));
-
-    let remainingPaidDays = Number(
-      leaveRequest.allocations.reduce((total, allocation) => total + Number(allocation.paidDays), 0).toFixed(2)
-    );
-    let remainingLopDays = Number(
-      leaveRequest.allocations.reduce((total, allocation) => total + Number(allocation.lopDays), 0).toFixed(2)
-    );
-
-    for (const leaveDay of leaveDayFractions) {
-      const mapKey = `${leaveRequest.employeeId}:${leaveDay.businessDateKey}`;
-      if (approvedLeaveDisplayByEmployeeAndDate.has(mapKey)) {
-        continue;
-      }
-
-      const paidFraction = Math.min(remainingPaidDays, leaveDay.fraction);
-      remainingPaidDays = Number(Math.max(0, remainingPaidDays - paidFraction).toFixed(2));
-      const lopFraction = Math.min(
-        remainingLopDays,
-        Number(Math.max(0, leaveDay.fraction - paidFraction).toFixed(2))
-      );
-      remainingLopDays = Number(Math.max(0, remainingLopDays - lopFraction).toFixed(2));
-
-      approvedLeaveDisplayByEmployeeAndDate.set(mapKey, {
-        leaveType: leaveRequest.leaveType,
-        code: resolveAttendanceLeaveDisplayCode({
-          leaveType: leaveRequest.leaveType,
-          paidFraction,
-          lopFraction
-        })
-      });
-    }
-  }
-
   const rows = employees.map((employee) => {
     let lateMarkCount = 0;
     const cells = dateKeys.map((dateKey) => {
-      const isBeforeJoinDate = isAttendanceReportDateBeforeJoinDate(dateKey, employee.joinDate);
+      const report = reportByEmployeeAndDate.get(`${employee.employeeId}:${dateKey}`);
+      const isBeforeJoinDate = isAttendanceReportDateBeforeJoinDate(dateKey, employee.joinDate) ||
+        Boolean(employee.lastWorkingDay && dateKey > employee.lastWorkingDay.slice(0, 10));
 
       if (isBeforeJoinDate) {
         return {
           dateKey,
           code: '',
+          isScheduledWorkingDay: report?.isScheduledWorkingDay ?? false,
+          isHoliday: report?.isHoliday ?? false,
+          paidLeaveFraction: 0,
+          lopLeaveFraction: 0,
           workMode: null,
           loginTimeLabel: '--',
           logoutTimeLabel: '--',
@@ -5568,34 +5455,30 @@ export const getTenantMonthlyAttendanceReportData = async (
         };
       }
 
-      const report = reportByEmployeeAndDate.get(`${employee.employeeId}:${dateKey}`);
-      const lateMarkSequenceNumber = report?.isLateMark ? lateMarkCount + 1 : null;
+      const isWorkingDayLateMark = Boolean(report?.isLateMark && report.isScheduledWorkingDay && !report.isHoliday);
+      const lateMarkSequenceNumber = isWorkingDayLateMark ? lateMarkCount + 1 : null;
       const isLateMarkPenalty =
-        report?.isLateMark
+        report && isWorkingDayLateMark
           ? isLateMarkPenaltySequence({
               sequenceNumber: lateMarkSequenceNumber,
               allowedLateMarksPerMonth: report.allowedLateMarksPerMonth,
               penaltyMode: report.lateMarkPenaltyMode
             })
           : false;
-      if (report?.isLateMark) {
+      if (isWorkingDayLateMark) {
         lateMarkCount = lateMarkSequenceNumber ?? lateMarkCount;
       }
       const attendanceCode = report ? mapAttendanceStateToReportCode(report) : '';
-      const approvedLeaveCode = approvedLeaveDisplayByEmployeeAndDate.get(
-        `${employee.employeeId}:${dateKey}`
-      )?.code;
-      const code = report
-        ? isLateMarkPenalty
-          ? 'P / LM'
-          : report.attendanceState === 'on_leave'
-            ? approvedLeaveCode ?? attendanceCode
-            : combineAttendanceAndLeaveDisplayCode(attendanceCode, approvedLeaveCode)
-        : '';
+      const code = report ? isLateMarkPenalty ? 'P / LM' : report.reportCode === 'P / LM'
+        ? attendanceCode : report.reportCode : '';
 
       return {
         dateKey,
         code,
+        isScheduledWorkingDay: report?.isScheduledWorkingDay ?? false,
+        isHoliday: report?.isHoliday ?? false,
+        paidLeaveFraction: report?.paidLeaveFraction ?? 0,
+        lopLeaveFraction: report?.lopLeaveFraction ?? 0,
         workMode: report?.workMode ?? null,
         loginTimeLabel: report?.loginTimeLabel ?? '--',
         logoutTimeLabel: report?.logoutTimeLabel ?? '--',
@@ -5610,7 +5493,7 @@ export const getTenantMonthlyAttendanceReportData = async (
         lateMarkGraceMinutes: report?.lateMarkGraceMinutes ?? null,
         allowedLateMarksPerMonth: report?.allowedLateMarksPerMonth ?? null,
         lateMarkSequenceNumber,
-        isLateLogin: report?.isLateMark ?? false,
+        isLateLogin: isWorkingDayLateMark,
         isLateMarkPenalty,
         lateMarkPenaltyMode: report?.lateMarkPenaltyMode ?? null,
         isLongBreak:
@@ -5619,59 +5502,35 @@ export const getTenantMonthlyAttendanceReportData = async (
         isBeforeJoinDate: false
       };
     });
-    const includedCells = cells.filter((cell) => !cell.isBeforeJoinDate && cell.code !== '');
-    const exceededWorkCells = cells.filter(
-      (cell) => !cell.isBeforeJoinDate && cell.isTotalWorkExceeded
-    );
-    const workingDays = includedCells.filter(
-      (cell) => cell.code !== 'WO' && cell.code !== 'NH'
-    ).length;
-    const attendancePayableDays = cells.reduce(
-      (total, cell) =>
-        cell.isBeforeJoinDate || cell.code === ''
-          ? total
-          : total +
-            getAttendanceReportAttendancePayableValue({
-              code: cell.code,
-              isLateMarkPenalty: cell.isLateMarkPenalty,
-              lateMarkPenaltyMode: cell.lateMarkPenaltyMode
-            }),
-      0
-    );
-    const paidLeaveDays = Number((paidLeaveDaysByEmployee.get(employee.employeeId) ?? 0).toFixed(2));
-    const presentAdjustedLeaves = Number((attendancePayableDays + paidLeaveDays).toFixed(2));
-    const attendanceSummaryBreakdown = cells.reduce(
-      (summary, cell) => {
-        if (cell.isBeforeJoinDate || cell.code === '') {
-          return summary;
-        }
-
-        return {
-          absent: summary.absent + getAttendanceReportAbsentValue(cell.code),
-          halfDay: summary.halfDay + getAttendanceReportHalfDayValue(cell.code),
-          lop:
-            summary.lop +
-            getAttendanceReportLopValue({
-              code: cell.code,
-              isLateMarkPenalty: cell.isLateMarkPenalty,
-              lateMarkPenaltyMode: cell.lateMarkPenaltyMode
-            })
-        };
-      },
-      { absent: 0, halfDay: 0, lop: 0 }
-    );
+    const exceededWorkCells = cells.filter(cell => !cell.isBeforeJoinDate && cell.isTotalWorkExceeded);
+    const accounting = summarizeAttendanceAccounting(cells.map(cell => ({
+      dateKey: cell.dateKey, code: cell.code, isServiceDay: !cell.isBeforeJoinDate,
+      isScheduledWorkingDay: cell.isScheduledWorkingDay, isHoliday: cell.isHoliday,
+      attendancePayable: getAttendanceReportAttendancePayableValue(cell),
+      paidLeave: cell.paidLeaveFraction, unpaidLeave: cell.lopLeaveFraction,
+      isHalfDay: cell.code === 'HD' || cell.code.startsWith('HD/'),
+      isLateMarkPenalty: cell.isLateMarkPenalty, lateMarkPenaltyMode: cell.lateMarkPenaltyMode
+    })));
+    const employmentWindowStart = employee.joinDate && employee.joinDate.slice(0, 10) > fromDateKey
+      ? employee.joinDate.slice(0, 10) : fromDateKey;
+    const employmentWindowEnd = employee.lastWorkingDay && employee.lastWorkingDay.slice(0, 10) < toDateKey
+      ? employee.lastWorkingDay.slice(0, 10) : toDateKey;
 
     return {
       ...employee,
       cells,
+      accounting,
+      employmentWindowStart,
+      employmentWindowEnd,
+      fullPeriodScheduledWorkingDays: cells.filter(cell => cell.isScheduledWorkingDay).length,
       summary: {
-        workingDays,
+        workingDays: accounting.workingDays,
         wfhWorkdays: cells.filter((cell) => cell.code !== '' && cell.workMode === 'wfh').length,
         wfoWorkdays: cells.filter((cell) => cell.code !== '' && cell.workMode === 'wfo').length,
-        presentAdjustedLeaves,
-        absent: Number(attendanceSummaryBreakdown.absent.toFixed(2)),
-        halfDay: Number(attendanceSummaryBreakdown.halfDay.toFixed(2)),
-        lop: Number(attendanceSummaryBreakdown.lop.toFixed(2)),
+        presentAdjustedLeaves: accounting.payableDays,
+        absent: accounting.absentDays,
+        halfDay: accounting.halfDayCount,
+        lop: accounting.lopDays,
         lateMarkCount,
         exceededWorkDayCount: exceededWorkCells.length,
         totalExceededWorkMinutes: exceededWorkCells.reduce(
@@ -5684,42 +5543,41 @@ export const getTenantMonthlyAttendanceReportData = async (
       }
     };
   });
-  const liveRowByEmployeeId = new Map(rows.map((row) => [row.employeeId, row]));
-  const payrollFreezeForDisplay = payrollFreeze
-    ? {
-        ...payrollFreeze,
-        rows: payrollFreeze.rows.map((row) => {
-          const liveRow = liveRowByEmployeeId.get(row.employeeId);
-          if (!liveRow) {
-            return row;
+  const displayRows = payrollFreeze && payrollFreeze.status !== 'open' && !filters?.live
+    ? payrollFreeze.rows.map(frozen => {
+        const saved = frozen.reportSnapshot as (typeof rows)[number] | undefined;
+        const live = rows.find(row => row.employeeId === frozen.employeeId);
+        const source = saved ?? live;
+        return {
+          employeeId: frozen.employeeId, employeeCode: frozen.employeeCode,
+          displayName: frozen.employeeName, departmentName: frozen.departmentName,
+          joinDate: source?.joinDate ?? null, lastWorkingDay: source?.lastWorkingDay ?? null,
+          // Legacy snapshots have no daily grid. Do not substitute current attendance for a frozen checkpoint.
+          cells: saved?.cells ?? dateKeys.map(createEmptyAttendanceReportCell),
+          accounting: source?.accounting ?? {
+            workingDays: frozen.workingDays, offDays: frozen.offDays, holidayDays: frozen.holidayDays,
+            presentDays: frozen.presentDays, halfDayDays: frozen.halfDayDays,
+            halfDayCount: frozen.halfDayCount ?? Math.round(frozen.halfDayDays * 2),
+            lateMarkHalfDayLopDays: frozen.lateMarkHalfDayLopDays ?? 0,
+            paidLeaveDays: frozen.paidLeaveDays, absentDays: frozen.absentDays,
+            payableDays: frozen.payableDays, workingDayLopDays: frozen.lopDays,
+            nonWorkingDayLopDays: frozen.nonWorkingDayLopDays ?? 0, lopDays: frozen.lopDays
+          },
+          employmentWindowStart: source?.employmentWindowStart ?? fromDateKey,
+          employmentWindowEnd: source?.employmentWindowEnd ?? toDateKey,
+          fullPeriodScheduledWorkingDays: source?.fullPeriodScheduledWorkingDays ?? frozen.workingDays + frozen.holidayDays,
+          summary: {
+            workingDays: frozen.workingDays, wfhWorkdays: saved?.summary.wfhWorkdays ?? 0,
+            wfoWorkdays: saved?.summary.wfoWorkdays ?? 0, presentAdjustedLeaves: frozen.payableDays,
+            absent: frozen.absentDays, halfDay: frozen.halfDayCount ?? Math.round(frozen.halfDayDays * 2),
+            lop: frozen.lopDays, lateMarkCount: frozen.lateMarkCount,
+            exceededWorkDayCount: saved?.summary.exceededWorkDayCount ?? 0,
+            totalExceededWorkMinutes: saved?.summary.totalExceededWorkMinutes ?? 0,
+            totalExceededWorkLabel: saved?.summary.totalExceededWorkLabel ?? '--'
           }
-
-          const regularHalfDayCount = liveRow.cells.filter(
-            (cell) => cell.code === 'HD' || cell.code.startsWith('HD/')
-          ).length;
-          const lateMarkHalfDayLopDays = Number(
-            liveRow.cells
-              .filter(
-                (cell) =>
-                  cell.isLateMarkPenalty && cell.lateMarkPenaltyMode === 'lop_half_day'
-              )
-              .reduce((total) => total + 0.5, 0)
-              .toFixed(2)
-          );
-
-          return {
-            ...row,
-            halfDayCount: regularHalfDayCount,
-            lateMarkHalfDayLopDays,
-            summary: {
-              ...row.summary,
-              halfDayCount: regularHalfDayCount,
-              lateMarkHalfDayLopDays
-            }
-          };
-        })
-      }
-    : null;
+        };
+      })
+    : rows;
 
   return {
     filters: {
@@ -5733,7 +5591,8 @@ export const getTenantMonthlyAttendanceReportData = async (
       dayNumber: Number(dateKey.slice(8, 10)),
       weekday: formatAttendanceReportWeekday(dateKey)
     })),
-    rows,
+    rows: displayRows,
+    dailyDetailsAvailable: !useSnapshot || payrollFreeze.rows.every(row => row.reportSnapshot != null),
     legend: [
       {
         code: 'P',
@@ -5791,7 +5650,7 @@ export const getTenantMonthlyAttendanceReportData = async (
         'Late warning uses each employee work schedule grace minutes. The configured count itself is penalized, then every next matching cycle.',
       breakWarningMinutes: ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
     },
-    payrollFreeze: payrollFreezeForDisplay
+    payrollFreeze
   };
 };
 
