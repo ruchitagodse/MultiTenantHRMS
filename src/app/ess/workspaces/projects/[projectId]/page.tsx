@@ -19,6 +19,7 @@ export default async function EssWorkspaceProjectPage({
   const taskEmployeeId = typeof sp.taskEmployeeId === 'string' ? sp.taskEmployeeId : undefined;
   const taskStartDate = typeof sp.taskStartDate === 'string' ? sp.taskStartDate : undefined;
   const taskEndDate = typeof sp.taskEndDate === 'string' ? sp.taskEndDate : undefined;
+  const taskSearch = typeof sp.taskSearch === 'string' ? sp.taskSearch : undefined;
   const memberEmployeeId = typeof sp.memberEmployeeId === 'string' ? sp.memberEmployeeId : undefined;
   const memberStartDate = typeof sp.memberStartDate === 'string' ? sp.memberStartDate : undefined;
   const memberEndDate = typeof sp.memberEndDate === 'string' ? sp.memberEndDate : undefined;
@@ -35,7 +36,8 @@ export default async function EssWorkspaceProjectPage({
     getWorkspaceProjectPageView(projectId, session, {
       employeeId: taskEmployeeId,
       startDate: taskStartDate,
-      endDate: taskEndDate
+      endDate: taskEndDate,
+      search: taskSearch
     }),
     getWorkspaceProjectPageView(projectId, session, {
       employeeId: memberEmployeeId,
@@ -70,6 +72,7 @@ export default async function EssWorkspaceProjectPage({
       taskEmployeeId={taskEmployeeId}
       taskStartDate={taskStartDate}
       taskEndDate={taskEndDate}
+      taskSearch={taskSearch}
       memberEmployeeId={memberEmployeeId}
       memberStartDate={memberStartDate}
       memberEndDate={memberEndDate}

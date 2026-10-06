@@ -92,6 +92,7 @@ const parseTenantTaskFilters = (searchParams: URLSearchParams) => ({
   page: parsePositiveInteger(searchParams.get('page'), 1),
   pageSize: Math.min(100, Math.max(10, parsePositiveInteger(searchParams.get('pageSize'), 25))),
   search: searchParams.get('search') ?? undefined,
+  titleSearch: searchParams.get('titleSearch') ?? undefined,
   categoryIds: parseCsv(searchParams.get('categoryIds')),
   projectIds: parseCsv(searchParams.get('projectIds')),
   statuses: parseStatusList(searchParams.get('statuses')),
@@ -110,12 +111,14 @@ const parseTenantTaskFilters = (searchParams: URLSearchParams) => ({
 
 const parseTeamActivityFilters = (searchParams: URLSearchParams) => ({
   workLogDate: searchParams.get('workLogDate') ?? undefined,
+  search: searchParams.get('search') ?? undefined,
   projectIds: parseCsv(searchParams.get('projectIds'))
 });
 
 const parseTeamActivitySummaryFilters = (searchParams: URLSearchParams) => ({
   workLogStartDate: searchParams.get('workLogStartDate') ?? undefined,
   workLogEndDate: searchParams.get('workLogEndDate') ?? undefined,
+  search: searchParams.get('search') ?? undefined,
   projectIds: parseCsv(searchParams.get('projectIds')),
   employeeIds: searchParams.has('employeeIds') ? parseCsv(searchParams.get('employeeIds')) : undefined,
   includeDetails: searchParams.get('includeDetails') !== 'false',

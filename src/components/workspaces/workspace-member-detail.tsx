@@ -153,13 +153,15 @@ type WorkspaceMemberDetailProps = {
   projectId: string;
   employeeId: string;
   basePath?: string;
+  taskSearch?: string;
 };
 
 export function WorkspaceMemberDetail({
   initialData,
   projectId,
   employeeId,
-  basePath = '/app/workspaces'
+  basePath = '/app/workspaces',
+  taskSearch: initialTaskSearch = ''
 }: WorkspaceMemberDetailProps) {
   const apiBase = basePath.startsWith('/ess') ? '/api/ess/workspaces' : '/api/tenant/workspaces';
   const initialPage = initialData.data.pagination.page;
@@ -177,8 +179,10 @@ export function WorkspaceMemberDetail({
   const [taskDetail, setTaskDetail] = useState<WorkspaceProjectMemberTaskDetail | null>(null);
   const [taskError, setTaskError] = useState<string | null>(null);
   const [taskLoading, setTaskLoading] = useState(false);
+  const [taskSearch, setTaskSearch] = useState(initialTaskSearch);
 
   const loadedPaginationRef = useRef({ page: initialPage, pageSize: initialPageSize });
+  const loadedTaskSearchRef = useRef(initialTaskSearch);
   const listRequestIdRef = useRef(0);
   const detailRequestIdRef = useRef(0);
   const listErrorRef = useRef<HTMLParagraphElement | null>(null);
@@ -225,7 +229,8 @@ export function WorkspaceMemberDetail({
   useEffect(() => {
     if (
       loadedPaginationRef.current.page === page &&
-      loadedPaginationRef.current.pageSize === pageSize
+      loadedPaginationRef.current.pageSize === pageSize &&
+      loadedTaskSearchRef.current === taskSearch
     ) {
       return;
     }
@@ -252,6 +257,7 @@ export function WorkspaceMemberDetail({
           page: String(page),
           pageSize: String(pageSize)
         });
+        if (taskSearch.trim()) query.set('search', taskSearch.trim());
         const response = await requestJson<WorkspaceProjectMemberDetailResponse>(
           `${apiBase}/projects/${projectId}/members/${employeeId}/tasks?${query.toString()}`
         );
@@ -265,6 +271,7 @@ export function WorkspaceMemberDetail({
           page: response.data.pagination.page,
           pageSize: response.data.pagination.pageSize
         };
+        loadedTaskSearchRef.current = taskSearch;
         setPage(response.data.pagination.page);
         setPageSize(response.data.pagination.pageSize);
         setCustomPageSize(String(response.data.pagination.pageSize));
@@ -278,7 +285,21 @@ export function WorkspaceMemberDetail({
         }
       }
     })();
-  }, [basePath, employeeId, page, pageSize, projectId]);
+  }, [basePath, employeeId, page, pageSize, projectId, taskSearch]);
+
+  useEffect(() => {
+    setTaskSearch(initialTaskSearch);
+  }, [initialTaskSearch]);
+
+  const handleTaskSearchChange = (value: string) => {
+    setTaskSearch(value);
+    const params = new URLSearchParams(window.location.search);
+    if (value.trim()) params.set('taskSearch', value.trim());
+    else params.delete('taskSearch');
+    params.delete('page');
+    window.history.replaceState(null, '', `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`);
+    setPage(1);
+  };
 
   const loadTaskDetail = (taskId: string) => {
     if (selectedTaskId === taskId && (taskDetail || taskLoading)) {
@@ -418,6 +439,17 @@ export function WorkspaceMemberDetail({
         title="Task details"
         description="Browse the assigned tasks page by page and open any row in a details drawer."
       >
+        <label className="mb-4 grid max-w-xl gap-2 text-sm font-medium text-slate-600">
+          <span>Search tasks by title</span>
+          <input
+            type="search"
+            value={taskSearch}
+            onChange={(event) => handleTaskSearchChange(event.target.value)}
+            placeholder="Search by task title"
+            aria-label="Search member tasks by title"
+            className="control-input"
+          />
+        </label>
         <div className="flex flex-wrap items-center gap-3">
           <select
             value={pageSizeMode === 'custom' ? 'custom' : String(pageSize)}

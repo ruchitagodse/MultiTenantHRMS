@@ -63,7 +63,8 @@ export async function GET(request: NextRequest, { params }: Params) {
           view: parseTaskView(request.nextUrl.searchParams.get('view')),
           employeeId: request.nextUrl.searchParams.get('employeeId') || undefined,
           startDate: request.nextUrl.searchParams.get('startDate') || undefined,
-          endDate: request.nextUrl.searchParams.get('endDate') || undefined
+          endDate: request.nextUrl.searchParams.get('endDate') || undefined,
+          search: request.nextUrl.searchParams.get('search') || undefined
         })
       );
     }
@@ -72,7 +73,8 @@ export async function GET(request: NextRequest, { params }: Params) {
       return NextResponse.json(
         await getWorkspaceProjectMemberView(path[1], path[3], ctx, {
           page: parsePageNumber(request.nextUrl.searchParams.get('page'), 1),
-          pageSize: parsePageNumber(request.nextUrl.searchParams.get('pageSize'), 10)
+          pageSize: parsePageNumber(request.nextUrl.searchParams.get('pageSize'), 10),
+          search: request.nextUrl.searchParams.get('search') || undefined
         })
       );
     }

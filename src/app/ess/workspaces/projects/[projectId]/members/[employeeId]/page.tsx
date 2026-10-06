@@ -13,14 +13,15 @@ export default async function EssWorkspaceMemberDetailPage({
   searchParams
 }: {
   params: Promise<{ projectId: string; employeeId: string }>;
-  searchParams?: Promise<{ page?: string; pageSize?: string }>;
+  searchParams?: Promise<{ page?: string; pageSize?: string; taskSearch?: string }>;
 }) {
   const session = assertTenantSession(await getCurrentServerSession());
   const { projectId, employeeId } = await params;
   const query = (await searchParams) ?? {};
   const response = await getWorkspaceProjectMemberView(projectId, employeeId, session, {
     page: parsePageNumber(query.page, 1),
-    pageSize: parsePageNumber(query.pageSize, 10)
+    pageSize: parsePageNumber(query.pageSize, 10),
+    search: query.taskSearch
   });
   return (
     <WorkspaceMemberDetail
@@ -28,6 +29,7 @@ export default async function EssWorkspaceMemberDetailPage({
       projectId={projectId}
       employeeId={employeeId}
       basePath="/ess/workspaces"
+      taskSearch={query.taskSearch}
     />
   );
 }

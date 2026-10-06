@@ -13,6 +13,21 @@ import type {
 
 const UNASSIGNED_PROJECT_ID = '__unassigned__';
 
+const formatMinutes = (minutes: number) => {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+
+  if (hours <= 0) {
+    return `${String(remainder)}m`;
+  }
+
+  if (remainder === 0) {
+    return `${String(hours)}h`;
+  }
+
+  return `${String(hours)}h ${String(remainder)}m`;
+};
+
 type EmployeeTaskCardProps = {
   task: TaskSummary;
   projectName?: string;
@@ -140,7 +155,7 @@ function TaskSummaryCard({ task, projectName, projectCode, onLoadTaskDetail, com
       <p className="text-xs text-slate-500 mt-2">
         <Clock3 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" />
         {compact ? 'Total Spent:' : 'Logged Today:'}{' '}
-        <strong className="text-slate-800">{(task.totalTimeLoggedMinutes / 60).toFixed(1)}h</strong>
+        <strong className="text-slate-800">{formatMinutes(task.totalTimeLoggedMinutes)}</strong>
         {estimatedHours && ` / Est: ${estimatedHours}h`}
       </p>
       <div className="flex flex-wrap gap-x-3 gap-y-1 mt-2.5 text-[10px] font-medium text-slate-500 border-t border-slate-100 pt-2">
@@ -284,7 +299,7 @@ function EmployeeActivityRingCard({
           .reduce((total, summary) => total + summary.logCount, 0)
       : employeeTotals.find((total) => total.employeeId === employee.id)?.logCount ?? 0
     : todayLogs.length;
-  const displayedHours = (rangeTotalMinutes / 60).toFixed(1);
+  const displayedDuration = formatMinutes(rangeTotalMinutes);
   const radius = 32;
   const circumference = 2 * Math.PI * radius;
   let currentOffset = 0;
@@ -412,7 +427,7 @@ function EmployeeActivityRingCard({
             {summaryLoading ? (
               <span className="h-3 w-8 animate-pulse rounded bg-slate-200" aria-label="Loading total hours" />
             ) : (
-              <span className="text-[14px] font-bold text-slate-900 leading-none">{displayedHours}h</span>
+              <span className="text-[14px] font-bold text-slate-900 leading-none">{displayedDuration}</span>
             )}
             {summaryLoading ? (
               <span className="mt-1 h-2 w-7 animate-pulse rounded bg-slate-200" />
@@ -574,7 +589,7 @@ function EmployeeActivityRingCard({
                                 />
                               </svg>
                               <span className="absolute inset-0 flex items-center justify-center text-[9px] font-bold text-slate-800">
-                                {(minutes / 60).toFixed(1)}h
+                                {formatMinutes(minutes)}
                               </span>
                             </span>
                           </button>
@@ -656,7 +671,7 @@ function EmployeeActivityRingCard({
                 <div className="space-y-4 max-h-[540px] overflow-y-auto pr-2">
                   {todayLogs.map(({ task, minutes }) => {
                     const project = workspaceProjects.find((p) => p.id === task.workspaceProjectId);
-                    const loggedHours = (minutes / 60).toFixed(1);
+                    const loggedDuration = formatMinutes(minutes);
                     return (
                       <div key={task.id} className="space-y-2">
                         <TaskSummaryCard
@@ -666,7 +681,7 @@ function EmployeeActivityRingCard({
                           onLoadTaskDetail={onLoadTaskDetail}
                         />
                         <p className="text-xs text-slate-500 -mt-1 pl-1">
-                          <Clock3 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> Logged Today: <strong className="text-slate-800">{loggedHours}h</strong>
+                          <Clock3 aria-hidden="true" className="mr-1 inline h-3.5 w-3.5 align-[-0.15em]" /> Logged Today: <strong className="text-slate-800">{loggedDuration}</strong>
                         </p>
                       </div>
                     );
@@ -782,14 +797,15 @@ export function TeamComplianceView({
   onLoadTaskDetail
 }: {
   workspace: TenantWorkspacePayload;
-  onLoadComplianceWorkspace: (workLogDate: string, projectIds: string[]) => Promise<TeamActivityPayload>;
+  onLoadComplianceWorkspace: (workLogDate: string, projectIds: string[], search?: string) => Promise<TeamActivityPayload>;
   onLoadComplianceSummary: (
     workLogStartDate: string,
     workLogEndDate: string,
     projectIds: string[],
     includeDetails?: boolean,
     employeeId?: string,
-    employeeIds?: string[]
+    employeeIds?: string[],
+    search?: string
   ) => Promise<TeamActivitySummaryPayload>;
   isPending: boolean;
   onLoadTaskDetail: (taskId: string) => Promise<void>;
@@ -806,6 +822,7 @@ export function TeamComplianceView({
   const [rangeDraftEndDate, setRangeDraftEndDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [selectedProjects, setSelectedProjects] = useState<string[]>(() => workspace.workspaceProjects.map((p) => p.id));
   const [selectedEmployees, setSelectedEmployees] = useState<string[]>(() => workspace.employees.map((employee) => employee.id));
+  const [taskSearch, setTaskSearch] = useState('');
   const [dailySummaries, setDailySummaries] = useState<TeamActivitySummaryPayload['dailySummaries']>([]);
   const [employeeTotals, setEmployeeTotals] = useState<TeamActivitySummaryPayload['employeeTotals']>([]);
   const [rangeSummaryLoading, setRangeSummaryLoading] = useState(false);
@@ -830,8 +847,8 @@ export function TeamComplianceView({
   const rangeDetailsScopeRef = useRef('');
   const dateActivityRequestIdRef = useRef(0);
   const dateActivityScopeRef = useRef('');
-  rangeDetailsScopeRef.current = JSON.stringify({ rangeStartDate, rangeEndDate, selectedProjects });
-  dateActivityScopeRef.current = JSON.stringify({ date: dateActivityDate, employeeId: dateActivityEmployeeId, selectedProjects });
+  rangeDetailsScopeRef.current = JSON.stringify({ rangeStartDate, rangeEndDate, selectedProjects, taskSearch });
+  dateActivityScopeRef.current = JSON.stringify({ date: dateActivityDate, employeeId: dateActivityEmployeeId, selectedProjects, taskSearch });
 
   const clearRangeData = () => {
     setDailySummaries([]);
@@ -847,7 +864,7 @@ export function TeamComplianceView({
     if (dates.length > 1) {
       setRangeSummaryLoading(true);
       setRangeSummaryError(false);
-      onLoadComplianceSummary(rangeStartDate, rangeEndDate, selectedProjects, false, undefined, selectedEmployees)
+      onLoadComplianceSummary(rangeStartDate, rangeEndDate, selectedProjects, false, undefined, selectedEmployees, taskSearch)
         .then((payload) => {
           if (!active) return;
           setWorkspace((current) => ({
@@ -874,7 +891,7 @@ export function TeamComplianceView({
 
     setRangeSummaryLoading(false);
 
-    Promise.all(dates.map((date) => onLoadComplianceWorkspace(date, selectedProjects)))
+    Promise.all(dates.map((date) => onLoadComplianceWorkspace(date, selectedProjects, taskSearch)))
       .then((payloads) => {
         const taskMap = new Map<string, TeamActivityPayload['tasks'][number]>();
         payloads.forEach((payload) => {
@@ -921,7 +938,8 @@ export function TeamComplianceView({
     rangeStartDate,
     selectedProjects,
     selectedEmployees,
-    rangeSummaryRetry
+    rangeSummaryRetry,
+    taskSearch
   ]);
 
   const selectedDates = useMemo(
@@ -950,14 +968,14 @@ export function TeamComplianceView({
 
   const openDateActivity = async (dateStr: string, employeeId: string) => {
     const requestId = ++dateActivityRequestIdRef.current;
-    const requestScope = JSON.stringify({ date: dateStr, employeeId, selectedProjects });
+    const requestScope = JSON.stringify({ date: dateStr, employeeId, selectedProjects, taskSearch });
     setDateActivityDate(dateStr);
     setDateActivityEmployeeId(employeeId);
     setDateActivityModalOpen(true);
     setDateActivityLoading(true);
 
     try {
-      const payload = await onLoadComplianceWorkspace(dateStr, selectedProjects);
+      const payload = await onLoadComplianceWorkspace(dateStr, selectedProjects, taskSearch);
       if (requestId !== dateActivityRequestIdRef.current || requestScope !== dateActivityScopeRef.current) return;
       setDateActivityWorkspace(payload);
     } catch {
@@ -979,7 +997,9 @@ export function TeamComplianceView({
         rangeEndDate,
         selectedProjects,
         true,
-        employeeId
+        employeeId,
+        undefined,
+        taskSearch
       );
       if (requestScope !== rangeDetailsScopeRef.current) return;
       setDailySummaries((current) => [
@@ -1084,23 +1104,29 @@ export function TeamComplianceView({
 
   const filteredEmployees = useMemo(() => {
     const ids = new Set<string>();
+    const hasTaskSearch = taskSearch.trim().length > 0;
     if (selectedDates.length > 1) {
-      employeeTotals.forEach((total) => ids.add(total.employeeId));
+      employeeTotals.forEach((total) => {
+        if (!hasTaskSearch || total.logCount > 0) ids.add(total.employeeId);
+      });
     }
-    for (const proj of workspace.workspaceProjects) {
-      if (selectedProjects.includes(proj.id)) {
-        proj.members?.forEach((m) => {
-          if (m.employeeId) ids.add(m.employeeId);
-        });
+    if (!hasTaskSearch) {
+      for (const proj of workspace.workspaceProjects) {
+        if (selectedProjects.includes(proj.id)) {
+          proj.members?.forEach((m) => {
+            if (m.employeeId) ids.add(m.employeeId);
+          });
+        }
       }
     }
     for (const task of workspace.tasks) {
       if (!task.workspaceProjectId || !selectedProjects.includes(task.workspaceProjectId)) continue;
+      if (hasTaskSearch && task.assignee.employeeId) ids.add(task.assignee.employeeId);
       task.workLogEntries.forEach((entry) => {
         if (selectedDates.includes(entry.logDate.slice(0, 10))) ids.add(entry.employeeId);
       });
     }
-    if (ids.size === 0) {
+    if (ids.size === 0 && !hasTaskSearch) {
       for (const task of workspace.tasks) {
         if (task.workspaceProjectId && selectedProjects.includes(task.workspaceProjectId)) {
           ids.add(task.assignee.employeeId);
@@ -1111,7 +1137,7 @@ export function TeamComplianceView({
     return workspace.employees
       .filter((emp) => ids.has(emp.id) && selectedEmployees.includes(emp.id))
       .sort((a, b) => a.displayName.localeCompare(b.displayName));
-  }, [employeeTotals, selectedDates, selectedEmployees, selectedProjects, workspace.employees, workspace.tasks, workspace.workspaceProjects]);
+  }, [employeeTotals, selectedDates, selectedEmployees, selectedProjects, taskSearch, workspace.employees, workspace.tasks, workspace.workspaceProjects]);
 
   return (
     <div className="space-y-6">
@@ -1409,7 +1435,7 @@ export function TeamComplianceView({
                       Total logged
                     </p>
                     <p className="mt-2 text-2xl font-bold text-slate-900">
-                      {(dateActivityTotalMinutes / 60).toFixed(1)}h
+                      {formatMinutes(dateActivityTotalMinutes)}
                     </p>
                   </div>
 

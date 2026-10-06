@@ -98,6 +98,7 @@ const parseTeamWorkspaceInput = (searchParams: URLSearchParams) => ({
   workLogDate: searchParams.get('workLogDate') ?? undefined,
   workLogStartDate: searchParams.get('workLogStartDate') ?? undefined,
   workLogEndDate: searchParams.get('workLogEndDate') ?? undefined,
+  search: searchParams.get('search') ?? undefined,
   filterMode: searchParams.get('filterMode') === 'work_date' ? 'work_date' : 'work_log',
   quickFilter: searchParams.get('quickFilter') === 'hold' ? 'hold' : 'all'
 });
@@ -140,8 +141,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         await getWorkManagementTenantTeamActivitySummaryData(session, {
           workLogStartDate: request.nextUrl.searchParams.get('workLogStartDate'),
           workLogEndDate: request.nextUrl.searchParams.get('workLogEndDate'),
-          projectIds: parseCsv(request.nextUrl.searchParams.get('projectIds')),
-          employeeIds: request.nextUrl.searchParams.has('employeeIds')
+           projectIds: parseCsv(request.nextUrl.searchParams.get('projectIds')),
+           search: request.nextUrl.searchParams.get('search') ?? undefined,
+           employeeIds: request.nextUrl.searchParams.has('employeeIds')
             ? parseCsv(request.nextUrl.searchParams.get('employeeIds'))
             : undefined,
           includeDetails: request.nextUrl.searchParams.get('includeDetails') !== 'false',

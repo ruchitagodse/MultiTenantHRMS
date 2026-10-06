@@ -327,7 +327,12 @@ type MemberTaskDetailRecord = Prisma.WorkTaskGetPayload<{ include: typeof member
 
 const toNumber = (value: bigint | number | string | null | undefined) => Number(value ?? 0);
 
-const memberTaskScope = (tenantId: string, projectId: string, employeeId: string) => Prisma.sql`
+const memberTaskScope = (tenantId: string, projectId: string, employeeId: string, search?: string) => {
+  const searchCondition = search?.trim()
+    ? Prisma.sql`AND title ILIKE ${`%${search.trim()}%`}`
+    : Prisma.empty;
+
+  return Prisma.sql`
   WITH member_tasks AS (
     SELECT id, category_id, status
     FROM workspace_tasks
@@ -335,6 +340,7 @@ const memberTaskScope = (tenantId: string, projectId: string, employeeId: string
       AND workspace_project_id = ${projectId}
       AND assignee_employee_id = ${employeeId}
       AND archived_at IS NULL
+      ${searchCondition}
   ),
   task_minutes AS (
     SELECT task_id, COALESCE(SUM(minutes_spent), 0) AS minutes_spent
@@ -343,8 +349,9 @@ const memberTaskScope = (tenantId: string, projectId: string, employeeId: string
     GROUP BY task_id
   )
 `;
+};
 
-const getMemberTaskStats = async (tenantId: string, projectId: string, employeeId: string) => {
+const getMemberTaskStats = async (tenantId: string, projectId: string, employeeId: string, search?: string) => {
   const rows = await prisma.$queryRaw<
     Array<{
       total_tasks: bigint | number | string;
@@ -353,7 +360,7 @@ const getMemberTaskStats = async (tenantId: string, projectId: string, employeeI
       category_count: bigint | number | string;
     }>
   >(Prisma.sql`
-    ${memberTaskScope(tenantId, projectId, employeeId)}
+    ${memberTaskScope(tenantId, projectId, employeeId, search)}
     SELECT
       COUNT(*)::bigint AS total_tasks,
       COUNT(*) FILTER (WHERE status = 'completed')::bigint AS completed_tasks,
@@ -375,7 +382,8 @@ const getMemberTaskStats = async (tenantId: string, projectId: string, employeeI
 const getMemberTaskCategoryRows = async (
   tenantId: string,
   projectId: string,
-  employeeId: string
+  employeeId: string,
+  search?: string
 ): Promise<WorkspaceProjectMemberCategoryRow[]> => {
   const rows = await prisma.$queryRaw<
     Array<{
@@ -386,7 +394,7 @@ const getMemberTaskCategoryRows = async (
       minutes: bigint | number | string;
     }>
   >(Prisma.sql`
-    ${memberTaskScope(tenantId, projectId, employeeId)}
+    ${memberTaskScope(tenantId, projectId, employeeId, search)}
     SELECT
       c.id,
       c.name,
@@ -685,11 +693,16 @@ const projectTasks = (row: Awaited<ReturnType<typeof getWorkspaceProject>>): Wor
 const projectTaskScope = (
   tenantId: string,
   projectId: string,
-  filters?: { employeeId?: string; startDate?: string; endDate?: string }
+  filters?: { employeeId?: string; startDate?: string; endDate?: string; search?: string }
 ) => {
   let employeeIdCondition = Prisma.empty;
   if (filters?.employeeId) {
     employeeIdCondition = Prisma.sql`AND assignee_employee_id = ${filters.employeeId}`;
+  }
+
+  let searchCondition = Prisma.empty;
+  if (filters?.search?.trim()) {
+    searchCondition = Prisma.sql`AND title ILIKE ${`%${filters.search.trim()}%`}`;
   }
 
   let dateCondition = Prisma.empty;
@@ -731,6 +744,7 @@ const projectTaskScope = (
         AND archived_at IS NULL
         ${employeeIdCondition}
         ${dateCondition}
+        ${searchCondition}
     ),
     task_minutes AS (
       SELECT
@@ -765,7 +779,7 @@ const buildProjectTaskWhere = (
   tenantId: string,
   projectId: string,
   view: ProjectTaskView,
-  filters?: { employeeId?: string; startDate?: string; endDate?: string }
+  filters?: { employeeId?: string; startDate?: string; endDate?: string; search?: string }
 ): Prisma.WorkTaskWhereInput => {
   const where: Prisma.WorkTaskWhereInput = {
     tenantId,
@@ -776,6 +790,10 @@ const buildProjectTaskWhere = (
 
   if (filters?.employeeId) {
     where.assigneeEmployeeId = filters.employeeId;
+  }
+
+  if (filters?.search?.trim()) {
+    where.title = { contains: filters.search.trim(), mode: 'insensitive' };
   }
 
   if (filters?.startDate && filters?.endDate) {
@@ -847,7 +865,7 @@ const summarizeProjectTask = (
 const getWorkspaceProjectTaskSummary = async (
   tenantId: string,
   projectId: string,
-  filters?: { employeeId?: string; startDate?: string; endDate?: string }
+  filters?: { employeeId?: string; startDate?: string; endDate?: string; search?: string }
 ) => {
   const rows = await prisma.$queryRaw<
     Array<{
@@ -897,7 +915,7 @@ const getWorkspaceProjectCategoryRows = async (
   tenantId: string,
   projectId: string,
   includeArchived = false,
-  filters?: { employeeId?: string; startDate?: string; endDate?: string }
+  filters?: { employeeId?: string; startDate?: string; endDate?: string; search?: string }
 ): Promise<WorkspaceProjectCategory[]> => {
   const rows = await prisma.$queryRaw<
     Array<{
@@ -962,7 +980,7 @@ const getWorkspaceProjectCategoryRows = async (
 const getWorkspaceProjectMemberHours = async (
   tenantId: string,
   projectId: string,
-  filters?: { employeeId?: string; startDate?: string; endDate?: string }
+  filters?: { employeeId?: string; startDate?: string; endDate?: string; search?: string }
 ) => {
   const rows = await prisma.$queryRaw<
     Array<{ employee_id: string; total_minutes: bigint | number | string }>
@@ -982,7 +1000,7 @@ const getWorkspaceProjectMemberHours = async (
 export const getWorkspaceProjectPageView = async (
   id: string,
   ctx: TenantScopedSession,
-  options: { page?: number; pageSize?: number; view?: ProjectTaskView; employeeId?: string; startDate?: string; endDate?: string; includeArchivedCategories?: boolean } = {}
+  options: { page?: number; pageSize?: number; view?: ProjectTaskView; employeeId?: string; startDate?: string; endDate?: string; search?: string; includeArchivedCategories?: boolean } = {}
 ): Promise<WorkspaceProjectPageResponse> => {
   const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
   const requestedPage = Math.max(1, options.page ?? 1);
@@ -991,7 +1009,8 @@ export const getWorkspaceProjectPageView = async (
   const filters = {
     employeeId: options.employeeId,
     startDate: options.startDate,
-    endDate: options.endDate
+    endDate: options.endDate,
+    search: options.search
   };
   const filteredWhere = buildProjectTaskWhere(ctx.tenantId, id, view, filters);
   const totalTasks = await prisma.workTask.count({ where: filteredWhere });
@@ -1070,7 +1089,7 @@ export const getWorkspaceProjectMemberView = async (
   projectId: string,
   employeeId: string,
   ctx: TenantScopedSession,
-  options: { page?: number; pageSize?: number } = {}
+  options: { page?: number; pageSize?: number; search?: string } = {}
 ): Promise<WorkspaceProjectMemberDetailResponse> => {
   const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
   const requestedPage = Math.max(1, options.page ?? 1);
@@ -1085,7 +1104,10 @@ export const getWorkspaceProjectMemberView = async (
     tenantId: ctx.tenantId,
     workspaceProjectId: projectId,
     assigneeEmployeeId: employeeId,
-    archivedAt: null
+    archivedAt: null,
+    ...(options.search?.trim()
+      ? { title: { contains: options.search.trim(), mode: 'insensitive' as const } }
+      : {})
   };
 
   const totalTasks = await prisma.workTask.count({
@@ -1095,8 +1117,8 @@ export const getWorkspaceProjectMemberView = async (
   const page = Math.min(requestedPage, totalPages);
 
   const [taskStats, categoryRows, tasks] = await Promise.all([
-    getMemberTaskStats(ctx.tenantId, projectId, employeeId),
-    getMemberTaskCategoryRows(ctx.tenantId, projectId, employeeId),
+    getMemberTaskStats(ctx.tenantId, projectId, employeeId, options.search),
+    getMemberTaskCategoryRows(ctx.tenantId, projectId, employeeId, options.search),
     prisma.workTask.findMany({
       where: baseWhere,
       include: memberTaskInclude,
