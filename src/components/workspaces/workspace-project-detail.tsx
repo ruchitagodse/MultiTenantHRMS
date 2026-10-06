@@ -45,6 +45,7 @@ export function WorkspaceProjectDetail({
   taskEmployeeId,
   taskStartDate,
   taskEndDate,
+  taskSearch,
   memberEmployeeId,
   memberStartDate,
   memberEndDate,
@@ -66,6 +67,7 @@ export function WorkspaceProjectDetail({
   taskEmployeeId?: string;
   taskStartDate?: string;
   taskEndDate?: string;
+  taskSearch?: string;
   memberEmployeeId?: string;
   memberStartDate?: string;
   memberEndDate?: string;
@@ -181,6 +183,7 @@ export function WorkspaceProjectDetail({
             employeeId={taskEmployeeId}
             startDate={taskStartDate}
             endDate={taskEndDate}
+            search={taskSearch}
           />
         </SectionCard>
       </section>

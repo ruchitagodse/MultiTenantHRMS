@@ -261,6 +261,7 @@ type ProjectTasksProps = {
   employeeId?: string;
   startDate?: string;
   endDate?: string;
+  search?: string;
 };
 
 export function WorkspaceProjectTasks({
@@ -275,7 +276,8 @@ export function WorkspaceProjectTasks({
   filterMembers,
   employeeId,
   startDate,
-  endDate
+  endDate,
+  search = ''
 }: ProjectTasksProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -285,6 +287,7 @@ export function WorkspaceProjectTasks({
   const [view, setView] = useState<TaskView>('assigned');
   const [page, setPage] = useState(initialData.data.pagination.page);
   const [pageSize, setPageSize] = useState(initialData.data.pagination.pageSize);
+  const [taskSearch, setTaskSearch] = useState(search);
   const [createOpen, setCreateOpen] = useState(false);
   const [createTaskType, setCreateTaskType] = useState<'normal' | 'bucket'>('normal');
   const [editingTask, setEditingTask] = useState<ProjectTaskRecord | null>(null);
@@ -401,7 +404,8 @@ export function WorkspaceProjectTasks({
     setView('assigned');
     setPage(initialData.data.pagination.page);
     setPageSize(initialData.data.pagination.pageSize);
-  }, [initialData, projectId]);
+    setTaskSearch(search);
+  }, [initialData, projectId, search]);
 
   useEffect(() => {
     if (listError) {
@@ -422,13 +426,15 @@ export function WorkspaceProjectTasks({
     });
   };
 
-  const updateTaskFilters = (updates: { employeeId?: string; startDate?: string; endDate?: string; clear?: boolean }) => {
+  const updateTaskFilters = (updates: { employeeId?: string; startDate?: string; endDate?: string; search?: string; clear?: boolean }) => {
     const params = new URLSearchParams(searchParams.toString());
 
     if (updates.clear) {
+      setTaskSearch('');
       params.delete('taskEmployeeId');
       params.delete('taskStartDate');
       params.delete('taskEndDate');
+      params.delete('taskSearch');
     } else {
       if (updates.employeeId !== undefined) {
         if (updates.employeeId) {
@@ -453,6 +459,14 @@ export function WorkspaceProjectTasks({
           params.delete('taskEndDate');
         }
       }
+
+      if (updates.search !== undefined) {
+        if (updates.search.trim()) {
+          params.set('taskSearch', updates.search.trim());
+        } else {
+          params.delete('taskSearch');
+        }
+      }
     }
 
     pushFilterParams(params);
@@ -468,6 +482,12 @@ export function WorkspaceProjectTasks({
 
   const handleTaskEndDateChange = (event: ChangeEvent<HTMLInputElement>) => {
     updateTaskFilters({ endDate: event.target.value });
+  };
+
+  const handleTaskSearchChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const value = event.target.value;
+    setTaskSearch(value);
+    updateTaskFilters({ search: value });
   };
 
   useEffect(() => {
@@ -548,6 +568,7 @@ export function WorkspaceProjectTasks({
       if (employeeId) query.set('employeeId', employeeId);
       if (startDate) query.set('startDate', startDate);
       if (endDate) query.set('endDate', endDate);
+      if (taskSearch.trim()) query.set('search', taskSearch.trim());
 
       const response = await requestJson<WorkspaceProjectPageResponse>(
         `${workspaceApiBase}/projects/${projectId}/tasks?${query.toString()}`
@@ -732,6 +753,18 @@ export function WorkspaceProjectTasks({
           </aside>
         </>
       ) : null}
+      <label className="mb-4 grid max-w-xl gap-2 text-sm font-medium text-slate-600">
+        <span>Search tasks by title</span>
+        <input
+          type="search"
+          value={taskSearch}
+          onChange={handleTaskSearchChange}
+          disabled={controlsDisabled}
+          placeholder="Search by task title"
+          aria-label="Search project tasks by title"
+          className="control-input"
+        />
+      </label>
       <WorkspaceProjectFilterControls
         currentEmployeeId={employeeId}
         currentEndDate={endDate}

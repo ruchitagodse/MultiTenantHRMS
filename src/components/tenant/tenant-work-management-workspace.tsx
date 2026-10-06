@@ -396,6 +396,10 @@ export function TenantWorkManagementWorkspace({
   const [clientFilter, setClientFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
   const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
+  const [taskSearch, setTaskSearch] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get(scope === 'team' ? 'search' : 'titleSearch') ?? '';
+  });
   const [dateFilterType, setDateFilterType] = useState<'work_log' | 'work_date'>('work_log');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -481,9 +485,10 @@ export function TenantWorkManagementWorkspace({
     }
   };
 
-  const loadComplianceWorkspace = useCallback(async (workLogDate: string, projectIds: string[]) => {
+  const loadComplianceWorkspace = useCallback(async (workLogDate: string, projectIds: string[], search = '') => {
     const requestParams = new URLSearchParams({ workLogDate });
     if (scope === 'team') requestParams.set('scope', 'team');
+    if (search.trim()) requestParams.set('search', search.trim());
     if (projectIds.length > 0) requestParams.set('projectIds', projectIds.join(','));
     setPending(true);
     try {
@@ -506,13 +511,15 @@ export function TenantWorkManagementWorkspace({
     projectIds: string[],
     includeDetails = true,
     employeeId?: string,
-    employeeIds?: string[]
+    employeeIds?: string[],
+    search = ''
   ) => {
     const requestParams = new URLSearchParams({ workLogStartDate, workLogEndDate });
     if (scope === 'team') requestParams.set('scope', 'team');
     requestParams.set('includeDetails', String(includeDetails));
     if (employeeId) requestParams.set('employeeId', employeeId);
     if (employeeIds) requestParams.set('employeeIds', employeeIds.join(','));
+    if (search.trim()) requestParams.set('search', search.trim());
     if (projectIds.length > 0) requestParams.set('projectIds', projectIds.join(','));
     setPending(true);
     try {
@@ -742,6 +749,10 @@ export function TenantWorkManagementWorkspace({
         return false;
       }
 
+      if (taskSearch.trim() && !task.title.toLocaleLowerCase().includes(taskSearch.trim().toLocaleLowerCase())) {
+        return false;
+      }
+
       return true;
     });
   }, [
@@ -751,6 +762,7 @@ export function TenantWorkManagementWorkspace({
     clientFilter,
     dateFilterType,
     projectFilter,
+    taskSearch,
     workspace.workspaceProjects
   ]);
 
@@ -777,6 +789,7 @@ export function TenantWorkManagementWorkspace({
   }, [displayedLoggedMinutes, filteredTasks]);
 
   const resetView = () => {
+    setTaskSearch('');
     setAssigneeFilter([]);
     setClientFilter([]);
     setProjectFilter([]);
@@ -797,6 +810,9 @@ export function TenantWorkManagementWorkspace({
   const applyFiltersAndReload = () => {
     const params = new URLSearchParams();
     params.set('filterMode', dateFilterType);
+    if (taskSearch.trim()) {
+      params.set(scope === 'team' ? 'search' : 'titleSearch', taskSearch.trim());
+    }
     if (assigneeFilter.length) {
       params.set(
         dateFilterType === 'work_log' ? 'timeLogEmployeeIds' : 'assigneeEmployeeIds',
@@ -1251,6 +1267,17 @@ export function TenantWorkManagementWorkspace({
             <div className="mt-6">
               <div className="space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                  <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                    <span>Task title</span>
+                    <input
+                      type="search"
+                      value={taskSearch}
+                      onChange={(event) => setTaskSearch(event.target.value)}
+                      placeholder="Search by task title"
+                      aria-label="Search tasks by title"
+                      className="control-input min-h-12 normal-case tracking-normal"
+                    />
+                  </label>
                   <div className="grid min-w-0 gap-2">
                     <FormLabel>Client</FormLabel>
                     <CheckboxDropdown

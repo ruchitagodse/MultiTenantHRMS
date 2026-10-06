@@ -1783,6 +1783,7 @@ const teamWorkspaceInputSchema = z.object({
   workLogDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   workLogStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   workLogEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  search: z.string().trim().max(200).optional(),
   filterMode: z.enum(['work_log', 'work_date']).default('work_log'),
   quickFilter: z.enum(['all', 'hold']).default('all'),
   includeCurrentTeamTasksForActivity: z.boolean().default(false)
@@ -1868,6 +1869,7 @@ export const getWorkManagementTeamData = async (ctx: WorkContext, input: unknown
     : [...teamTasks, ...bucketTasks];
   const allTeamTasks = Array.from(new Map(candidateTasks.map((task) => [task.id, task])).values());
   const filteredTeamTasks = allTeamTasks.filter((task) => {
+    if (parsedInput.search && !task.title.toLocaleLowerCase().includes(parsedInput.search.toLocaleLowerCase())) return false;
     if (parsedInput.projectIds.length > 0 && (!task.workspaceProjectId || !parsedInput.projectIds.includes(task.workspaceProjectId))) return false;
     if (parsedInput.categoryIds.length > 0 && (!task.category?.id || !parsedInput.categoryIds.includes(task.category.id))) return false;
     if (parsedInput.assigneeEmployeeIds.length > 0 && !parsedInput.assigneeEmployeeIds.includes(task.assignee.employeeId)) return false;
@@ -2019,6 +2021,7 @@ const tenantListTasksSchema = z.object({
   page: z.number().int().min(1).default(1),
   pageSize: z.number().int().min(10).max(100).default(25),
   search: z.string().trim().optional(),
+  titleSearch: z.string().trim().optional(),
   categoryIds: z.array(z.string().min(1)).default([]),
   projectIds: z.array(z.string().min(1)).default([]),
   statuses: z.array(z.nativeEnum(WorkTaskStatus)).default([]),
@@ -2085,6 +2088,15 @@ const buildTenantTaskWhere = (
         }
       }
     ];
+  }
+
+  if (input.titleSearch?.trim()) {
+    addCondition({
+      title: {
+        contains: input.titleSearch.trim(),
+        mode: 'insensitive'
+      }
+    });
   }
 
   if (input.categoryIds.length > 0) {
@@ -2339,6 +2351,7 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
 
 const teamActivitySchema = z.object({
   workLogDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  search: z.string().trim().max(200).optional(),
   projectIds: z.array(z.string().min(1)).default([])
 });
 
@@ -2351,6 +2364,9 @@ export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, 
     archivedAt: null,
     ...(parsedInput.projectIds.length > 0
       ? { workspaceProjectId: { in: parsedInput.projectIds } }
+      : {}),
+    ...(parsedInput.search
+      ? { title: { contains: parsedInput.search, mode: 'insensitive' as const } }
       : {}),
     OR: [
       { completedAt: null },
@@ -2456,6 +2472,7 @@ const teamActivitySummarySchema = z.object({
   workLogStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   workLogEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   projectIds: z.array(z.string().min(1)).default([]),
+  search: z.string().trim().max(200).optional(),
   employeeIds: z.array(z.string().min(1)).optional(),
   includeDetails: z.boolean().default(true),
   employeeId: z.string().min(1).optional()
@@ -2543,6 +2560,9 @@ export const getWorkManagementTenantTeamActivitySummaryData = async (
           archivedAt: null,
           ...(parsedInput.projectIds.length > 0
             ? { workspaceProjectId: { in: parsedInput.projectIds } }
+            : {}),
+          ...(parsedInput.search
+            ? { title: { contains: parsedInput.search, mode: 'insensitive' as const } }
             : {})
         }
       },
