@@ -485,8 +485,8 @@ export function TenantWorkManagementWorkspace({
     }
   };
 
-  const loadComplianceWorkspace = useCallback(async (workLogDate: string, projectIds: string[], search = '') => {
-    const requestParams = new URLSearchParams({ workLogDate });
+  const loadComplianceWorkspace = useCallback(async (workLogStartDate: string, workLogEndDate: string, projectIds: string[], search = '') => {
+    const requestParams = new URLSearchParams({ workLogStartDate, workLogEndDate });
     if (scope === 'team') requestParams.set('scope', 'team');
     if (search.trim()) requestParams.set('search', search.trim());
     if (projectIds.length > 0) requestParams.set('projectIds', projectIds.join(','));

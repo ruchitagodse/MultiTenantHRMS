@@ -69,7 +69,7 @@ export type WorkspaceProjectSummary = {
 };
 
 export type WorkspaceProjectListSummary = WorkspaceProjectSummary & {
-  manager: { id: string; displayName: string; email: string; profilePhotoUrl: string | null } | null;
+  manager: { id: string; displayName: string; email: string; profilePhotoUrl: string | null; employmentStatus: string } | null;
   members: Array<{
     id: string;
     employee: {
@@ -77,6 +77,7 @@ export type WorkspaceProjectListSummary = WorkspaceProjectSummary & {
       displayName: string;
       email: string;
       profilePhotoUrl: string | null;
+      employmentStatus: string;
     };
     canManageCategories: boolean;
     isDefaultMember: boolean;
@@ -94,7 +95,8 @@ export type WorkspaceProjectListOptions = {
 
 export type WorkspaceProjectMember = {
   id: string;
-  employee: { id: string; displayName: string; email: string; jobTitle: string | null };
+  removedAt: string | null;
+  employee: { id: string; displayName: string; email: string; jobTitle: string | null; employmentStatus: string };
   canManageCategories: boolean;
   isDefaultMember: boolean;
   note: string | null;

@@ -799,7 +799,7 @@ export function TeamComplianceView({
   onLoadTaskDetail
 }: {
   workspace: TenantWorkspacePayload;
-  onLoadComplianceWorkspace: (workLogDate: string, projectIds: string[], search?: string) => Promise<TeamActivityPayload>;
+  onLoadComplianceWorkspace: (workLogStartDate: string, workLogEndDate: string, projectIds: string[], search?: string) => Promise<TeamActivityPayload>;
   onLoadComplianceSummary: (
     workLogStartDate: string,
     workLogEndDate: string,
@@ -893,35 +893,13 @@ export function TeamComplianceView({
 
     setRangeSummaryLoading(false);
 
-    Promise.all(dates.map((date) => onLoadComplianceWorkspace(date, selectedProjects, taskSearch)))
-      .then((payloads) => {
-        const taskMap = new Map<string, TeamActivityPayload['tasks'][number]>();
-        payloads.forEach((payload) => {
-          payload.tasks.forEach((task) => {
-            const existing = taskMap.get(task.id);
-            if (!existing) {
-              taskMap.set(task.id, task);
-              return;
-            }
-
-            const entries = [...existing.workLogEntries, ...task.workLogEntries];
-            const uniqueEntries = Array.from(
-              new Map(
-                entries.map((entry) => [
-                  `${entry.employeeId}:${entry.logDate}:${entry.minutesSpent}`,
-                  entry
-                ])
-              ).values()
-            );
-            taskMap.set(task.id, { ...existing, workLogEntries: uniqueEntries });
-          });
-        });
-
+    onLoadComplianceWorkspace(rangeStartDate, rangeEndDate, selectedProjects, taskSearch)
+      .then((payload) => {
         if (active) {
           setWorkspace({
-            employees: payloads[0]?.employees ?? [],
-            workspaceProjects: payloads[0]?.workspaceProjects ?? [],
-            tasks: Array.from(taskMap.values())
+            employees: payload.employees,
+            workspaceProjects: payload.workspaceProjects,
+            tasks: payload.tasks
           });
           setDailySummaries([]);
           setEmployeeTotals([]);
@@ -977,7 +955,7 @@ export function TeamComplianceView({
     setDateActivityLoading(true);
 
     try {
-      const payload = await onLoadComplianceWorkspace(dateStr, selectedProjects, taskSearch);
+      const payload = await onLoadComplianceWorkspace(dateStr, dateStr, selectedProjects, taskSearch);
       if (requestId !== dateActivityRequestIdRef.current || requestScope !== dateActivityScopeRef.current) return;
       setDateActivityWorkspace(payload);
     } catch {

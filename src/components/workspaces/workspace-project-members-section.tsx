@@ -45,13 +45,21 @@ export function WorkspaceProjectMembersSection({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [pending, startTransition] = useTransition();
+  const currentMembers = useMemo(
+    () => members.filter((member) => member.removedAt === null && member.employee.employmentStatus === 'active'),
+    [members]
+  );
+  const pastMembers = useMemo(
+    () => members.filter((member) => member.removedAt !== null || member.employee.employmentStatus !== 'active'),
+    [members]
+  );
 
   const filteredMembers = useMemo(
     () =>
       currentEmployeeId
-        ? members.filter((member) => member.employee.id === currentEmployeeId)
-        : members,
-    [currentEmployeeId, members]
+        ? currentMembers.filter((member) => member.employee.id === currentEmployeeId)
+        : currentMembers,
+    [currentEmployeeId, currentMembers]
   );
 
   const pushParams = (params: URLSearchParams) => {
@@ -110,6 +118,7 @@ export function WorkspaceProjectMembersSection({
   };
 
   return (
+    <div className="space-y-6">
     <SectionCard
       title="Members"
       description="Add employees involved in this project and review their project permissions."
@@ -122,7 +131,7 @@ export function WorkspaceProjectMembersSection({
         disabled={pending}
         idPrefix="member"
         loadingLabel="Loading..."
-        members={members}
+        members={currentMembers}
         onClear={() => { updateFilters({ clear: true }); }}
         onEndDateChange={handleEndDateChange}
         onMemberChange={handleMemberChange}
@@ -218,5 +227,45 @@ export function WorkspaceProjectMembersSection({
         ) : null}
       </div>
     </SectionCard>
+
+      <SectionCard
+        title="Past members"
+        description="Employees previously related to this project who were removed or are no longer actively employed."
+      >
+        {pastMembers.length ? (
+          <div className="table-shell">
+            <table className="w-full min-w-[900px] text-left text-sm">
+              <thead className="bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
+                <tr>
+                  <th className="px-5 py-3">Member</th>
+                  <th className="px-5 py-3">Employment status</th>
+                  <th className="px-5 py-3">Project membership</th>
+                  <th className="px-5 py-3">Hours</th>
+                  <th className="px-5 py-3 text-center">Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pastMembers.map((member) => (
+                  <tr key={member.id} className="border-t border-[color:var(--border)]">
+                    <td className="px-5 py-4">
+                      <p className="font-semibold text-slate-900">{member.employee.displayName}</p>
+                      <p className="mt-1 text-xs text-slate-500">{member.employee.email}</p>
+                    </td>
+                    <td className="px-5 py-4 capitalize text-slate-600">{member.employee.employmentStatus.replaceAll('_', ' ')}</td>
+                    <td className="px-5 py-4 text-slate-600">{member.removedAt ? 'Removed from project' : 'Still linked to project'}</td>
+                    <td className="px-5 py-4 font-semibold text-slate-700">{formatMinutes(member.totalTimeLoggedMinutes ?? 0)}</td>
+                    <td className="px-5 py-4 text-center">
+                      <Link href={`${basePath}/projects/${projectId}/members/${member.employee.id}`} className="text-sm font-semibold text-blue-700 hover:underline">View details</Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p className="text-sm text-slate-500">No past members.</p>
+        )}
+      </SectionCard>
+    </div>
   );
 }

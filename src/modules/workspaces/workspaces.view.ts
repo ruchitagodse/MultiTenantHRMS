@@ -88,7 +88,7 @@ type ProjectSummarySource = {
     clientCode: string;
     displayName: string;
   };
-  members: Array<unknown>;
+  members: Array<{ removedAt?: Date | null; employee?: { employmentStatus?: string | null } }>;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -109,7 +109,7 @@ const projectSummary = (project: ProjectSummarySource): WorkspaceProjectSummary 
     clientCode: project.client.clientCode,
     displayName: project.client.displayName
   },
-    memberCount: project.members.length,
+    memberCount: project.members.filter((member) => !member.removedAt && member.employee?.employmentStatus === 'active').length,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString()
   });
@@ -120,6 +120,7 @@ type ProjectListSummarySource = ProjectSummarySource & {
     displayName: string;
     email: string;
     profilePhotoUrl: string | null;
+    employmentStatus: string;
   } | null;
   members: Array<{
     id: string;
@@ -131,21 +132,25 @@ type ProjectListSummarySource = ProjectSummarySource & {
       displayName: string;
       email: string;
       profilePhotoUrl: string | null;
+      employmentStatus: string;
     };
   }>;
 };
 
 const projectListSummary = (project: ProjectListSummarySource): WorkspaceProjectListSummary => ({
   ...projectSummary(project),
-  manager: project.managerEmployee
+  manager: project.managerEmployee?.employmentStatus === 'active'
     ? {
         id: project.managerEmployee.id,
         displayName: project.managerEmployee.displayName,
         email: project.managerEmployee.email,
-        profilePhotoUrl: project.managerEmployee.profilePhotoUrl
+        profilePhotoUrl: project.managerEmployee.profilePhotoUrl,
+        employmentStatus: project.managerEmployee.employmentStatus
       }
     : null,
-  members: [...project.members]
+  members: project.members
+    .filter((item) => item.employee.employmentStatus === 'active')
+    .slice()
     .sort((left, right) => {
       const leftIsManager = left.employee.id === project.managerEmployee?.id;
       const rightIsManager = right.employee.id === project.managerEmployee?.id;
@@ -165,13 +170,15 @@ const projectListSummary = (project: ProjectListSummarySource): WorkspaceProject
         id: item.employee.id,
         displayName: item.employee.displayName,
         email: item.employee.email,
-        profilePhotoUrl: item.employee.profilePhotoUrl
+        profilePhotoUrl: item.employee.profilePhotoUrl,
+        employmentStatus: item.employee.employmentStatus
       }
     }))
 });
 
 type WorkspaceProjectMemberSource = {
   id: string;
+  removedAt: Date | null;
   canManageCategories: boolean;
   isDefaultMember: boolean;
   note: string | null;
@@ -183,6 +190,7 @@ type WorkspaceProjectMemberSource = {
     email: string;
     jobTitle?: string | null;
     designation?: string | null;
+    employmentStatus: string;
   };
   addedByMembership: {
     id: string;
@@ -193,13 +201,15 @@ type WorkspaceProjectMemberSource = {
 
 const member = (item: WorkspaceProjectMemberSource): WorkspaceProjectMember => ({
   id: item.id,
+  removedAt: item.removedAt?.toISOString() ?? null,
   canManageCategories: item.canManageCategories,
   isDefaultMember: item.isDefaultMember,
   employee: {
     id: item.employee.id,
     displayName: item.employee.displayName,
     email: item.employee.email,
-    jobTitle: item.employee.jobTitle ?? item.employee.designation ?? null
+    jobTitle: item.employee.jobTitle ?? item.employee.designation ?? null,
+    employmentStatus: item.employee.employmentStatus
   },
   note: item.note,
   addedBy: person(item.addedByMembership),
@@ -1000,7 +1010,7 @@ const getWorkspaceProjectMemberHours = async (
 export const getWorkspaceProjectPageView = async (
   id: string,
   ctx: TenantScopedSession,
-  options: { page?: number; pageSize?: number; view?: ProjectTaskView; employeeId?: string; startDate?: string; endDate?: string; search?: string; includeArchivedCategories?: boolean } = {}
+  options: { page?: number; pageSize?: number; view?: ProjectTaskView; employeeId?: string; startDate?: string; endDate?: string; search?: string; includeArchivedCategories?: boolean; includeInactiveMembers?: boolean } = {}
 ): Promise<WorkspaceProjectPageResponse> => {
   const pageSize = Math.min(100, Math.max(1, options.pageSize ?? 10));
   const requestedPage = Math.max(1, options.page ?? 1);
@@ -1031,7 +1041,7 @@ export const getWorkspaceProjectPageView = async (
     })
   ]);
 
-  const members = project.members.map((item) => ({
+  const members = (options.includeInactiveMembers ? project.members : project.members.filter((item) => !item.removedAt && item.employee.employmentStatus === 'active')).map((item) => ({
     ...member(item),
     totalTimeLoggedMinutes: memberHours.get(item.employee.id) ?? 0
   }));
@@ -1065,7 +1075,10 @@ export const getWorkspaceProjectView = async (
   id: string,
   ctx: TenantScopedSession
 ): Promise<WorkspaceProjectDetailResponse> => {
-  const row = await getWorkspaceProject(id, ctx);
+  const [row, projectWithPastMembers] = await Promise.all([
+    getWorkspaceProject(id, ctx),
+    getWorkspaceProjectBase(id, ctx)
+  ]);
   const history = await historyForProject(id, ctx.tenantId);
 
   return {
@@ -1076,7 +1089,7 @@ export const getWorkspaceProjectView = async (
         displayName: row.managerEmployee.displayName,
         email: row.managerEmployee.email
       },
-      members: row.members.map(member),
+      members: projectWithPastMembers.members.map(member),
       categories: row.workCategories.map(category),
       tasks: projectTasks(row),
       history,

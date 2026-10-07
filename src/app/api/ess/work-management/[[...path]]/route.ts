@@ -122,6 +122,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       }
       const teamData = await getWorkManagementTeamData(session, {
         ...parseTeamWorkspaceInput(request.nextUrl.searchParams),
+        workLogDate: request.nextUrl.searchParams.get('workLogDate') ?? undefined,
+        workLogStartDate: request.nextUrl.searchParams.get('workLogStartDate') ?? request.nextUrl.searchParams.get('workLogDate') ?? undefined,
+        workLogEndDate: request.nextUrl.searchParams.get('workLogEndDate') ?? request.nextUrl.searchParams.get('workLogDate') ?? undefined,
         page: 1,
         pageSize: 10000,
         includeCurrentTeamTasksForActivity: true
