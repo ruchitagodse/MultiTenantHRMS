@@ -94,6 +94,7 @@ const parseTenantTaskFilters = (searchParams: URLSearchParams) => ({
   search: searchParams.get('search') ?? undefined,
   titleSearch: searchParams.get('titleSearch') ?? undefined,
   categoryIds: parseCsv(searchParams.get('categoryIds')),
+  clientIds: parseCsv(searchParams.get('clientIds')),
   projectIds: parseCsv(searchParams.get('projectIds')),
   statuses: parseStatusList(searchParams.get('statuses')),
   priorities: parsePriorityList(searchParams.get('priorities')),

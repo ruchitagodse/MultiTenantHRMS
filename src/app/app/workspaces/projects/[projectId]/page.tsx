@@ -40,7 +40,8 @@ export default async function WorkspaceProjectDetailPage({
     getWorkspaceProjectPageView(projectId, session, {
       employeeId: memberEmployeeId,
       startDate: memberStartDate,
-      endDate: memberEndDate
+      endDate: memberEndDate,
+      includeInactiveMembers: true
     }),
     listWorkspaceAssignableEmployees(session),
     listWorkspaceTaskAssignableEmployees(session, projectId)

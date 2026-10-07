@@ -191,11 +191,11 @@ export const getWorkspaceProjectBase = async (id: string, ctx: TenantScopedSessi
         select: {
           id: true,
           displayName: true,
-          email: true
+          email: true,
+          employmentStatus: true
         }
       },
       members: {
-        where: { removedAt: null },
         include: {
           addedByMembership: {
             include: {
@@ -219,7 +219,8 @@ export const getWorkspaceProjectBase = async (id: string, ctx: TenantScopedSessi
               id: true,
               displayName: true,
               email: true,
-              designation: true
+              designation: true,
+              employmentStatus: true
             }
           }
         }
@@ -262,7 +263,7 @@ export const listWorkspaceClients = async (ctx: TenantScopedSession) => {
 
 const projectListInclude = {
   client: { select: { id: true, clientCode: true, displayName: true } },
-  managerEmployee: { select: { id: true, displayName: true, email: true, profilePhotoUrl: true } },
+  managerEmployee: { select: { id: true, displayName: true, email: true, profilePhotoUrl: true, employmentStatus: true } },
   members: {
     where: { removedAt: null },
     select: {
@@ -270,7 +271,7 @@ const projectListInclude = {
       canManageCategories: true,
       isDefaultMember: true,
       note: true,
-      employee: { select: { id: true, displayName: true, email: true, profilePhotoUrl: true } }
+      employee: { select: { id: true, displayName: true, email: true, profilePhotoUrl: true, employmentStatus: true } }
     }
   }
 };

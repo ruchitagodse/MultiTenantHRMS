@@ -42,7 +42,8 @@ export default async function EssWorkspaceProjectPage({
     getWorkspaceProjectPageView(projectId, session, {
       employeeId: memberEmployeeId,
       startDate: memberStartDate,
-      endDate: memberEndDate
+      endDate: memberEndDate,
+      includeInactiveMembers: true
     }),
     canManageWorkspaceProject(projectId, session),
     canCreateWorkspaceProjectTask(projectId, session),

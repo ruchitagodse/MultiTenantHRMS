@@ -4,12 +4,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, ChevronLeft, ChevronRight, Clock3 } from 'lucide-react';
 
 import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
+import type { TeamActivityFilters } from '@/hooks/use-team-activity-filters';
 import type {
   TaskSummary,
   TeamActivityPayload,
   TeamActivitySummaryPayload,
   TenantWorkspacePayload
-} from '@/components/tenant/tenant-work-management-workspace';
+} from '@/modules/work-management/work-management.types';
 
 const UNASSIGNED_PROJECT_ID = '__unassigned__';
 
@@ -273,33 +274,17 @@ function EmployeeActivityRingCard({
   ).length;
   const otherTasksCount = totalTasksCount - completedTasksCount - inProgressTasksCount - pendingTasksCount;
 
+  // Range summaries are loaded without task details, so use the server-calculated
+  // employee total instead of deriving it from the intentionally empty tasks array.
+  const employeeRangeSummary = employeeTotals.find((summary) => summary.employeeId === employee.id);
   const rangeTotalMinutes = selectedDates.length > 1
-    ? tasks.reduce((total, task) => {
-        if (task.workspaceProjectId && !selectedProjects.includes(task.workspaceProjectId)) return total;
-        return total + task.workLogEntries
-          .filter((entry) => entry.employeeId === employee.id && selectedDates.includes(entry.logDate.slice(0, 10)))
-          .reduce((taskTotal, entry) => taskTotal + entry.minutesSpent, 0);
-      }, 0)
+    ? employeeRangeSummary?.totalMinutes ?? 0
     : totalMinutes;
   const rangeProjectMinutes = selectedDates.length > 1
-    ? tasks.reduce<Record<string, number>>((totals, task) => {
-        if (task.workspaceProjectId && !selectedProjects.includes(task.workspaceProjectId)) return totals;
-        const projectId = task.workspaceProjectId ?? UNASSIGNED_PROJECT_ID;
-        task.workLogEntries
-          .filter((entry) => entry.employeeId === employee.id && selectedDates.includes(entry.logDate.slice(0, 10)))
-          .forEach((entry) => {
-            totals[projectId] = (totals[projectId] ?? 0) + entry.minutesSpent;
-          });
-        return totals;
-      }, {})
+    ? employeeRangeSummary?.projectMinutes ?? {}
     : projectMinutes;
   const rangeLoggedCount = selectedDates.length > 1
-    ? tasks.reduce((total, task) => {
-        if (task.workspaceProjectId && !selectedProjects.includes(task.workspaceProjectId)) return total;
-        return total + task.workLogEntries.filter(
-          (entry) => entry.employeeId === employee.id && selectedDates.includes(entry.logDate.slice(0, 10))
-        ).length;
-      }, 0)
+    ? employeeRangeSummary?.logCount ?? 0
     : todayLogs.length;
   const displayedDuration = formatMinutes(rangeTotalMinutes);
   const radius = 32;
@@ -793,13 +778,15 @@ function EmployeeActivityRingSkeleton() {
 
 export function TeamComplianceView({
   workspace: initialWorkspace,
+  filters,
   onLoadComplianceWorkspace,
   onLoadComplianceSummary,
   isPending,
   onLoadTaskDetail
 }: {
   workspace: TenantWorkspacePayload;
-  onLoadComplianceWorkspace: (workLogDate: string, projectIds: string[], search?: string) => Promise<TeamActivityPayload>;
+  filters: TeamActivityFilters;
+  onLoadComplianceWorkspace: (workLogStartDate: string, workLogEndDate: string, projectIds: string[], search?: string) => Promise<TeamActivityPayload>;
   onLoadComplianceSummary: (
     workLogStartDate: string,
     workLogEndDate: string,
@@ -817,14 +804,23 @@ export function TeamComplianceView({
     workspaceProjects: initialWorkspace.workspaceProjects,
     tasks: initialWorkspace.tasks
   }));
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [rangeStartDate, setRangeStartDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [rangeEndDate, setRangeEndDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [rangeDraftStartDate, setRangeDraftStartDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [rangeDraftEndDate, setRangeDraftEndDate] = useState(() => new Date().toISOString().slice(0, 10));
-  const [selectedProjects, setSelectedProjects] = useState<string[]>(() => workspace.workspaceProjects.map((p) => p.id));
-  const [selectedEmployees, setSelectedEmployees] = useState<string[]>(() => workspace.employees.map((employee) => employee.id));
-  const [taskSearch, setTaskSearch] = useState('');
+  const {
+    selectedDate,
+    setSelectedDate,
+    rangeStartDate,
+    setRangeStartDate,
+    rangeEndDate,
+    setRangeEndDate,
+    rangeDraftStartDate,
+    setRangeDraftStartDate,
+    rangeDraftEndDate,
+    setRangeDraftEndDate,
+    selectedProjects,
+    setSelectedProjects,
+    selectedEmployees,
+    setSelectedEmployees
+  } = filters;
+  const taskSearch = '';
   const [dailySummaries, setDailySummaries] = useState<TeamActivitySummaryPayload['dailySummaries']>([]);
   const [employeeTotals, setEmployeeTotals] = useState<TeamActivitySummaryPayload['employeeTotals']>([]);
   const [rangeSummaryLoading, setRangeSummaryLoading] = useState(false);
@@ -893,35 +889,13 @@ export function TeamComplianceView({
 
     setRangeSummaryLoading(false);
 
-    Promise.all(dates.map((date) => onLoadComplianceWorkspace(date, selectedProjects, taskSearch)))
-      .then((payloads) => {
-        const taskMap = new Map<string, TeamActivityPayload['tasks'][number]>();
-        payloads.forEach((payload) => {
-          payload.tasks.forEach((task) => {
-            const existing = taskMap.get(task.id);
-            if (!existing) {
-              taskMap.set(task.id, task);
-              return;
-            }
-
-            const entries = [...existing.workLogEntries, ...task.workLogEntries];
-            const uniqueEntries = Array.from(
-              new Map(
-                entries.map((entry) => [
-                  `${entry.employeeId}:${entry.logDate}:${entry.minutesSpent}`,
-                  entry
-                ])
-              ).values()
-            );
-            taskMap.set(task.id, { ...existing, workLogEntries: uniqueEntries });
-          });
-        });
-
+    onLoadComplianceWorkspace(rangeStartDate, rangeEndDate, selectedProjects, taskSearch)
+      .then((payload) => {
         if (active) {
           setWorkspace({
-            employees: payloads[0]?.employees ?? [],
-            workspaceProjects: payloads[0]?.workspaceProjects ?? [],
-            tasks: Array.from(taskMap.values())
+            employees: payload.employees,
+            workspaceProjects: payload.workspaceProjects,
+            tasks: payload.tasks
           });
           setDailySummaries([]);
           setEmployeeTotals([]);
@@ -977,7 +951,7 @@ export function TeamComplianceView({
     setDateActivityLoading(true);
 
     try {
-      const payload = await onLoadComplianceWorkspace(dateStr, selectedProjects, taskSearch);
+      const payload = await onLoadComplianceWorkspace(dateStr, dateStr, selectedProjects, taskSearch);
       if (requestId !== dateActivityRequestIdRef.current || requestScope !== dateActivityScopeRef.current) return;
       setDateActivityWorkspace(payload);
     } catch {
