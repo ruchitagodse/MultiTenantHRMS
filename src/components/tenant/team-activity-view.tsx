@@ -1124,7 +1124,7 @@ export function TeamComplianceView({
             <p className="text-sm text-slate-500 mt-1">Review logged hours across the selected dates and projects.</p>
           </div>
           <div className="flex flex-wrap items-center gap-6">
-            <div className="min-w-[240px]">
+            <div className="w-full min-w-0 lg:w-60 lg:flex-none">
               <CheckboxDropdown
                 label="Filter Projects"
                 placeholder="Select Projects"
@@ -1141,7 +1141,7 @@ export function TeamComplianceView({
               />
             </div>
 
-            <div className="min-w-[240px]">
+            <div className="w-full min-w-0 lg:w-60 lg:flex-none">
               <CheckboxDropdown
                 label="Filter Employees"
                 placeholder="Select Employees"
