@@ -1894,10 +1894,6 @@ export const getWorkManagementTeamData = async (ctx: WorkContext, input: unknown
     if (parsedInput.quickFilter === 'hold' && task.status !== WorkTaskStatus.on_hold) return false;
     return true;
   });
-  const pagedTeamTasks = filteredTeamTasks.slice(
-    (parsedInput.page - 1) * parsedInput.pageSize,
-    parsedInput.page * parsedInput.pageSize
-  );
   const projectIds = categories
     .map((category) => category.workspaceProjectId)
     .filter((projectId): projectId is string => Boolean(projectId));
@@ -1947,6 +1943,16 @@ export const getWorkManagementTeamData = async (ctx: WorkContext, input: unknown
       ? requestedTimeLogEmployeeIds
       : []
   };
+  const teamKpiTasks = filteredTeamTasks.map((task) =>
+    applyEmployeeTimeLogSummary(task, teamSummaryInput, formatDateKeyInTimeZone(new Date(), timeZone))
+  );
+  const pagedTeamKpiTasks = teamKpiTasks.slice(
+    (parsedInput.page - 1) * parsedInput.pageSize,
+    parsedInput.page * parsedInput.pageSize
+  );
+  const teamKpiEmployees = new Set(
+    filteredTeamTasks.map((task) => task.assignee.employeeId).filter(Boolean)
+  );
 
   return {
     currentEmployee: {
@@ -1957,7 +1963,7 @@ export const getWorkManagementTeamData = async (ctx: WorkContext, input: unknown
       directReportsCount: actorEmployee.directReports.length
     },
     categories,
-    teamTasks: pagedTeamTasks.map((task) => applyEmployeeTimeLogSummary(task, teamSummaryInput, formatDateKeyInTimeZone(new Date(), timeZone))),
+    teamTasks: pagedTeamKpiTasks,
     workspaceProjects,
     directReports,
     assignableEmployees: getDirectReportAssignableEmployees(actorEmployee),
@@ -1965,14 +1971,20 @@ export const getWorkManagementTeamData = async (ctx: WorkContext, input: unknown
     filterEmployees: directReports,
     assigneeFilterEmployees: directReports,
     timeLogFilterEmployees: directReports,
-    tasks: pagedTeamTasks.map((task) => applyEmployeeTimeLogSummary(task, teamSummaryInput, formatDateKeyInTimeZone(new Date(), timeZone))),
+    tasks: pagedTeamKpiTasks,
     taskMeta: {
       page: parsedInput.page,
       pageSize: parsedInput.pageSize,
       total: filteredTeamTasks.length,
       totalPages: Math.max(1, Math.ceil(filteredTeamTasks.length / parsedInput.pageSize))
     },
-    holdTaskCount: filteredTeamTasks.filter((task) => task.status === WorkTaskStatus.on_hold).length
+    holdTaskCount: filteredTeamTasks.filter((task) => task.status === WorkTaskStatus.on_hold).length,
+    taskKpis: {
+      open: filteredTeamTasks.filter((task) => task.status !== WorkTaskStatus.completed).length,
+      completed: filteredTeamTasks.filter((task) => task.status === WorkTaskStatus.completed).length,
+      employees: teamKpiEmployees.size,
+      timeLoggedMinutes: teamKpiTasks.reduce((total, task) => total + task.totalTimeLoggedMinutes, 0)
+    }
   };
 };
 
@@ -2309,6 +2321,9 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
   const workLogEndDate = parsedInput.workLogEndDate ?? parsedInput.workLogDate ?? workLogStartDate;
   const workLogStart = workLogStartDate ? dateRangeForKey(workLogStartDate).gte : undefined;
   const workLogEnd = workLogEndDate ? dateRangeForKey(workLogEndDate).lt : undefined;
+  const loggedEmployeeIds = parsedInput.timeLogEmployeeIds.length > 0
+    ? parsedInput.timeLogEmployeeIds
+    : parsedInput.assigneeEmployeeIds;
   const [
     categories,
     tasks,
@@ -2372,8 +2387,8 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
         ...(workLogStart || workLogEnd
           ? { logDate: { ...(workLogStart ? { gte: workLogStart } : {}), ...(workLogEnd ? { lt: workLogEnd } : {}) } }
           : {}),
-        ...(parsedInput.timeLogEmployeeIds.length > 0
-          ? { employeeId: { in: parsedInput.timeLogEmployeeIds } }
+        ...(loggedEmployeeIds.length > 0
+          ? { employeeId: { in: loggedEmployeeIds } }
           : {})
       },
       _sum: { minutesSpent: true }

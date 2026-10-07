@@ -40,7 +40,7 @@ export function CheckboxDropdown({
   const selectedLabels = options.filter((option) => selectedValues.includes(option.value)).map((option) => option.label);
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative min-w-0 w-full">
       <button type="button" className="input-field flex min-h-12 w-full items-center justify-between text-left disabled:cursor-not-allowed disabled:opacity-60" onClick={() => setOpen((current) => !current)} aria-expanded={open} disabled={disabled}>
         <span className={`min-w-0 truncate ${selectedValues.length ? 'text-slate-800' : 'text-slate-400'}`}>
           {allSelected ? 'All' : selectedLabels.length ? selectedLabels.join(', ') : placeholder}
@@ -63,7 +63,7 @@ export function CheckboxDropdown({
         </button>
       ) : null}
       {open ? (
-        <div className="absolute z-30 mt-2 max-h-64 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+        <div className="absolute left-0 z-30 mt-2 max-h-64 w-full max-w-full overflow-x-hidden overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
           <p className="px-2 pb-2 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">{label}</p>
           <label className="flex cursor-pointer items-center gap-2 rounded-lg border-b border-slate-100 px-2 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50">
             <input

@@ -14,7 +14,9 @@ export function WorkManagementViewTabs({ activeView, onChange }: WorkManagementV
   const pathname = usePathname();
   const selectView = (view: WorkManagementView) => {
     onChange(view);
-    router.replace(`${pathname}${view === 'compliance' ? '?tab=activity' : '?tab=tasks'}`, { scroll: false });
+    const params = new URLSearchParams(window.location.search);
+    params.set('tab', view === 'compliance' ? 'activity' : 'tasks');
+    router.replace(`${pathname}?${params.toString()}`, { scroll: false });
   };
   return (
     <div className="-mx-4 border-b border-[#dce3ed] bg-[#f4f7fb] px-4 md:-mx-5 md:px-5">
