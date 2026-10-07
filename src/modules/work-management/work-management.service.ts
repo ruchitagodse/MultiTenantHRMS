@@ -2023,6 +2023,7 @@ const tenantListTasksSchema = z.object({
   search: z.string().trim().optional(),
   titleSearch: z.string().trim().optional(),
   categoryIds: z.array(z.string().min(1)).default([]),
+  clientIds: z.array(z.string().min(1)).default([]),
   projectIds: z.array(z.string().min(1)).default([]),
   statuses: z.array(z.nativeEnum(WorkTaskStatus)).default([]),
   priorities: z.array(z.nativeEnum(WorkTaskPriority)).default([]),
@@ -2105,6 +2106,12 @@ const buildTenantTaskWhere = (
 
   if (input.projectIds.length > 0) {
     where.workspaceProjectId = { in: input.projectIds };
+  }
+
+  if (input.clientIds.length > 0) {
+    where.workspaceProject = {
+      clientId: { in: input.clientIds }
+    };
   }
 
   if (input.statuses.length > 0) {
@@ -2296,11 +2303,28 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
   assertTenantAdmin(ctx);
   const parsedInput = tenantListTasksSchema.parse(input);
 
+  const taskWhere = buildTenantTaskWhere(ctx.tenantId, parsedInput);
   const holdFilterInput = { ...parsedInput, quickFilter: 'hold' as const, dueState: 'all' as const };
-  const [categories, tasks, totalTasks, holdTaskCount, employees, assigneeFilterEmployees, timeLogFilterEmployees, workspaceProjects] = await Promise.all([
+  const workLogStartDate = parsedInput.workLogStartDate ?? parsedInput.workLogDate;
+  const workLogEndDate = parsedInput.workLogEndDate ?? parsedInput.workLogDate ?? workLogStartDate;
+  const workLogStart = workLogStartDate ? dateRangeForKey(workLogStartDate).gte : undefined;
+  const workLogEnd = workLogEndDate ? dateRangeForKey(workLogEndDate).lt : undefined;
+  const [
+    categories,
+    tasks,
+    totalTasks,
+    holdTaskCount,
+    employees,
+    assigneeFilterEmployees,
+    timeLogFilterEmployees,
+    workspaceProjects,
+    statusCounts,
+    assigneeGroups,
+    loggedTime
+  ] = await Promise.all([
     listAllCategories(ctx),
     listAllTasks(ctx, parsedInput),
-    prisma.workTask.count({ where: buildTenantTaskWhere(ctx.tenantId, parsedInput) }),
+    prisma.workTask.count({ where: taskWhere }),
     prisma.workTask.count({ where: buildTenantTaskWhere(ctx.tenantId, holdFilterInput) }),
     getTenantAssignableEmployees(ctx),
     listTenantFilterEmployees(ctx, parsedInput, 'assignee'),
@@ -2330,8 +2354,33 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
         }
       },
       orderBy: { name: 'asc' }
+    }),
+    prisma.workTask.groupBy({
+      by: ['status'],
+      where: taskWhere,
+      _count: { _all: true }
+    }),
+    prisma.workTask.findMany({
+      where: taskWhere,
+      select: { assigneeEmployeeId: true },
+      distinct: ['assigneeEmployeeId']
+    }),
+    prisma.workTimeLog.aggregate({
+      where: {
+        tenantId: ctx.tenantId,
+        task: taskWhere,
+        ...(workLogStart || workLogEnd
+          ? { logDate: { ...(workLogStart ? { gte: workLogStart } : {}), ...(workLogEnd ? { lt: workLogEnd } : {}) } }
+          : {}),
+        ...(parsedInput.timeLogEmployeeIds.length > 0
+          ? { employeeId: { in: parsedInput.timeLogEmployeeIds } }
+          : {})
+      },
+      _sum: { minutesSpent: true }
     })
   ]);
+
+  const completedCount = statusCounts.find((item) => item.status === WorkTaskStatus.completed)?._count._all ?? 0;
 
   return {
     categories,
@@ -2345,6 +2394,12 @@ export const getWorkManagementTenantData = async (ctx: WorkContext, input: unkno
     assignableEmployees: employees,
     taskMeta: { page: parsedInput.page, pageSize: parsedInput.pageSize, total: totalTasks, totalPages: Math.max(1, Math.ceil(totalTasks / parsedInput.pageSize)) },
     holdTaskCount,
+    taskKpis: {
+      open: totalTasks - completedCount,
+      completed: completedCount,
+      employees: assigneeGroups.filter((item) => item.assigneeEmployeeId !== null).length,
+      timeLoggedMinutes: loggedTime._sum.minutesSpent ?? 0
+    },
     workspaceProjects
   };
 };
