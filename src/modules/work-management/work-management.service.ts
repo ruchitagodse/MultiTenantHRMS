@@ -349,6 +349,29 @@ const getTenantAssignableEmployees = async (ctx: WorkContext): Promise<Assignabl
   );
 };
 
+const getTenantActiveEmployeesForFilter = async (ctx: WorkContext): Promise<AssignableEmployee[]> => {
+  const employees = await prisma.employee.findMany({
+    where: {
+      tenantId: ctx.tenantId,
+      employmentStatus: 'active'
+    },
+    select: {
+      id: true,
+      membershipId: true,
+      displayName: true,
+      email: true
+    },
+    orderBy: [{ displayName: 'asc' }]
+  });
+
+  return employees.map((employee) => ({
+    id: employee.id,
+    membershipId: employee.membershipId ?? '',
+    displayName: employee.displayName,
+    email: employee.email
+  }));
+};
+
 // Resolves the target assignee: an employee/manager is limited to self + current
 // direct reports, while a tenant admin may assign to any active tenant employee.
 const resolveAssignableEmployee = async (
@@ -2284,23 +2307,7 @@ const listTenantFilterEmployees = async (
     ...(input.categoryIds.length > 0 ? { categoryId: { in: input.categoryIds } } : {})
   } satisfies Prisma.WorkTaskWhereInput;
   if (mode === 'time_log') {
-    const workLogStartDate = input.workLogStartDate ?? input.workLogDate;
-    const workLogEndDate = input.workLogEndDate ?? input.workLogDate ?? workLogStartDate;
-    const start = workLogStartDate ? dateRangeForKey(workLogStartDate).gte : undefined;
-    const end = workLogEndDate ? dateRangeForKey(workLogEndDate).lt : undefined;
-    const logs = await prisma.workTimeLog.findMany({
-      where: {
-        tenantId: ctx.tenantId,
-        task: taskScope,
-        ...(start || end
-          ? { logDate: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } }
-          : {})
-      },
-      select: { employeeId: true },
-      distinct: ['employeeId']
-    });
-    const scopedEmployeeIds = new Set(logs.map((log) => log.employeeId));
-    return employees.filter((employee) => scopedEmployeeIds.has(employee.id));
+    return getTenantActiveEmployeesForFilter(ctx);
   }
 
   const tasks = await prisma.workTask.findMany({
