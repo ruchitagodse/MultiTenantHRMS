@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import {
+  getFirebaseMessagingServiceWorkerRegistration,
   getFirebaseMessagingToken,
   onFirebaseForegroundMessage
 } from '@/lib/firebase-client';
@@ -27,7 +28,7 @@ export function PushNotificationListener() {
     let cancelled = false;
 
     const refreshPushOrigin = () => {
-      if (Notification.permission !== 'granted') {
+      if (!('Notification' in window) || Notification.permission !== 'granted') {
         return;
       }
 
@@ -47,7 +48,11 @@ export function PushNotificationListener() {
     document.addEventListener('visibilitychange', refreshPushOrigin);
 
     void onFirebaseForegroundMessage((payload) => {
-      if (Notification.permission !== 'granted') {
+      if (
+        !('Notification' in window) ||
+        Notification.permission !== 'granted' ||
+        !('serviceWorker' in navigator)
+      ) {
         return;
       }
 
@@ -55,19 +60,19 @@ export function PushNotificationListener() {
       const title = notification?.title ?? 'Notification';
       const body = notification?.body ?? '';
       const actionUrl = payload.data?.actionUrl || '/';
-      const browserNotification = new Notification(title, {
-        body,
-        icon: notification?.icon ?? '/icons/icon-192x192.png',
-        data: {
-          actionUrl
-        }
-      });
+      void getFirebaseMessagingServiceWorkerRegistration()
+        .then((registration) => {
+          if (!registration) {
+            return;
+          }
 
-      browserNotification.onclick = () => {
-        window.focus();
-        window.location.assign(actionUrl);
-        browserNotification.close();
-      };
+          return registration.showNotification(title, {
+            body,
+            icon: notification?.icon ?? '/icons/icon-192x192.png',
+            data: { actionUrl }
+          });
+        })
+        .catch(() => undefined);
     }).then((cleanup) => {
       if (cancelled) {
         cleanup();
