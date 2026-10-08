@@ -114,13 +114,13 @@ const projectSummary = (project: ProjectSummarySource): WorkspaceProjectSummary 
     updatedAt: project.updatedAt.toISOString()
   });
 
-type ProjectListSummarySource = ProjectSummarySource & {
+type ProjectListSummarySource = Omit<ProjectSummarySource, 'members'> & {
   managerEmployee: {
     id: string;
     displayName: string;
     email: string;
     profilePhotoUrl: string | null;
-    employmentStatus: string;
+    employmentStatus: string | null | undefined;
   } | null;
   members: Array<{
     id: string;
@@ -132,7 +132,7 @@ type ProjectListSummarySource = ProjectSummarySource & {
       displayName: string;
       email: string;
       profilePhotoUrl: string | null;
-      employmentStatus: string;
+      employmentStatus: string | null | undefined;
     };
   }>;
 };
@@ -171,7 +171,9 @@ const projectListSummary = (project: ProjectListSummarySource): WorkspaceProject
         displayName: item.employee.displayName,
         email: item.employee.email,
         profilePhotoUrl: item.employee.profilePhotoUrl,
-        employmentStatus: item.employee.employmentStatus
+        // The active-member filter guarantees this is active at runtime, while
+        // the source query still exposes nullable employmentStatus values.
+        employmentStatus: item.employee.employmentStatus ?? 'active'
       }
     }))
 });
