@@ -114,7 +114,7 @@ const projectSummary = (project: ProjectSummarySource): WorkspaceProjectSummary 
     updatedAt: project.updatedAt.toISOString()
   });
 
-type ProjectListSummarySource = ProjectSummarySource & {
+type ProjectListSummarySource = Omit<ProjectSummarySource, 'members'> & {
   managerEmployee: {
     id: string;
     displayName: string;
