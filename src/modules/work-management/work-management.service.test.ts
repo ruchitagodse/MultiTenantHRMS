@@ -71,4 +71,21 @@ describe('workManagementUtils', () => {
     expect(() => workManagementUtils.validateTaskDateRange(new Date('2026-07-01'), new Date('2026-07-01'))).not.toThrow();
     expect(() => workManagementUtils.validateTaskDateRange(null, new Date('2026-07-01'))).not.toThrow();
   });
+
+  it('allows time-log changes for the full calendar day after entry', () => {
+    const createdAt = new Date('2026-10-08T15:00:00.000Z');
+
+    expect(workManagementUtils.isTimeLogEditable(createdAt, new Date('2026-10-09T00:00:00.000Z'))).toBe(true);
+    expect(workManagementUtils.isTimeLogEditable(createdAt, new Date('2026-10-09T23:59:59.999Z'))).toBe(true);
+    expect(workManagementUtils.isTimeLogEditable(createdAt, new Date('2026-10-10T00:00:00.000Z'))).toBe(false);
+  });
+
+  it('uses the original entry timestamp, not the work date, for the deadline', () => {
+    const createdAt = new Date('2026-10-08T15:00:00.000Z');
+    const workDate = new Date('2026-10-02T10:00:00.000Z');
+
+    expect(workManagementUtils.isTimeLogEditable(createdAt, new Date('2026-10-09T23:59:59.999Z'))).toBe(true);
+    expect(workManagementUtils.isTimeLogEditable(createdAt, new Date('2026-10-10T00:00:00.000Z'))).toBe(false);
+    expect(workDate.getTime()).toBeLessThan(createdAt.getTime());
+  });
 });

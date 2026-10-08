@@ -1,5 +1,5 @@
 # SSOT - work-management Module
-## Status: Approved for date-range, estimated-time, bucket-transition, employee-owned time logs, filtering, and client revalidation behavior
+## Status: Approved for date-range, estimated-time, bucket-transition, employee-owned time logs, time-log edit window, filtering, and client revalidation behavior
 
 **Module:** `work-management`  
 **Primary UI:** `/ess/work-management`, `/ess/work-management/team`, `/app/work-management`
@@ -81,6 +81,7 @@ The tenant timezone is the source of truth for date-only comparisons and display
 - Existing task visibility, status, review, and archive permissions remain unchanged.
 - Each time log remains owned by the employee and membership that originally created it. Reassigning a task never transfers, rewrites, or attributes historical time to the new assignee.
 - The original time-log owner and a tenant administrator may edit or delete that time log. The current task assignee may view historical logs and may create a new log for themselves, but may not edit or delete another employee's log.
+- A time log may be edited or deleted only on the calendar day after its original `createdAt` date. For example, a log entered at any time on 8 October remains editable throughout 9 October and becomes locked at the start of 10 October. The work date (`logDate`) does not affect this deadline, and editing a time log never restarts the window. This rule applies to both the employee owner and tenant administrators; new time-log creation is governed separately.
 - Archived tasks and their time logs are excluded from work-management views and totals. Because archived tasks are no longer shown, their time logs cannot be edited or deleted from work management.
 - Date fields must not alter task visibility or mutation authorization.
 - Bucket status changes are available to permitted project members, project managers, and tenant administrators according to the bucket rules above.

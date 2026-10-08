@@ -1317,14 +1317,24 @@ const assertTaskAssigneeCanLogTime = (
 const canManageTimeLog = (
   timeLog: {
     membershipId: string;
+    createdAt: Date;
   },
   task: { archivedAt: Date | null },
-  ctx: WorkContext
+  ctx: WorkContext,
+  now = new Date()
 ) =>
   !task.archivedAt &&
+  isTimeLogEditable(timeLog.createdAt, now) &&
   (
     ctx.role === 'tenant_admin' ||
     timeLog.membershipId === ctx.membershipId
+  );
+
+const isTimeLogEditable = (createdAt: Date, now = new Date()) =>
+  now.getTime() < Date.UTC(
+    createdAt.getUTCFullYear(),
+    createdAt.getUTCMonth(),
+    createdAt.getUTCDate() + 2
   );
 
 const serializeTimeLog = (
@@ -1378,6 +1388,9 @@ const ensureTimeLogManageAccess = async (
   }
 
   if (!canManageTimeLog(timeLog, task, ctx)) {
+    if (!task.archivedAt && !isTimeLogEditable(timeLog.createdAt)) {
+      throw new ConflictError('Time logs can only be edited or deleted on the calendar day after they are entered');
+    }
     throw new ForbiddenError('You do not have permission to modify this time log');
   }
 
@@ -3804,5 +3817,6 @@ export const workManagementUtils = {
   computeTaskPermissions,
   canManagerShareCategory,
   resolveCategoryShareWithDirectReports,
-  validateTaskDateRange
+  validateTaskDateRange,
+  isTimeLogEditable
 };
