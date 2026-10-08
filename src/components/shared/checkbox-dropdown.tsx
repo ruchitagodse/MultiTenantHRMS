@@ -1,12 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 
-type CheckboxDropdownOption = { value: string; label: string; secondaryLabel?: string };
+export type CheckboxDropdownOption = {
+  value: string;
+  label: string;
+  secondaryLabel?: string;
+  description?: string;
+};
 
 type CheckboxDropdownProps = {
   label: string;
   options: CheckboxDropdownOption[];
   selectedValues: string[];
   onChange: (values: string[]) => void;
+  onViewOption?: (option: CheckboxDropdownOption) => void;
   placeholder?: string;
   clearable?: boolean;
   disabled?: boolean;
@@ -17,11 +23,13 @@ export function CheckboxDropdown({
   options,
   selectedValues,
   onChange,
+  onViewOption,
   placeholder = 'Select options',
   clearable = false,
   disabled = false
 }: CheckboxDropdownProps) {
   const [open, setOpen] = useState(false);
+  const [viewingOption, setViewingOption] = useState<CheckboxDropdownOption | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -75,16 +83,47 @@ export function CheckboxDropdown({
             <span>All</span>
           </label>
           {options.map((option) => (
-            <label key={option.value} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-700 hover:bg-slate-50">
-              <input type="checkbox" checked={selectedValues.includes(option.value)} onChange={() => toggleValue(option.value)} className="h-4 w-4 rounded border-slate-300 text-[color:var(--brand)]" />
-              <span className="min-w-0 truncate">
-                {option.label}
-                {option.secondaryLabel ? (
-                  <span className="ml-2 text-xs text-slate-400">{option.secondaryLabel}</span>
-                ) : null}
-              </span>
-            </label>
+            <div key={option.value} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-700 hover:bg-slate-50">
+              <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                <input type="checkbox" checked={selectedValues.includes(option.value)} onChange={() => toggleValue(option.value)} className="h-4 w-4 shrink-0 rounded border-slate-300 text-[color:var(--brand)]" />
+                <span className="min-w-0 truncate">
+                  {option.label}
+                  {option.secondaryLabel ? (
+                    <span className="ml-2 text-xs text-slate-400">{option.secondaryLabel}</span>
+                  ) : null}
+                </span>
+              </label>
+              {onViewOption || option.description ? (
+                <button
+                  type="button"
+                  className="shrink-0 text-xs font-semibold text-[color:var(--brand)] hover:underline"
+                  onClick={() => {
+                    setViewingOption(option);
+                    onViewOption?.(option);
+                  }}
+                >
+                  View
+                </button>
+              ) : null}
+            </div>
           ))}
+          {viewingOption ? (
+            <div className="mt-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+              <div className="flex items-start justify-between gap-3">
+                <p className="font-semibold text-slate-900">{viewingOption.label}</p>
+                <button
+                  type="button"
+                  className="text-xs font-semibold text-slate-500 hover:text-slate-900"
+                  onClick={() => setViewingOption(null)}
+                >
+                  Close
+                </button>
+              </div>
+              <p className="mt-1 text-xs leading-5 text-slate-600">
+                {viewingOption.description || 'No additional details available.'}
+              </p>
+            </div>
+          ) : null}
         </div>
       ) : null}
     </div>

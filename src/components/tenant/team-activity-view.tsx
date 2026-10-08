@@ -1136,7 +1136,8 @@ export function TeamComplianceView({
                 }}
                 options={workspace.workspaceProjects.map((project) => ({
                   value: project.id,
-                  label: `${project.projectCode} · ${project.name}`
+                  label: `${project.projectCode} · ${project.name}`,
+                  description: `${project.client.clientCode} · ${project.client.displayName}`
                 }))}
               />
             </div>
@@ -1153,7 +1154,8 @@ export function TeamComplianceView({
                 }}
                 options={workspace.employees.map((employee) => ({
                   value: employee.id,
-                  label: employee.displayName
+                  label: employee.displayName,
+                  description: employee.email
                 }))}
               />
             </div>

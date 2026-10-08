@@ -1,6 +1,7 @@
 'use client';
 
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+import { DescriptionSelect } from '@/components/shared/description-select';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -3715,16 +3716,24 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 {availableTaskProjects.map((project) => <option key={project.id} value={project.id}>{project.projectCode} | {project.name}</option>)}
               </select>
             </label>
-            <label className="order-2 space-y-2 text-sm font-medium">
+    <div className="order-2 space-y-2 text-sm font-medium">
                   <FormLabel required={taskForm.taskType !== 'bucket'}>Category / Activity{taskForm.taskType === 'bucket' ? ' (optional)' : ''}</FormLabel>
-              <select
-                className="input-field"
+              <DescriptionSelect
                 value={taskForm.categoryId}
-                onChange={(event) => {
-                  const category = selectedProjectCategories.find((item) => item.id === event.target.value);
+                placeholder="Choose category"
+                required={taskForm.taskType !== 'bucket'}
+                options={selectedProjectCategories
+                  .filter((category) => category.permissions.canCreateTask || Boolean(category.workspaceProjectId) || editingTask?.category?.id === category.id)
+                  .map((category) => ({
+                    value: category.id,
+                    label: category.name,
+                    description: category.description
+                  }))}
+                onChange={(categoryId) => {
+                  const category = selectedProjectCategories.find((item) => item.id === categoryId);
                   setTaskForm((current) => ({
                     ...current,
-                    categoryId: event.target.value,
+                    categoryId,
                     workspaceProjectId: current.workspaceProjectId || category?.workspaceProjectId || '',
                     assigneeEmployeeId: current.taskType === 'bucket'
                       ? ''
@@ -3734,17 +3743,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       )
                   }));
                 }}
-              >
-                <option value="">Choose category</option>
-                {selectedProjectCategories
-                  .filter((category) => category.permissions.canCreateTask || Boolean(category.workspaceProjectId) || editingTask?.category?.id === category.id)
-                  .map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
+              />
+            </div>
             <label className="order-4 space-y-2 text-sm font-medium">
               <FormLabel required={taskForm.taskType !== 'bucket'}>Assignee{taskForm.taskType === 'bucket' ? ' (optional)' : ''}</FormLabel>
               <select
@@ -3880,7 +3880,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
           title="Start this bucket item?"
           description="Starting it will assign the work to you and move it out of the Bucket permanently."
           variant="popup"
-          onClose={() => setBucketStartTask(null)}
+          onClose={() => {
+            setBucketStartTask(null);
+          }}
         >
           <div className="space-y-4">
             <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
@@ -3890,28 +3892,28 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               </p>
             </div>
             {!bucketStartTask.category ? (
-              <label className="space-y-2 text-sm font-medium">
+              <div className="space-y-2 text-sm font-medium">
                 <FormLabel required>Category / Activity</FormLabel>
-                <select
-                  className="input-field"
+                <DescriptionSelect
                   value={bucketStartCategoryId}
-                  onChange={(event) => setBucketStartCategoryId(event.target.value)}
+                  placeholder="Choose category"
                   required
-                >
-                  <option value="">Choose category</option>
-                  {bucketStartCategories.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {category.name}
-                    </option>
-                  ))}
-                </select>
+                  options={bucketStartCategories.map((category) => ({
+                    value: category.id,
+                    label: category.name,
+                    description: category.description
+                  }))}
+                  onChange={setBucketStartCategoryId}
+                />
                 {bucketStartCategories.length === 0 ? (
                   <p className="text-xs font-normal text-red-600">No categories are available for this project.</p>
                 ) : null}
-              </label>
+              </div>
             ) : null}
             <div className="flex justify-end gap-2">
-              <button type="button" className="btn-secondary" onClick={() => setBucketStartTask(null)}>
+              <button type="button" className="btn-secondary" onClick={() => {
+                setBucketStartTask(null);
+              }}>
                 Keep in Bucket
               </button>
               <button
