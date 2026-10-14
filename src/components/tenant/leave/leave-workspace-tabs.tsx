@@ -1,22 +1,25 @@
 'use client';
 
 type LeaveWorkspaceTabsProps = {
-  activeSection: 'requests' | 'accrual';
+  activeSection: 'requests' | 'accrual' | 'report';
   disabled?: boolean;
-  onChange: (section: 'requests' | 'accrual') => void;
+  showReport?: boolean;
+  onChange: (section: 'requests' | 'accrual' | 'report') => void;
 };
 
-export function LeaveWorkspaceTabs({ activeSection, disabled = false, onChange }: LeaveWorkspaceTabsProps) {
+export function LeaveWorkspaceTabs({ activeSection, disabled = false, showReport = false, onChange }: LeaveWorkspaceTabsProps) {
+  const tabs: Array<readonly ['requests' | 'accrual' | 'report', string]> = [
+    ['requests', 'Leave requests'],
+    ['accrual', 'Accrual']
+  ];
+  if (showReport) tabs.push(['report', 'Annual report']);
   return (
     <nav
       className="flex flex-wrap gap-1 border-b border-[color:var(--border)]"
       role="tablist"
       aria-label="Leave workspace tabs"
     >
-      {([
-        ['requests', 'Leave requests'],
-        ['accrual', 'Accrual']
-      ] as const).map(([key, label]) => (
+      {tabs.map(([key, label]) => (
         <button
           key={key}
           type="button"
