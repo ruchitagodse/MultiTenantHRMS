@@ -4,7 +4,16 @@ import { prisma } from '@/shared/db/prisma';
 const number = (value: { toNumber(): number } | number) =>
   typeof value === 'number' ? value : value.toNumber();
 const round = (value: number) => Number(value.toFixed(2));
-const monthIndexForDateKey = (dateKey: string) => Number(dateKey.slice(5, 7)) - 1;
+const monthKeyForDateKey = (dateKey: string) => dateKey.slice(0, 7);
+
+export type LeaveReportPeriod =
+  | { mode: 'financial_year'; startYear: number }
+  | { mode: 'to_date' };
+
+export type LeaveReportMonth = MonthlyLeaveBreakdown & {
+  key: string;
+  label: string;
+};
 
 const paidLeaveBucket = (leaveType: string) => {
   const normalized = leaveType.trim().toLowerCase();
@@ -30,7 +39,39 @@ const emptyMonth = (): MonthlyLeaveBreakdown => ({
   breakdownStatus: 'not_applicable', breakdownReason: null
 });
 
+const monthStart = (date: Date) =>
+  new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1, 12));
+
+const monthKey = (date: Date) =>
+  `${String(date.getUTCFullYear()).padStart(4, '0')}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+
+const monthLabel = (date: Date, includeYear: boolean) => date.toLocaleString('en-US', {
+  month: 'short',
+  ...(includeYear ? { year: 'numeric' } : {}),
+  timeZone: 'UTC'
+});
+
+const buildMonthTimeline = (startDate: Date, endDate: Date): LeaveReportMonth[] => {
+  const months: LeaveReportMonth[] = [];
+  const includeYear = (endDate.getUTCFullYear() - startDate.getUTCFullYear()) * 12 + endDate.getUTCMonth() - startDate.getUTCMonth() > 11;
+  for (let cursor = monthStart(startDate); cursor <= endDate; cursor = new Date(Date.UTC(cursor.getUTCFullYear(), cursor.getUTCMonth() + 1, 1, 12))) {
+    months.push({ key: monthKey(cursor), label: monthLabel(cursor, includeYear), ...emptyMonth() });
+  }
+  return months;
+};
+
+const getFinancialYearRange = (startYear: number) => ({
+  startDate: new Date(Date.UTC(startYear, 3, 1, 12)),
+  endDate: new Date(Date.UTC(startYear + 1, 2, 31, 12))
+});
+
+const getToday = () => {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 12));
+};
+
 export type LeaveReportFilters = {
+  employeeId?: string;
   search?: string;
   department?: string;
   employmentStatus?: string;
@@ -38,14 +79,23 @@ export type LeaveReportFilters = {
 
 export const getTenantAnnualLeaveReport = async (
   tenantId: string,
-  year: number,
+  period: LeaveReportPeriod | number,
   filters: LeaveReportFilters = {}
 ) => {
-  const rangeStart = new Date(Date.UTC(year, 0, 1, 12));
-  const rangeEnd = new Date(Date.UTC(year, 11, 31, 12));
+  // Numeric callers use the selected financial year's start year.
+  const reportPeriod: LeaveReportPeriod = typeof period === 'number'
+    ? { mode: 'financial_year', startYear: period }
+    : period;
+  const today = getToday();
+  const financialYear = reportPeriod.mode === 'financial_year'
+    ? getFinancialYearRange(reportPeriod.startYear)
+    : null;
+  const snapshotLeaveYear = reportPeriod.mode === 'financial_year'
+    ? reportPeriod.startYear
+    : today.getUTCFullYear();
   const [employees, requests, snapshots, ledger] = await Promise.all([
     prisma.employee.findMany({
-      where: { tenantId, archivedAt: null, employmentStatus: { not: 'terminated' } },
+      where: { tenantId, archivedAt: null, employmentStatus: { not: 'terminated' }, ...(filters.employeeId ? { id: filters.employeeId } : {}) },
       select: {
         id: true, tenantId: true, displayName: true, email: true, employeeCode: true,
         joinDate: true, employmentStatus: true, departmentId: true, officeId: true, office: true,
@@ -55,7 +105,10 @@ export const getTenantAnnualLeaveReport = async (
     }),
     prisma.leaveRequest.findMany({
       where: {
-        tenantId, status: 'approved', startDate: { lte: rangeEnd }, endDate: { gte: rangeStart }
+        tenantId,
+        status: 'approved',
+        startDate: { lte: financialYear?.endDate ?? today },
+        ...(financialYear ? { endDate: { gte: financialYear.startDate } } : {})
       },
       select: {
         id: true, tenantId: true, employeeId: true, leaveType: true, startDate: true,
@@ -63,7 +116,7 @@ export const getTenantAnnualLeaveReport = async (
       }
     }),
     prisma.leaveBalanceSnapshot.findMany({
-      where: { tenantId, leaveYear: year },
+      where: { tenantId, leaveYear: snapshotLeaveYear },
       select: {
         employeeId: true, openingBalance: true, carryForward: true, accrued: true,
         correction: true, consumed: true, availablePaid: true,
@@ -71,7 +124,13 @@ export const getTenantAnnualLeaveReport = async (
       }
     }),
     prisma.leaveBalanceLedger.findMany({
-      where: { tenantId, leaveYear: year },
+      where: {
+        tenantId,
+        createdAt: {
+          ...(financialYear ? { gte: financialYear.startDate } : {}),
+          lte: financialYear?.endDate ?? today
+        }
+      },
       select: {
         employeeId: true, entryType: true, amount: true, paidDays: true, lopDays: true,
         reason: true, createdAt: true,
@@ -83,7 +142,7 @@ export const getTenantAnnualLeaveReport = async (
 
   const rows = new Map(employees.map((employee) => [employee.id, {
     ...employee,
-    months: Array.from({ length: 12 }, emptyMonth),
+    months: [] as LeaveReportMonth[],
     transactions: [] as Array<{
       date: string; type: string; amount: number; paidDays: number; lopDays: number;
       reason: string | null;
@@ -93,6 +152,15 @@ export const getTenantAnnualLeaveReport = async (
     buckets: new Map<string, { name: string; code: string; entitlement: number; remaining: number }>(),
     entitlement: 0, used: 0, remaining: 0, ledgerNet: 0
   }]));
+
+  const employeeRanges = new Map<string, { startDate: Date; endDate: Date }>();
+  for (const row of rows.values()) {
+    const startDate = financialYear?.startDate ?? row.joinDate;
+    const endDate = financialYear?.endDate ?? today;
+    if (!startDate || startDate > endDate) continue;
+    employeeRanges.set(row.id, { startDate, endDate });
+    row.months = buildMonthTimeline(startDate, endDate);
+  }
 
   for (const snapshot of snapshots) {
     const row = rows.get(snapshot.employeeId);
@@ -114,7 +182,8 @@ export const getTenantAnnualLeaveReport = async (
 
   for (const entry of ledger) {
     const row = rows.get(entry.employeeId);
-    if (!row) continue;
+    const range = employeeRanges.get(entry.employeeId);
+    if (!row || !range || entry.createdAt < range.startDate || entry.createdAt > range.endDate) continue;
     row.ledgerNet += number(entry.amount);
     row.transactions.push({
       date: entry.createdAt.toISOString(), type: entry.entryType, amount: number(entry.amount),
@@ -130,9 +199,10 @@ export const getTenantAnnualLeaveReport = async (
   const employeeById = new Map(employees.map((employee) => [employee.id, employee]));
   const results = await Promise.all(requests.flatMap(async (request) => {
     const employee = employeeById.get(request.employeeId);
-    if (!employee) return [];
+    const range = employee ? employeeRanges.get(employee.id) : null;
+    if (!employee || !range || request.endDate < range.startDate || request.startDate > range.endDate) return [];
     return [{ request, result: await resolveApprovedLeaveDateDistribution({
-      tenantId, employee, leaveRequest: request, range: { startDate: rangeStart, endDate: rangeEnd }
+      tenantId, employee, leaveRequest: request, range
     }) }];
   }));
 
@@ -140,17 +210,24 @@ export const getTenantAnnualLeaveReport = async (
     const row = rows.get(request.employeeId);
     if (!row) continue;
     if (result.status === 'unavailable') {
-      const firstMonth = request.startDate.getUTCFullYear() === year ? request.startDate.getUTCMonth() : 0;
-      const lastMonth = request.endDate.getUTCFullYear() === year ? request.endDate.getUTCMonth() : 11;
-      for (let index = Math.max(0, firstMonth); index <= Math.min(11, lastMonth); index += 1) {
-        row.months[index].breakdownStatus = 'unavailable';
-        row.months[index].breakdownReason ??= result.reason;
+      const range = employeeRanges.get(request.employeeId);
+      if (!range) continue;
+      const firstDate = request.startDate < range.startDate ? range.startDate : request.startDate;
+      const lastDate = request.endDate > range.endDate ? range.endDate : request.endDate;
+      const firstMonthKey = monthKeyForDateKey(firstDate.toISOString());
+      const lastMonthKey = monthKeyForDateKey(lastDate.toISOString());
+      for (const month of row.months) {
+        if (month.key >= firstMonthKey && month.key <= lastMonthKey) {
+          month.breakdownStatus = 'unavailable';
+          month.breakdownReason ??= result.reason;
+        }
       }
       row.hasUnsplitHistoricalAllocation = true;
       continue;
     }
     for (const date of result.dates) {
-      const month = row.months[monthIndexForDateKey(date.dateKey)];
+      const month = row.months.find((currentMonth) => currentMonth.key === monthKeyForDateKey(date.dateKey));
+      if (!month) continue;
       const bucket = paidLeaveBucket(date.leaveType);
       month.paidDays += date.paidFraction;
       month.lopDays += date.lopFraction;
@@ -165,6 +242,7 @@ export const getTenantAnnualLeaveReport = async (
   const search = filters.search?.trim().toLowerCase();
   return [...rows.values()]
     .filter((row) =>
+      (!filters.employeeId || row.id === filters.employeeId) &&
       (!search || `${row.displayName} ${row.email} ${row.employeeCode ?? ''}`.toLowerCase().includes(search)) &&
       (!filters.department || row.department?.name === filters.department) &&
       (!filters.employmentStatus || row.employmentStatus === filters.employmentStatus)

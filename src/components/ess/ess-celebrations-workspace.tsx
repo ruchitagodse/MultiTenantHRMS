@@ -5,7 +5,7 @@ import { useState, useTransition } from 'react';
 import {
   SectionCard
 } from '@/components/ui/workspace-primitives';
-import type { BirthdayRecord, BirthdaySummary } from '@/modules/birthdays';
+import type { BirthdayRecord, BirthdaySummary, CelebrationEventRecord } from '@/modules/birthdays';
 import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
 
 type EssCelebrationsWorkspaceProps = {
@@ -19,6 +19,23 @@ const DEFAULT_WISHES = [
   'A favorite part of working with you is how dependable and thoughtful you are. Have a wonderful birthday!',
   'Wishing you a year filled with good health, calm days, and exciting wins. Happy birthday!'
 ];
+
+const labelEventType = (value: CelebrationEventRecord['eventType']) =>
+  value.replaceAll('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase());
+
+function OfficeEventFeed({ events }: { events: CelebrationEventRecord[] }) {
+  if (events.length === 0) {
+    return <p className="px-5 py-8 text-center text-sm text-[color:var(--text-muted)]">No office events are scheduled in the upcoming window.</p>;
+  }
+
+  return <div className="divide-y divide-[color:var(--border)] overflow-hidden rounded-2xl border border-[color:var(--border)] bg-white">
+    {events.map((event) => <div key={event.id} className="px-5 py-4">
+      <div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-slate-950">{event.title}</p><span className="status-pill-warning">{labelEventType(event.eventType)}</span></div>
+      <p className="mt-1 text-sm text-slate-700">{new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(event.startsAt))}</p>
+      {event.description ? <p className="mt-2 whitespace-pre-wrap text-sm text-[color:var(--text-muted)]">{event.description}</p> : null}
+    </div>)}
+  </div>;
+}
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -83,6 +100,7 @@ export function EssCelebrationsWorkspace({
     })),
     ...birthdays.anniversariesUpcoming
   ];
+  const officeEvents = [...birthdays.eventsToday, ...birthdays.eventsUpcoming];
   const celebrationsEnabled =
     birthdays.settings.enabled && birthdays.settings.employeeVisibility !== 'hidden';
 
@@ -131,14 +149,14 @@ export function EssCelebrationsWorkspace({
 
   if (!celebrationsEnabled) {
     return (
-      <SectionCard
-        title="Celebrations"
-        description="Birthday celebrations are not enabled for employee self-service right now."
-      >
-        <Link href="/ess" className="btn-secondary">
-          Back to dashboard
-        </Link>
-      </SectionCard>
+      <div className="space-y-6">
+        <SectionCard title="Celebrations" description="Birthday and anniversary sharing is not enabled for employee self-service right now." >
+          <Link href="/ess" className="btn-secondary">Back to dashboard</Link>
+        </SectionCard>
+        <SectionCard title="Office events" description="Celebrations and gatherings shared by your workplace.">
+          <OfficeEventFeed events={officeEvents} />
+        </SectionCard>
+      </div>
     );
   }
 
@@ -183,6 +201,10 @@ export function EssCelebrationsWorkspace({
           </div>
         </div>
       </section>
+
+      {officeEvents.length > 0 ? <SectionCard title="Office events" description="Celebrations and gatherings shared by your workplace.">
+        <OfficeEventFeed events={officeEvents} />
+      </SectionCard> : null}
 
       <div className="grid gap-6 xl:grid-cols-[0.95fr_1.05fr]">
         <SectionCard

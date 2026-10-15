@@ -1036,6 +1036,21 @@ enum CelebrationType {
   work_anniversary
 }
 
+enum CelebrationEventType {
+  town_hall
+  festival
+  team_celebration
+  awards
+  offsite
+  other
+}
+
+enum CelebrationEventAudienceScope {
+  company
+  office
+  department
+}
+
 enum CelebrationAssetType {
   birthday_card
   work_anniversary_card
@@ -1191,6 +1206,7 @@ model Tenant {
   pushDevices                            PushDevice[]
   birthdayWishes                         BirthdayWish[]
   employeeCelebrationAssets              EmployeeCelebrationAsset[]
+  celebrationEvents                      CelebrationEvent[]
   announcements                          Announcement[]
   announcementAttachments                AnnouncementAttachment[]
   announcementAudiences                  AnnouncementAudience[]
@@ -3731,6 +3747,32 @@ model EmployeeCelebrationAsset {
   @@map("employee_celebration_assets")
 }
 
+model CelebrationEvent {
+  id                    String                        @id @default(cuid())
+  tenantId              String                        @map("tenant_id")
+  title                 String
+  eventType             CelebrationEventType          @default(other) @map("event_type")
+  description           String?                       @db.Text
+  startsAt              DateTime                      @map("starts_at")
+  endsAt                DateTime?                     @map("ends_at")
+  audienceScope         CelebrationEventAudienceScope @default(company) @map("audience_scope")
+  departmentId          String?                       @map("department_id")
+  officeId              String?                       @map("office_id")
+  createdByMembershipId String?                       @map("created_by_membership_id")
+  createdAt             DateTime                      @default(now()) @map("created_at")
+  updatedAt             DateTime                      @updatedAt @map("updated_at")
+
+  tenant     Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  department Department? @relation("CelebrationEventDepartment", fields: [departmentId], references: [id], onDelete: SetNull)
+  office     Office?     @relation("CelebrationEventOffice", fields: [officeId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, startsAt])
+  @@index([tenantId, audienceScope, startsAt])
+  @@index([departmentId])
+  @@index([officeId])
+  @@map("celebration_events")
+}
+
 model Announcement {
   id                    String             @id @default(cuid())
   tenantId              String             @map("tenant_id")
@@ -5882,6 +5924,7 @@ model Department {
   employees             Employee[]
   holidays              Holiday[]
   announcementAudiences AnnouncementAudience[]
+  celebrationEvents     CelebrationEvent[] @relation("CelebrationEventDepartment")
 
   @@unique([tenantId, name])
   @@unique([tenantId, code])
@@ -5905,6 +5948,7 @@ model Office {
   tenant                Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   employees             Employee[]
   announcementAudiences AnnouncementAudience[]
+  celebrationEvents     CelebrationEvent[] @relation("CelebrationEventOffice")
 
   @@unique([tenantId, name])
   @@index([tenantId])

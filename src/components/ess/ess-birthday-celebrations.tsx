@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useState, useTransition, type CSSProperties } from 'react';
-import type { BirthdayRecord, BirthdaySummary } from '@/modules/birthdays';
+import type { BirthdayRecord, BirthdaySummary, CelebrationEventRecord } from '@/modules/birthdays';
 import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
 
 type EssBirthdayCelebrationsProps = {
@@ -18,6 +18,10 @@ const DEFAULT_WISHES = [
 
 const PETAL_COUNT = 34;
 const CONFETTI_COUNT = 46;
+const FIREWORK_COUNT = 11;
+
+const labelEventType = (value: CelebrationEventRecord['eventType']) =>
+  value.replaceAll('_', ' ').replace(/\b\w/g, (character) => character.toUpperCase());
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
   const headers = new Headers(init?.headers);
@@ -53,6 +57,7 @@ export function EssBirthdayCelebrations({
   const [error, setError] = useState<string | null>(null);
   const [pendingEmployeeId, setPendingEmployeeId] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
+  const [showFireworks, setShowFireworks] = useState(false);
 
   const currentEmployeeCelebration =
     birthdays.currentEmployeeBirthday ?? birthdays.currentEmployeeAnniversary;
@@ -62,9 +67,14 @@ export function EssBirthdayCelebrations({
     ...birthdays.receivedAnniversaryWishes
   ];
   const todayCelebrations = [...today, ...anniversariesToday];
+  const todayOfficeEvents = birthdays.eventsToday;
+  const eventTakeover = todayOfficeEvents[0] ?? null;
+  const hasTodayCelebration = todayCelebrations.length > 0 || todayOfficeEvents.length > 0;
   const takeoverStorageKey = currentEmployeeCelebration
     ? `celebration-takeover:${currentCelebrationType}:${currentEmployeeCelebration.employeeId}:${currentEmployeeCelebration.nextBirthdayDate}`
-    : null;
+    : eventTakeover
+      ? `celebration-takeover:office-event:${eventTakeover.id}:${eventTakeover.startsAt.slice(0, 10)}`
+      : null;
   const [showTakeover, setShowTakeover] = useState(false);
   const visibleBirthdays =
     birthdays.settings.enabled && birthdays.settings.employeeVisibility !== 'hidden';
@@ -78,11 +88,22 @@ export function EssBirthdayCelebrations({
     setShowTakeover(window.localStorage.getItem(takeoverStorageKey) !== 'dismissed');
   }, [takeoverStorageKey]);
 
-  if (!visibleBirthdays) {
+  useEffect(() => {
+    if (!hasTodayCelebration) {
+      setShowFireworks(false);
+      return;
+    }
+
+    setShowFireworks(true);
+    const timer = window.setTimeout(() => { setShowFireworks(false); }, 4200);
+    return () => { window.clearTimeout(timer); };
+  }, [hasTodayCelebration]);
+
+  if (!visibleBirthdays && todayOfficeEvents.length === 0) {
     return null;
   }
 
-  if (todayCelebrations.length === 0 && !showTakeover) {
+  if (!hasTodayCelebration && !showTakeover) {
     return null;
   }
 
@@ -142,6 +163,46 @@ export function EssBirthdayCelebrations({
 
   return (
     <>
+      {showFireworks ? <div className="celebration-firework-layer" aria-hidden="true">
+        {Array.from({ length: FIREWORK_COUNT }).map((_, index) => <span key={`firework-${String(index)}`} className="celebration-firework" style={{
+          '--firework-left': `${String(8 + (index * 19) % 84)}%`,
+          '--firework-top': `${String(8 + (index * 23) % 48)}%`,
+          '--firework-delay': `${String((index % 6) * 0.52)}s`,
+          '--firework-color': ['#f43f5e', '#f59e0b', '#8b5cf6', '#06b6d4', '#22c55e'][index % 5]
+        } as CSSProperties} />)}
+      </div> : null}
+      {showTakeover && !currentEmployeeCelebration && eventTakeover ? (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
+          <div className="birthday-animation-layer" aria-hidden="true">
+            {Array.from({ length: 28 }).map((_, index) => <span key={`event-popup-firework-${String(index)}`} className="celebration-firework event-popup-firework" style={{
+              '--firework-left': `${String((index * 17 + 5) % 94)}%`,
+              '--firework-top': `${String(8 + (index * 23) % 74)}%`,
+              '--firework-delay': `${String((index % 12) * 0.28)}s`,
+              '--firework-color': ['#fb7185', '#fbbf24', '#a78bfa', '#22d3ee', '#4ade80'][index % 5]
+            } as CSSProperties} />)}
+          </div>
+          <div className="relative w-full max-w-3xl overflow-hidden rounded-[2rem] border border-amber-100 bg-[#fffaf6] shadow-2xl">
+            <div className="absolute -left-16 -top-16 h-44 w-44 rounded-full bg-amber-100/80 blur-3xl" />
+            <div className="absolute -bottom-20 right-0 h-56 w-56 rounded-full bg-fuchsia-100/80 blur-3xl" />
+            <div className="relative p-5 md:p-7">
+              <div className="rounded-[1.6rem] border border-white/80 bg-white/90 p-6 shadow-[0_24px_70px_rgba(146,64,14,0.18)] md:p-8">
+                <div className="mx-auto flex max-w-2xl flex-col items-center text-center">
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.18em] text-amber-700">Office event today</span>
+                  <span className="mt-5 text-5xl" aria-hidden="true">🎆</span>
+                  <h2 className="mt-4 text-4xl font-semibold tracking-tight text-slate-950 md:text-5xl">{eventTakeover.title}</h2>
+                  <p className="mt-4 rounded-full bg-fuchsia-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.14em] text-fuchsia-700">{labelEventType(eventTakeover.eventType)}</p>
+                  <p className="mt-5 max-w-xl text-base leading-8 text-slate-700">{eventTakeover.description || 'There is an office celebration happening today. Join in and celebrate with your team.'}</p>
+                  <div className="mt-7 flex w-full flex-col gap-3 sm:flex-row sm:justify-center">
+                    <Link href="/ess/celebrations" className="btn-primary justify-center no-underline">View celebration details</Link>
+                    <button type="button" className="btn-secondary justify-center" onClick={dismissTakeover}>Continue to dashboard</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <button type="button" className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full border border-[color:var(--border)] bg-white text-slate-600" aria-label="Close office event message" onClick={dismissTakeover}>x</button>
+          </div>
+        </div>
+      ) : null}
       {showTakeover && currentEmployeeCelebration ? (
         <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
           <div className="birthday-animation-layer" aria-hidden="true">
@@ -284,7 +345,7 @@ export function EssBirthdayCelebrations({
         </div>
       ) : null}
 
-      {todayCelebrations.length > 0 ? (
+      {hasTodayCelebration ? (
         <section className="surface-card overflow-hidden border border-rose-100 bg-[#fffaf6]">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-rose-100 px-4 py-3 md:px-5">
             <div>
@@ -296,7 +357,13 @@ export function EssBirthdayCelebrations({
           </div>
 
           <div className="space-y-2 px-4 py-3 md:px-5">
-            {todayCelebrations.map((celebration) => {
+            {todayOfficeEvents.map((event) => (
+              <div key={event.id} className="flex min-w-0 items-center justify-between gap-3 rounded-2xl border border-amber-100 bg-amber-50/80 px-3 py-3 shadow-sm">
+                <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="text-sm font-semibold text-slate-900">{event.title}</p><span className="status-pill-warning">{labelEventType(event.eventType)}</span></div>{event.description ? <p className="mt-1 truncate text-xs text-slate-600">{event.description}</p> : <p className="mt-1 text-xs text-slate-600">Office event happening today.</p>}</div>
+                <span className="shrink-0 text-xl" aria-hidden="true">🎆</span>
+              </div>
+            ))}
+            {visibleBirthdays ? todayCelebrations.map((celebration) => {
               const isAnniversary = celebration.celebrationType === 'work_anniversary';
               const isCurrentEmployee = celebration.employeeId === currentEmployeeId;
               const celebrationLabel = isAnniversary ? 'work anniversary' : 'birthday';
@@ -350,7 +417,7 @@ export function EssBirthdayCelebrations({
                   )}
                 </div>
               );
-            })}
+            }) : null}
           </div>
           {(feedback || error) ? (
             <div className="border-t border-rose-100 px-4 py-2 md:px-5">

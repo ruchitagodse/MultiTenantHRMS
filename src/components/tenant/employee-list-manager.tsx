@@ -1,6 +1,7 @@
 'use client';
 
 import { FormattedDateInput } from '@/components/shared/formatted-date-input';
+import { EmployeeAvatar } from '@/components/shared/employee-photo-uploader';
 
 import { useEffect, useMemo, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
@@ -47,6 +48,7 @@ type EmployeeSummary = {
   lastName: string | null;
   employeeCode: string | null;
   displayName: string;
+  profilePhotoUrl: string | null;
   email: string;
   designation: string | null;
   office: string | null;
@@ -1061,15 +1063,22 @@ export function EmployeeListManager({ initialData }: EmployeeListManagerProps) {
                         {(pagination.page - 1) * pagination.pageSize + index + 1}
                       </td>
                       <td className="min-w-0">
-                        <a
-                          href={`/app/employees/${employee.id}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900 hover:underline"
-                        >
-                          {employee.displayName}
-                          <ExternalLink size={14} aria-hidden="true" />
-                        </a>
+                        <div className="flex items-center gap-3">
+                          <EmployeeAvatar
+                            displayName={employee.displayName}
+                            profilePhotoUrl={employee.profilePhotoUrl}
+                            className="h-10 w-10 shrink-0 text-xs"
+                          />
+                          <a
+                            href={`/app/employees/${employee.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-w-0 items-center gap-1.5 text-sm font-semibold text-slate-900 hover:underline"
+                          >
+                            <span className="truncate">{employee.displayName}</span>
+                            <ExternalLink size={14} aria-hidden="true" className="shrink-0" />
+                          </a>
+                        </div>
                       </td>
                       <td className="text-sm text-slate-700">{employee.designation ?? 'Not set'}</td>
                       <td className="text-sm text-slate-700">{employee.lineManagerName ?? 'Not set'}</td>

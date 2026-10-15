@@ -1175,10 +1175,51 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     });
   }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, timeLogDate, timeLogRangeEnabled, timeLogFrom, timeLogTo, priorityFilterPill, todayStr, yesterdayStr, tomorrowStr, startFrom, startTo, workspace.timeZone, isBucketView, isTimeView, isMyView]);
 
+  // Task mutations refresh `workspace` and therefore create a new filteredTasks
+  // array. Keep that refresh separate from a user changing the queue criteria so
+  // a status, time-log, or review action does not unexpectedly take the list
+  // back to its first card.
+  const taskListFilterKey = useMemo(
+    () => [
+      activeView,
+      search,
+      categoryFilter.join(','),
+      projectFilter.join(','),
+      statusFilter.join(','),
+      workDate,
+      timeLogDate,
+      timeLogRangeEnabled ? 'range' : 'single-day',
+      timeLogFrom,
+      timeLogTo,
+      startFrom,
+      startTo,
+      dueFrom,
+      dueTo,
+      priorityFilterPill
+    ].join('|'),
+    [
+      activeView,
+      search,
+      categoryFilter,
+      projectFilter,
+      statusFilter,
+      workDate,
+      timeLogDate,
+      timeLogRangeEnabled,
+      timeLogFrom,
+      timeLogTo,
+      startFrom,
+      startTo,
+      dueFrom,
+      dueTo,
+      priorityFilterPill
+    ]
+  );
+
   useEffect(() => {
     setVisibleTaskCount(10);
     taskListScrollRef.current?.scrollTo({ top: 0 });
-  }, [filteredTasks, activeView]);
+  }, [taskListFilterKey]);
 
   const visibleTasks = filteredTasks.slice(0, visibleTaskCount);
 

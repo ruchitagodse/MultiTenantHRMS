@@ -703,6 +703,10 @@ export function UnifiedShell({
     setRoutePending(true);
     setPendingHref(href);
   };
+  const closeNavigationAfterSelection = () => {
+    setSelectedRailLabel(null);
+    setMobileOpen(false);
+  };
 
   return (
     <main
@@ -919,6 +923,7 @@ export function UnifiedShell({
                                             onClick={() => {
                                               beginRouteNavigation(child.href);
                                               startNavigationFeedback(child.href);
+                                              closeNavigationAfterSelection();
                                             }}
                                             className={[
                                               'flex items-center gap-3 rounded-xl px-6 py-2.5 text-[0.98rem] no-underline transition',
@@ -967,6 +972,7 @@ export function UnifiedShell({
                                 onClick={() => {
                                   beginRouteNavigation(item.href);
                                   startNavigationFeedback(item.href);
+                                  closeNavigationAfterSelection();
                                 }}
                                 className={[
                                   'flex items-center gap-4 rounded-[1.5rem] border px-4 py-3.5 text-[1rem] font-semibold no-underline transition',

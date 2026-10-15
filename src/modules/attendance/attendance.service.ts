@@ -2034,7 +2034,9 @@ const formatMonthData = async (
     throw new ValidationError('Requested month is outside the allowed attendance range');
   }
 
-  const [attendanceDays, approvedLeaveRequests, correctionRequests, scheduleContextByDateKey, holidayByDateKey] =
+  const eventQueryStart = addUtcDays(monthQueryStart, -1);
+  const eventQueryEnd = addUtcDays(monthQueryEnd, 2);
+  const [attendanceDays, approvedLeaveRequests, correctionRequests, scheduleContextByDateKey, holidayByDateKey, celebrationEvents] =
     await Promise.all([
       measureAsync(
         'attendance.ess.month.attendanceDays',
@@ -2145,8 +2147,39 @@ const formatMonthData = async (
           employeeId: employee.id,
           monthKey
         }
+      ),
+      measureAsync(
+        'attendance.ess.month.celebrationEvents',
+        () =>
+          prisma.celebrationEvent.findMany({
+            where: {
+              tenantId: employee.tenantId,
+              startsAt: { gte: eventQueryStart, lt: eventQueryEnd },
+              OR: [
+                { audienceScope: 'company' },
+                ...(employee.departmentId ? [{ audienceScope: 'department', departmentId: employee.departmentId }] : []),
+                ...(employee.officeId ? [{ audienceScope: 'office', officeId: employee.officeId }] : [])
+              ]
+            },
+            select: { id: true, title: true, eventType: true, startsAt: true },
+            orderBy: [{ startsAt: 'asc' }, { title: 'asc' }]
+          }),
+        {
+          tenantId: employee.tenantId,
+          employeeId: employee.id,
+          monthKey
+        }
       )
     ]);
+
+  const celebrationEventsByBusinessDateKey = new Map<string, Array<{ id: string; title: string; eventType: string }>>();
+  for (const event of celebrationEvents) {
+    const businessDateKey = getBusinessDateKey(event.startsAt, employee.timezone ?? 'UTC');
+    if (!businessDateKey.startsWith(monthKey)) continue;
+    const eventsForDate = celebrationEventsByBusinessDateKey.get(businessDateKey) ?? [];
+    eventsForDate.push({ id: event.id, title: event.title, eventType: event.eventType });
+    celebrationEventsByBusinessDateKey.set(businessDateKey, eventsForDate);
+  }
 
   const correctionRequestsByDateKey = new Map<
     string,
@@ -2317,6 +2350,7 @@ const formatMonthData = async (
     isLateMark: boolean;
     isLateMarkPenalty: boolean;
     lateMarkPenaltyMode: 'lop' | 'lop_half_day' | null;
+    celebrationEvents: Array<{ id: string; title: string; eventType: string }>;
     scheduleDay: {
       weekday: string;
       label: string;
@@ -2362,6 +2396,7 @@ const formatMonthData = async (
             isLateMark: penaltyState.isLateMark,
             isLateMarkPenalty: penaltyState.isLateMarkPenalty,
             lateMarkPenaltyMode: penaltyState.lateMarkPenaltyMode,
+            celebrationEvents: celebrationEventsByBusinessDateKey.get(businessDateKey) ?? [],
             scheduleDay: {
               weekday: scheduleDay.weekday,
               label: scheduleDay.label,

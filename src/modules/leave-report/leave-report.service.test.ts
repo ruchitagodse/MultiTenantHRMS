@@ -61,20 +61,20 @@ describe('getTenantAnnualLeaveReport', () => {
           }
     );
 
-    const [report] = await getTenantAnnualLeaveReport('tenant-a', 2026);
+    const [report] = await getTenantAnnualLeaveReport('tenant-a', { mode: 'financial_year', startYear: 2026 });
 
-    expect(report.months[3]).toMatchObject({
+    expect(report.months[0]).toMatchObject({
       paidDays: 0.5, lopDays: 0, totalDays: 0.5, clDays: 0.5, slDays: 0, plDays: 0,
       breakdownStatus: 'reconstructed'
     });
-    expect(report.months[4]).toMatchObject({
+    expect(report.months[1]).toMatchObject({
       paidDays: 1.5, lopDays: 0.5, totalDays: 2, clDays: 0.5, slDays: 1, plDays: 0,
       breakdownStatus: 'reconstructed'
     });
     expect(mocks.distribute).toHaveBeenCalledWith(expect.objectContaining({
       tenantId: 'tenant-a', employee, range: {
-        startDate: new Date('2026-01-01T12:00:00.000Z'),
-        endDate: new Date('2026-12-31T12:00:00.000Z')
+        startDate: new Date('2026-04-01T12:00:00.000Z'),
+        endDate: new Date('2027-03-31T12:00:00.000Z')
       }
     }));
   });
@@ -87,14 +87,14 @@ describe('getTenantAnnualLeaveReport', () => {
       dates: []
     });
 
-    const [report] = await getTenantAnnualLeaveReport('tenant-a', 2026);
+    const [report] = await getTenantAnnualLeaveReport('tenant-a', { mode: 'financial_year', startYear: 2026 });
 
-    expect(report.months[3]).toMatchObject({
+    expect(report.months[0]).toMatchObject({
       totalDays: 0,
       breakdownStatus: 'unavailable',
       breakdownReason: 'Historical work schedule data is unavailable for this leave request.'
     });
-    expect(report.months[4].breakdownStatus).toBe('unavailable');
+    expect(report.months[1].breakdownStatus).toBe('unavailable');
     expect(report.hasUnsplitHistoricalAllocation).toBe(true);
   });
 
@@ -105,7 +105,7 @@ describe('getTenantAnnualLeaveReport', () => {
     ]);
     mocks.requests.mockResolvedValue([]);
 
-    const report = await getTenantAnnualLeaveReport('tenant-a', 2026, {
+    const report = await getTenantAnnualLeaveReport('tenant-a', { mode: 'financial_year', startYear: 2026 }, {
       search: 'asha', department: 'Engineering', employmentStatus: 'active'
     });
 
@@ -114,6 +114,47 @@ describe('getTenantAnnualLeaveReport', () => {
     expect(mocks.distribute).not.toHaveBeenCalled();
     expect(mocks.employees).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ tenantId: 'tenant-a' })
+    }));
+  });
+
+  it('uses each employee join date as the to-date range and keeps month keys distinct across years', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-14T12:00:00.000Z'));
+    mocks.employees.mockResolvedValue([{ ...employee, joinDate: new Date('2025-08-15T12:00:00.000Z') }]);
+    mocks.requests.mockResolvedValue([request('casual', 'Casual Leave')]);
+    mocks.distribute.mockResolvedValue({ status: 'reconstructed', dates: [
+      { dateKey: '2026-04-30', leaveType: 'Casual Leave', paidFraction: 1, lopFraction: 0 }
+    ] });
+
+    const [report] = await getTenantAnnualLeaveReport('tenant-a', { mode: 'to_date' });
+
+    expect(report.months[0].key).toBe('2025-08');
+    expect(report.months.at(-1)?.key).toBe('2026-10');
+    expect(report.months.find((month) => month.key === '2026-04')).toMatchObject({ clDays: 1, totalDays: 1 });
+    expect(mocks.distribute).toHaveBeenCalledWith(expect.objectContaining({
+      range: {
+        startDate: new Date('2025-08-15T12:00:00.000Z'),
+        endDate: new Date('2026-10-14T12:00:00.000Z')
+      }
+    }));
+    vi.useRealTimers();
+  });
+
+  it('returns only the requested tenant employee for an individual export', async () => {
+    mocks.employees.mockResolvedValue([
+      employee,
+      { ...employee, id: 'employee-b', displayName: 'Another employee' }
+    ]);
+    mocks.requests.mockResolvedValue([]);
+
+    const report = await getTenantAnnualLeaveReport('tenant-a', { mode: 'financial_year', startYear: 2026 }, {
+      employeeId: 'employee-a'
+    });
+
+    expect(report).toHaveLength(1);
+    expect(report[0].id).toBe('employee-a');
+    expect(mocks.employees).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ tenantId: 'tenant-a', id: 'employee-a' })
     }));
   });
 });
