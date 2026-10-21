@@ -1,5 +1,6 @@
 import {
   AttendanceBreakSource,
+  CelebrationEventAudienceScope,
   EmployeeWorkMode,
   WorkScheduleAssigneeType,
   type AttendanceWorkMode,
@@ -2156,9 +2157,13 @@ const formatMonthData = async (
               tenantId: employee.tenantId,
               startsAt: { gte: eventQueryStart, lt: eventQueryEnd },
               OR: [
-                { audienceScope: 'company' },
-                ...(employee.departmentId ? [{ audienceScope: 'department', departmentId: employee.departmentId }] : []),
-                ...(employee.officeId ? [{ audienceScope: 'office', officeId: employee.officeId }] : [])
+                { audienceScope: 'company' as CelebrationEventAudienceScope },
+                ...(employee.departmentId
+                  ? [{ audienceScope: 'department' as CelebrationEventAudienceScope, departmentId: employee.departmentId }]
+                  : []),
+                ...(employee.officeId
+                  ? [{ audienceScope: 'office' as CelebrationEventAudienceScope, officeId: employee.officeId }]
+                  : [])
               ]
             },
             select: { id: true, title: true, eventType: true, startsAt: true },
