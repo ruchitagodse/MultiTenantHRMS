@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type {
   BirthdayVisibilityMode,
   CelebrationAssetType,
+  CelebrationEventAudienceScope,
+  CelebrationEventType,
   CelebrationType,
   EmploymentStatus,
   EmployeeProfileStatus,
@@ -71,6 +73,18 @@ const sendBirthdayWishSchema = z.object({
     .trim()
     .min(2, 'Celebration wish must be at least 2 characters')
     .max(300, 'Celebration wish must be 300 characters or fewer')
+});
+
+const celebrationEventSchema = z.object({
+  tenantId: z.string().min(1),
+  title: z.string().trim().min(2).max(140),
+  eventType: z.enum(['town_hall', 'festival', 'team_celebration', 'awards', 'offsite', 'other']),
+  description: z.string().trim().max(2000).nullable().optional(),
+  startsAt: z.coerce.date(),
+  endsAt: z.coerce.date().nullable().optional(),
+  audienceScope: z.enum(['company', 'office', 'department']),
+  departmentId: z.string().min(1).nullable().optional(),
+  officeId: z.string().min(1).nullable().optional()
 });
 
 type BirthdaySettings = {
@@ -169,6 +183,18 @@ export type BirthdayWishRecord = {
   };
 };
 
+export type CelebrationEventRecord = {
+  id: string;
+  title: string;
+  eventType: CelebrationEventType;
+  description: string | null;
+  startsAt: string;
+  endsAt: string | null;
+  audienceScope: CelebrationEventAudienceScope;
+  department: { id: string; name: string } | null;
+  office: { id: string; name: string } | null;
+};
+
 export type BirthdaySummary = {
   settings: {
     enabled: boolean;
@@ -183,6 +209,8 @@ export type BirthdaySummary = {
   upcoming: BirthdayRecord[];
   anniversariesToday: BirthdayRecord[];
   anniversariesUpcoming: BirthdayRecord[];
+  eventsToday: CelebrationEventRecord[];
+  eventsUpcoming: CelebrationEventRecord[];
   currentEmployeeBirthday: BirthdayRecord | null;
   currentEmployeeAnniversary: BirthdayRecord | null;
   receivedWishes: BirthdayWishRecord[];
@@ -279,6 +307,8 @@ const getSessionEmployee = async (tenantId: string, ctx: TenantScopedSession) =>
       displayName: true,
       profilePhotoUrl: true,
       joinDate: true,
+      departmentId: true,
+      officeId: true,
       personalDetails: {
         select: {
           dateOfBirth: true
@@ -637,6 +667,79 @@ const toAnniversaryRecord = (
   };
 };
 
+const toCelebrationEventRecord = (event: {
+  id: string;
+  title: string;
+  eventType: CelebrationEventType;
+  description: string | null;
+  startsAt: Date;
+  endsAt: Date | null;
+  audienceScope: CelebrationEventAudienceScope;
+  department: { id: string; name: string } | null;
+  office: { id: string; name: string } | null;
+}): CelebrationEventRecord => ({
+  id: event.id,
+  title: event.title,
+  eventType: event.eventType,
+  description: event.description,
+  startsAt: event.startsAt.toISOString(),
+  endsAt: event.endsAt?.toISOString() ?? null,
+  audienceScope: event.audienceScope,
+  department: event.department,
+  office: event.office
+});
+
+const celebrationEventInclude = {
+  department: { select: { id: true, name: true } },
+  office: { select: { id: true, name: true } }
+} satisfies Prisma.CelebrationEventInclude;
+
+const listCelebrationEventsInWindow = async ({
+  tenantId,
+  today,
+  upcomingDays,
+  timezone,
+  employeeDepartmentId,
+  employeeOfficeId,
+  restrictAudience = false
+}: {
+  tenantId: string;
+  today: Date;
+  upcomingDays: number;
+  timezone: string;
+  employeeDepartmentId?: string | null;
+  employeeOfficeId?: string | null;
+  restrictAudience?: boolean;
+}) => {
+  const queryStart = new Date(today);
+  queryStart.setUTCDate(queryStart.getUTCDate() - 1);
+  const queryEnd = new Date(today);
+  queryEnd.setUTCDate(queryEnd.getUTCDate() + upcomingDays + 2);
+  const audience = restrictAudience
+    ? [
+        { audienceScope: 'company' as CelebrationEventAudienceScope },
+        ...(employeeDepartmentId ? [{ audienceScope: 'department' as CelebrationEventAudienceScope, departmentId: employeeDepartmentId }] : []),
+        ...(employeeOfficeId ? [{ audienceScope: 'office' as CelebrationEventAudienceScope, officeId: employeeOfficeId }] : [])
+      ]
+    : undefined;
+  const events = await prisma.celebrationEvent.findMany({
+    where: {
+      tenantId,
+      startsAt: { gte: queryStart, lt: queryEnd },
+      ...(audience ? { OR: audience } : {})
+    },
+    include: celebrationEventInclude,
+    orderBy: [{ startsAt: 'asc' }, { title: 'asc' }]
+  });
+  return events
+    .filter((event) => {
+      const eventDay = getTenantToday(timezone, event.startsAt);
+      const daysUntil = daysBetween(today, eventDay);
+      return daysUntil >= 0 && daysUntil <= upcomingDays;
+    })
+    .map(toCelebrationEventRecord);
+};
+
 const shapeSummary = (
   settings: BirthdaySettings,
   employees: BirthdayEmployee[],
@@ -650,6 +753,7 @@ const shapeSummary = (
     wishedAnniversaryEmployeeIds?: Set<string>;
     receivedWishes?: BirthdayWishRecord[];
     receivedAnniversaryWishes?: BirthdayWishRecord[];
+    events?: CelebrationEventRecord[];
   }
 ): BirthdaySummary => {
   const today = options.today ?? getTenantToday(settings.timezone);
@@ -691,6 +795,8 @@ const shapeSummary = (
     upcoming: records.filter((record) => !record.isToday),
     anniversariesToday: anniversaryRecords.filter((record) => record.isToday),
     anniversariesUpcoming: anniversaryRecords.filter((record) => !record.isToday),
+    eventsToday: (options.events ?? []).filter((event) => toDateKey(getTenantToday(settings.timezone, new Date(event.startsAt))) === toDateKey(today)),
+    eventsUpcoming: (options.events ?? []).filter((event) => toDateKey(getTenantToday(settings.timezone, new Date(event.startsAt))) !== toDateKey(today)),
     currentEmployeeBirthday,
     currentEmployeeAnniversary,
     receivedWishes: options.receivedWishes ?? [],
@@ -752,12 +858,22 @@ export const getEssBirthdaySummary = async (
   const settings = await getBirthdaySettings(tenantId, ctx);
   const currentEmployee = await getSessionEmployee(tenantId, ctx);
   const today = getTenantToday(settings.timezone);
+  const events = await listCelebrationEventsInWindow({
+    tenantId,
+    today,
+    upcomingDays: settings.birthdayUpcomingDays,
+    timezone: settings.timezone,
+    employeeDepartmentId: currentEmployee.departmentId,
+    employeeOfficeId: currentEmployee.officeId,
+    restrictAudience: true
+  });
 
   if (!settings.birthdayFeatureEnabled || settings.birthdayEmployeeVisibility === 'hidden') {
     return shapeSummary(settings, [], {
       includeEmployeeCode: false,
       includeWorkContext: false,
-      currentEmployeeId: currentEmployee.id
+      currentEmployeeId: currentEmployee.id,
+      events
     });
   }
 
@@ -827,7 +943,8 @@ export const getEssBirthdaySummary = async (
     wishedEmployeeIds: new Set(sentWishes.map((wish) => wish.recipientEmployeeId)),
     wishedAnniversaryEmployeeIds: new Set(sentAnniversaryWishes.map((wish) => wish.recipientEmployeeId)),
     receivedWishes,
-    receivedAnniversaryWishes
+    receivedAnniversaryWishes,
+    events
   });
 };
 
@@ -859,20 +976,130 @@ export const listTenantBirthdays = async (
     throw new ValidationError(`Birthday date range cannot exceed ${String(MAX_UPCOMING_DAYS)} days`);
   }
 
-  const employees = await listBirthdayEmployees(parsedInput.tenantId, {
-    departmentId: parsedInput.departmentId,
-    office: parsedInput.office,
-    jobTitle: parsedInput.jobTitle,
-    search: parsedInput.search
-  });
+  const [employees, events] = await Promise.all([
+    listBirthdayEmployees(parsedInput.tenantId, {
+      departmentId: parsedInput.departmentId,
+      office: parsedInput.office,
+      jobTitle: parsedInput.jobTitle,
+      search: parsedInput.search
+    }),
+    listCelebrationEventsInWindow({
+      tenantId: parsedInput.tenantId,
+      today,
+      upcomingDays: MAX_UPCOMING_DAYS,
+      timezone: settings.timezone
+    })
+  ]);
 
   return shapeSummary(settings, employees, {
     includeEmployeeCode: true,
     includeWorkContext: true,
     today,
     upcomingDays,
-    currentEmployeeId: null
+    currentEmployeeId: null,
+    events
   });
+};
+
+const celebrationEventUpdateSchema = celebrationEventSchema
+  .omit({ tenantId: true })
+  .partial()
+  .extend({ tenantId: z.string().min(1), eventId: z.string().min(1) });
+
+const resolveCelebrationEventAudience = async ({
+  tenantId,
+  audienceScope,
+  departmentId,
+  officeId
+}: Pick<z.infer<typeof celebrationEventSchema>, 'tenantId' | 'audienceScope' | 'departmentId' | 'officeId'>) => {
+  if (audienceScope === 'company') {
+    return { departmentId: null, officeId: null };
+  }
+
+  if (audienceScope === 'department') {
+    if (!departmentId) throw new ValidationError('A department is required for a department event');
+    const department = await prisma.department.findFirst({ where: { id: departmentId, tenantId }, select: { id: true } });
+    if (!department) throw new NotFoundError('Department', departmentId);
+    return { departmentId, officeId: null };
+  }
+
+  if (!officeId) throw new ValidationError('An office is required for an office event');
+  const office = await prisma.office.findFirst({ where: { id: officeId, tenantId }, select: { id: true } });
+  if (!office) throw new NotFoundError('Office', officeId);
+  return { departmentId: null, officeId };
+};
+
+const validateCelebrationEventDates = (startsAt: Date, endsAt: Date | null | undefined) => {
+  if (endsAt && endsAt < startsAt) {
+    throw new ValidationError('Event end time must be after its start time');
+  }
+};
+
+export const createTenantCelebrationEvent = async (
+  input: unknown,
+  ctx: BirthdayContext
+): Promise<CelebrationEventRecord> => {
+  const parsed = celebrationEventSchema.parse(input);
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(parsed.tenantId, ctx);
+  validateCelebrationEventDates(parsed.startsAt, parsed.endsAt);
+  const audience = await resolveCelebrationEventAudience(parsed);
+  const event = await prisma.celebrationEvent.create({
+    data: {
+      tenantId: parsed.tenantId,
+      title: parsed.title,
+      eventType: parsed.eventType,
+      description: parsed.description || null,
+      startsAt: parsed.startsAt,
+      endsAt: parsed.endsAt ?? null,
+      audienceScope: parsed.audienceScope,
+      ...audience,
+      createdByMembershipId: ctx.scope === 'tenant' ? ctx.membershipId : null
+    },
+    include: celebrationEventInclude
+  });
+  return toCelebrationEventRecord(event);
+};
+
+export const updateTenantCelebrationEvent = async (
+  input: unknown,
+  ctx: BirthdayContext
+): Promise<CelebrationEventRecord> => {
+  const parsed = celebrationEventUpdateSchema.parse(input);
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(parsed.tenantId, ctx);
+  const existing = await prisma.celebrationEvent.findFirst({ where: { id: parsed.eventId, tenantId: parsed.tenantId } });
+  if (!existing) throw new NotFoundError('Celebration event', parsed.eventId);
+  const next = celebrationEventSchema.parse({
+    tenantId: parsed.tenantId,
+    title: parsed.title ?? existing.title,
+    eventType: parsed.eventType ?? existing.eventType,
+    description: parsed.description === undefined ? existing.description : parsed.description,
+    startsAt: parsed.startsAt ?? existing.startsAt,
+    endsAt: parsed.endsAt === undefined ? existing.endsAt : parsed.endsAt,
+    audienceScope: parsed.audienceScope ?? existing.audienceScope,
+    departmentId: parsed.departmentId === undefined ? existing.departmentId : parsed.departmentId,
+    officeId: parsed.officeId === undefined ? existing.officeId : parsed.officeId
+  });
+  validateCelebrationEventDates(next.startsAt, next.endsAt);
+  const audience = await resolveCelebrationEventAudience(next);
+  const event = await prisma.celebrationEvent.update({
+    where: { id: existing.id },
+    data: { ...next, ...audience, description: next.description || null, endsAt: next.endsAt ?? null },
+    include: celebrationEventInclude
+  });
+  return toCelebrationEventRecord(event);
+};
+
+export const removeTenantCelebrationEvent = async (
+  input: { tenantId: string; eventId: string },
+  ctx: BirthdayContext
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const existing = await prisma.celebrationEvent.findFirst({ where: { id: input.eventId, tenantId: input.tenantId }, select: { id: true } });
+  if (!existing) throw new NotFoundError('Celebration event', input.eventId);
+  await prisma.celebrationEvent.delete({ where: { id: existing.id } });
 };
 
 export const listTenantCelebrationReadiness = async (

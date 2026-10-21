@@ -51,7 +51,7 @@ const navigationGroups = [
           { label: 'Dashboard', href: '/app', icon: 'home' as const },
           { label: 'Employees', href: '/app/employees', icon: 'users' as const },
           { label: 'Band Reports', href: '/app/reports/employee-bands', icon: 'grid' as const },
-          { label: 'Celebrations', href: '/app/employees/birthdays', icon: 'bell' as const },
+          { label: 'Celebrations', href: '/app/employees/events', icon: 'bell' as const },
           { label: 'User Access', href: '/app/users', icon: 'shield' as const },
           { label: 'HR Policies', href: '/app/documents', icon: 'folder' as const },
           { label: 'Attendance', href: '/app/attendance', icon: 'clock' as const },

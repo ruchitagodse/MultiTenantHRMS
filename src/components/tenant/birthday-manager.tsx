@@ -12,6 +12,7 @@ import { CelebrationDetailDrawer } from './birthdays/celebration-detail-drawer';
 import { CelebrationTabs, type CelebrationTab } from './birthdays/celebration-tabs';
 import { BirthdaySectionTabs, type BirthdaySectionTab } from './birthdays/birthday-section-tabs';
 import { ReadinessTable } from './birthdays/readiness-table';
+import { OfficeEvents } from './birthdays/office-events';
 import type { BirthdayManagerProps, CelebrationAssetType, SettingsForm } from './birthdays/birthday-types';
 
 const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
@@ -308,9 +309,17 @@ export function BirthdayManager({ initialData, filters }: BirthdayManagerProps) 
       {activeSectionTab === 'celebrations' ? <>
         <BirthdaySummaryCards data={data} selected={selectedCelebrationKpi} onSelect={selectCelebrationKpi} />
         <div ref={celebrationsSectionRef} id="celebrations-section" className="scroll-mt-6">
-        <SectionCard title="Celebrations" description="Birthdays and work anniversaries happening today and in the configured upcoming window.">
+        <section className="surface-card p-6">
+          <div className="grid items-start gap-6 xl:grid-cols-[minmax(20rem,0.8fr)_minmax(0,2fr)]">
+            <aside className="rounded-2xl border border-[color:var(--border)] bg-slate-50/70 p-4">
+              <OfficeEvents compact events={[...data.eventsToday, ...data.eventsUpcoming]} filters={filters} onChanged={() => { loadCelebrations(); }} />
+            </aside>
+            <div className="min-w-0">
+              <div className="flex items-center justify-between gap-3"><div><p className="text-sm font-semibold text-slate-900">Birthdays & anniversaries</p><p className="mt-1 text-sm text-[color:var(--text-muted)]">Automatic employee celebrations.</p></div></div>
+              <div className="mt-5">
           <BirthdayFilters filters={filters} values={filterValues} pending={isPending} onChange={updateFilter} onApply={() => { loadCelebrations(); }} onReset={resetFilters} />
-          <div className="mt-5">
+              </div>
+          <div className="mt-5 overflow-x-auto">
           <CelebrationTabs
             activeTab={activeCelebrationTab}
             todayRows={selectedCelebrationKpi === 'todayBirthdays' ? data.today : selectedCelebrationKpi === 'todayAnniversaries' ? data.anniversariesToday : todayCelebrations}
@@ -323,7 +332,9 @@ export function BirthdayManager({ initialData, filters }: BirthdayManagerProps) 
             onPageSizeChange={(pageSize) => { setCelebrationPageSize(pageSize); setCelebrationPage(1); }}
           />
           </div>
-        </SectionCard>
+          </div>
+          </div>
+        </section>
         </div>
       </> : null}
 
@@ -331,12 +342,13 @@ export function BirthdayManager({ initialData, filters }: BirthdayManagerProps) 
         {!settingsLoaded && isPending ? <div className="rounded-lg border border-dashed border-[color:var(--border)] px-4 py-10 text-center text-sm text-[color:var(--text-muted)]">Loading settings...</div> : <BirthdaySettingsForm value={settingsForm} pending={isPending} message={message} error={error} onChange={setSettingsForm} onSave={saveSettings} />}
       </SectionCard></div> : null}
 
-      {activeSectionTab === 'readiness' ? <div ref={readinessSectionRef} id="employee-readiness-section" className="scroll-mt-6"><SectionCard title="Employee celebration readiness" description="Track profile photos, DOB, join dates, and uploaded birthday or anniversary card images.">
-        <BirthdayFilters filters={filters} values={filterValues} pending={isPending} onChange={updateFilter} onApply={() => { loadReadiness(); }} onReset={resetFilters} />
-        <div className="mt-5"><ReadinessTable rows={readinessRows} onView={(row) => { setDrawerMode('view'); setSelectedReadiness(row); }} onManage={(row) => { setDrawerMode('manage'); setSelectedReadiness(row); }} pending={isPending} pagination={readinessPagination} onPageChange={(page) => { loadReadiness(filterValues, page); }} onPageSizeChange={(pageSize) => { loadReadiness(filterValues, 1, pageSize); }} /></div>
+      {activeSectionTab === 'readiness' ? <div ref={readinessSectionRef} id="employee-readiness-section" className="scroll-mt-6"><section className="surface-panel p-6">
+        <h2 className="text-lg font-semibold text-slate-900">Employee readiness</h2>
+        <div className="mt-5"><BirthdayFilters compact filters={filters} values={filterValues} pending={isPending} onChange={updateFilter} onApply={() => { loadReadiness(); }} onReset={resetFilters} /></div>
+        <div className="mt-5"><ReadinessTable rows={readinessRows} onManage={(row) => { setDrawerMode('manage'); setSelectedReadiness(row); }} pending={isPending} pagination={readinessPagination} onPageChange={(page) => { loadReadiness(filterValues, page); }} onPageSizeChange={(pageSize) => { loadReadiness(filterValues, 1, pageSize); }} /></div>
         {message ? <p className="mt-4 text-sm text-emerald-700">{message}</p> : null}
         {error ? <p className="mt-4 text-sm text-rose-700">{error}</p> : null}
-      </SectionCard></div> : null}
+      </section></div> : null}
 
       {selectedReadiness ? <CelebrationDetailDrawer row={selectedReadiness} mode={drawerMode} pendingAssetKey={pendingAssetKey} pendingAction={pendingAssetAction} pendingProgress={pendingAssetProgress} onClose={() => { setSelectedReadiness(null); }} onRequestClose={() => { setDrawerCloseConfirmationOpen(true); }} onUpload={uploadCelebrationAsset} onRemove={(employeeId, assetType, label) => { setConfirmRemoval({ employeeId, assetType, label }); }} /> : null}
       <ConfirmModal open={Boolean(confirmRemoval)} title="Remove celebration card?" message={confirmRemoval ? `Remove the ${confirmRemoval.label.toLowerCase()} for this employee?` : ''} confirmLabel="Remove card" confirmButtonClassName="btn-secondary text-rose-700" pending={isPending} onCancel={() => { setConfirmRemoval(null); }} onConfirm={() => { if (!confirmRemoval) return; const removal = confirmRemoval; setConfirmRemoval(null); removeCelebrationAsset(removal.employeeId, removal.assetType); }} />

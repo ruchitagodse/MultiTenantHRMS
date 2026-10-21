@@ -44,6 +44,7 @@ type OverviewDay = {
   key: string;
   label: string;
   status: OverviewStatus;
+  isFuture: boolean;
   entry: AttendanceEntry | null;
   calendarDay: CalendarDayEntry | null;
 };
@@ -313,13 +314,15 @@ function AttendanceCalendarGrid({
                 onSelectDate(day.key);
               }
             }}
-            disabled={day.status === 'empty'}
+            disabled={day.status === 'empty' || day.isFuture}
             title={
-              day.status === 'on_leave'
+              day.calendarDay?.celebrationEvents.length
+                ? `Office event: ${day.calendarDay.celebrationEvents.map((event) => event.title).join(', ')}`
+                : day.status === 'on_leave'
                 ? `On leave${day.calendarDay?.leaveType ? ` (${day.calendarDay.leaveType})` : ''}`
                 : day.calendarDay?.holidayName ?? undefined
             }
-            className={`aspect-square rounded-[1.1rem] border text-sm font-semibold transition ${getDayPalette(
+            className={`relative aspect-square rounded-[1.1rem] border text-sm font-semibold transition disabled:cursor-not-allowed ${getDayPalette(
               day.status
             )} ${day.key === selectedDateKey ? 'ring-2 ring-slate-900/10' : ''}`}
             aria-label={
@@ -327,10 +330,11 @@ function AttendanceCalendarGrid({
                 ? 'Empty'
                 : `${formatBusinessDate(day.key, dateDisplaySettings)} ${getStatusLabel(day.status)}${
                     day.calendarDay?.holidayName ? ` ${day.calendarDay.holidayName}` : ''
-                  }`
+                  }${day.calendarDay?.celebrationEvents.length ? ` Office event: ${day.calendarDay.celebrationEvents.map((event) => event.title).join(', ')}` : ''}`
             }
           >
             {day.label}
+            {day.calendarDay?.celebrationEvents.length ? <span className="absolute bottom-1 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full bg-fuchsia-600 ring-2 ring-white" aria-hidden="true" /> : null}
           </button>
         ))}
       </div>
@@ -371,6 +375,10 @@ function AttendanceCalendarGrid({
         <span className="inline-flex items-center gap-2">
           <i className="h-2.5 w-2.5 rounded-full bg-slate-300" />
           Upcoming
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <i className="h-2.5 w-2.5 rounded-full bg-fuchsia-600" />
+          Office event
         </span>
       </div>
     </div>
@@ -1444,9 +1452,10 @@ export function EssAttendanceMonthSection({
 
       if (!inMonth) {
         days.push({
-      key: `empty-${String(index)}`,
+          key: `empty-${String(index)}`,
           label: '',
           status: 'empty',
+          isFuture: false,
           entry: null,
           calendarDay: null
         });
@@ -1457,28 +1466,26 @@ export function EssAttendanceMonthSection({
       const entry = attendanceMap.get(key) ?? null;
       const calendarDay = calendarDayMap.get(key) ?? null;
       const hasSessions = Boolean(entry?.sessions.length);
-      const status: OverviewStatus =
-        calendarDay?.hasApprovedLeave && !hasSessions
-          ? 'on_leave'
-        : key > todayKey
-            ? 'future'
-            : calendarDay?.isHoliday
-              ? hasSessions
-                ? 'holiday_present'
-                : 'holiday'
-              : hasSessions && calendarDay?.isLateMarkPenalty
-                ? calendarDay.lateMarkPenaltyMode === 'lop_half_day'
-                  ? 'half_lop'
-                  : 'lop'
-                : hasSessions && calendarDay?.isLateMark
-                  ? 'late_mark'
-              : hasSessions
-                ? key === todayKey
-                  ? 'today'
-                  : 'present'
-                : calendarDay && !calendarDay.isWorkingDay
-                  ? 'off_day'
-                  : 'missed';
+      const isFuture = key > todayKey;
+      let status: OverviewStatus;
+
+      if (calendarDay?.hasApprovedLeave && !hasSessions) {
+        status = 'on_leave';
+      } else if (calendarDay?.isHoliday) {
+        status = hasSessions ? 'holiday_present' : 'holiday';
+      } else if (calendarDay && !calendarDay.isWorkingDay && !hasSessions) {
+        status = 'off_day';
+      } else if (isFuture) {
+        status = 'future';
+      } else if (hasSessions && calendarDay?.isLateMarkPenalty) {
+        status = calendarDay.lateMarkPenaltyMode === 'lop_half_day' ? 'half_lop' : 'lop';
+      } else if (hasSessions && calendarDay?.isLateMark) {
+        status = 'late_mark';
+      } else if (hasSessions) {
+        status = key === todayKey ? 'today' : 'present';
+      } else {
+        status = 'missed';
+      }
 
       if (status === 'present' || status === 'today' || status === 'late_mark') {
         presentCount += 1;
@@ -1498,6 +1505,7 @@ export function EssAttendanceMonthSection({
         key,
         label: String(day.getUTCDate()),
         status,
+        isFuture,
         entry,
         calendarDay
       });

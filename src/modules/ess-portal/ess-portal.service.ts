@@ -234,6 +234,8 @@ const emptyBirthdaySummary: BirthdaySummary = {
   upcoming: [],
   anniversariesToday: [],
   anniversariesUpcoming: [],
+  eventsToday: [],
+  eventsUpcoming: [],
   currentEmployeeBirthday: null,
   currentEmployeeAnniversary: null,
   receivedWishes: [],

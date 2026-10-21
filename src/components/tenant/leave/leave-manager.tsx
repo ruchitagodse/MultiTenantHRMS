@@ -9,6 +9,7 @@ import { SectionCard } from '@/components/ui/workspace-primitives';
 import { TableLoading } from '@/components/ui/table-loading';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { LeaveAccrualManager } from '@/components/tenant/leave/leave-accrual-manager';
+import { LeaveReport } from '@/components/tenant/leave/leave-report';
 import { LeaveWorkspaceTabs } from '@/components/tenant/leave/leave-workspace-tabs';
 import { LeaveRequestKpis } from '@/components/tenant/leave/leave-request-kpis';
 import { LeaveRequestFilters } from '@/components/tenant/leave/leave-request-filters';
@@ -127,7 +128,7 @@ type FiltersState = {
 };
 
 type LeaveUrlState = {
-  tab: 'requests' | 'accrual';
+  tab: 'requests' | 'accrual' | 'report';
   filters: FiltersState;
   page: number;
   pageSize: number;
@@ -159,7 +160,7 @@ const parseLeaveUrlState = (searchParams: { get(name: string): string | null }):
   const sortDirection = searchParams.get('sortDirection');
 
   return {
-    tab: tab === 'accrual' ? 'accrual' : DEFAULT_LEAVE_URL_STATE.tab,
+    tab: tab === 'accrual' || tab === 'report' ? tab : DEFAULT_LEAVE_URL_STATE.tab,
     filters: {
       search: searchParams.get('search') ?? DEFAULT_FILTERS.search,
       status:
@@ -375,7 +376,7 @@ export function LeaveManager({
   const [createPending, startCreateTransition] = useTransition();
   const [createError, setCreateError] = useState<string | null>(null);
   const [createFormLoading, setCreateFormLoading] = useState(false);
-  const [activeSection, setActiveSection] = useState<'requests' | 'accrual'>(initialUrlState.tab);
+  const [activeSection, setActiveSection] = useState<'requests' | 'accrual' | 'report'>(initialUrlState.tab);
   const [page, setPage] = useState(initialUrlState.page);
   const [pageSize, setPageSize] = useState(initialUrlState.pageSize);
   const [sort, setSort] = useState<LeaveUrlState['sort']>(initialUrlState.sort);
@@ -1189,13 +1190,14 @@ export function LeaveManager({
       <LeaveWorkspaceTabs
         activeSection={activeSection}
         disabled={leaveRequestsLoading}
+        showReport={canCreateLeaveOnBehalf}
         onChange={(section) => {
           setActiveSection(section);
           setPage(1);
         }}
       />
 
-      {activeSection === 'accrual' ? <LeaveAccrualManager /> : <>
+      {activeSection === 'accrual' ? <LeaveAccrualManager /> : activeSection === 'report' ? <LeaveReport /> : <>
       <LeaveRequestKpis
         counts={stats}
         selectedStatus={appliedFilters.status}

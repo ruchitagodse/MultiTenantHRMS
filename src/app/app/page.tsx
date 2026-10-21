@@ -365,7 +365,7 @@ export default async function TenantAppPage() {
           label: 'Upcoming birthdays / anniversaries',
           value: birthdayCount + anniversaryCount,
           hint: 'Next 7 days',
-          href: '/app/employees/birthdays',
+          href: '/app/employees/events',
           tone: 'teal'
         }
       ]}
