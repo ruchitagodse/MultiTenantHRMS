@@ -1139,6 +1139,7 @@ export function TeamComplianceView({
                   label: `${project.projectCode} · ${project.name}`,
                   description: `${project.client.clientCode} · ${project.client.displayName}`
                 }))}
+                emptyMeansAll
               />
             </div>
 
@@ -1157,6 +1158,7 @@ export function TeamComplianceView({
                   label: employee.displayName,
                   description: employee.email
                 }))}
+                emptyMeansAll
               />
             </div>
 

@@ -16,6 +16,7 @@ type CheckboxDropdownProps = {
   placeholder?: string;
   clearable?: boolean;
   disabled?: boolean;
+  emptyMeansAll?: boolean;
 };
 
 export function CheckboxDropdown({
@@ -26,7 +27,8 @@ export function CheckboxDropdown({
   onViewOption,
   placeholder = 'Select options',
   clearable = false,
-  disabled = false
+  disabled = false,
+  emptyMeansAll = false
 }: CheckboxDropdownProps) {
   const [open, setOpen] = useState(false);
   const [viewingOption, setViewingOption] = useState<CheckboxDropdownOption | null>(null);
@@ -41,16 +43,22 @@ export function CheckboxDropdown({
   }, []);
 
   const toggleValue = (value: string) => {
+    if (emptyMeansAll && selectedValues.length === 0) {
+      onChange(options.filter((option) => option.value !== value).map((option) => option.value));
+      return;
+    }
+
     onChange(selectedValues.includes(value) ? selectedValues.filter((item) => item !== value) : [...selectedValues, value]);
   };
 
-  const allSelected = options.length > 0 && options.every((option) => selectedValues.includes(option.value));
+  // Filter dropdowns can opt into treating an empty selection as "all options".
+  const allSelected = options.length > 0 && ((emptyMeansAll && selectedValues.length === 0) || options.every((option) => selectedValues.includes(option.value)));
   const selectedLabels = options.filter((option) => selectedValues.includes(option.value)).map((option) => option.label);
 
   return (
     <div ref={containerRef} className="relative min-w-0 w-full">
       <button type="button" className="input-field flex min-h-12 w-full items-center justify-between text-left disabled:cursor-not-allowed disabled:opacity-60" onClick={() => setOpen((current) => !current)} aria-expanded={open} disabled={disabled}>
-        <span className={`min-w-0 truncate ${selectedValues.length ? 'text-slate-800' : 'text-slate-400'}`}>
+        <span className={`min-w-0 truncate ${allSelected || selectedValues.length ? 'text-slate-800' : 'text-slate-400'}`}>
           {allSelected ? 'All' : selectedLabels.length ? selectedLabels.join(', ') : placeholder}
         </span>
         <span className="text-slate-400">⌄</span>
@@ -85,7 +93,7 @@ export function CheckboxDropdown({
           {options.map((option) => (
             <div key={option.value} className="flex min-w-0 items-center gap-2 rounded-lg px-2 py-2 text-sm text-slate-700 hover:bg-slate-50">
               <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-                <input type="checkbox" checked={selectedValues.includes(option.value)} onChange={() => toggleValue(option.value)} className="h-4 w-4 shrink-0 rounded border-slate-300 text-[color:var(--brand)]" />
+                <input type="checkbox" checked={(emptyMeansAll && selectedValues.length === 0) || selectedValues.includes(option.value)} onChange={() => toggleValue(option.value)} className="h-4 w-4 shrink-0 rounded border-slate-300 text-[color:var(--brand)]" />
                 <span className="min-w-0 truncate">
                   {option.label}
                   {option.secondaryLabel ? (

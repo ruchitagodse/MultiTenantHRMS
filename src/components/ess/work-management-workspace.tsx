@@ -694,6 +694,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string[]>([]);
   const [projectFilter, setProjectFilter] = useState<string[]>([]);
+  const [timeLogProjectDraft, setTimeLogProjectDraft] = useState<string[]>([]);
+  const [timeLogCategoryDraft, setTimeLogCategoryDraft] = useState<string[]>([]);
   const [statusFilter, setStatusFilter] = useState<string[]>([]);
   const [workDate, setWorkDate] = useState('');
   const [workDateInput, setWorkDateInput] = useState('');
@@ -703,6 +705,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [timeLogTo, setTimeLogTo] = useState('');
   const [timeLogFromInput, setTimeLogFromInput] = useState('');
   const [timeLogToInput, setTimeLogToInput] = useState('');
+  const [timeLogRangeDraftEnabled, setTimeLogRangeDraftEnabled] = useState(false);
+  const [timeLogFromDraft, setTimeLogFromDraft] = useState('');
+  const [timeLogToDraft, setTimeLogToDraft] = useState('');
+  const [timeLogFromDraftInput, setTimeLogFromDraftInput] = useState('');
+  const [timeLogToDraftInput, setTimeLogToDraftInput] = useState('');
   const [dueFrom, setDueFrom] = useState('');
   const [dueTo, setDueTo] = useState('');
   const [dueFromInput, setDueFromInput] = useState('');
@@ -735,7 +742,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [activeKebabTaskId, setActiveKebabTaskId] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
-  const [priorityFilterPill, setPriorityFilterPill] = useState<'all' | 'today' | 'overdue' | 'priority' | 'active' | 'hold' | 'today_overdue'>('all');
+  const [priorityFilterPill, setPriorityFilterPill] = useState<'all' | 'today' | 'overdue' | 'priority' | 'active' | 'hold' | 'review_pending' | 'today_overdue'>('all');
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -756,7 +763,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     name: '',
     categoryType: 'work' as 'presales' | 'work',
     description: '',
-    shareWithDirectReports: false
+    shareWithDirectReports: false,
+    workspaceProjectId: ''
   });
   const [taskForm, setTaskForm] = useState({
     taskType: 'normal' as 'normal' | 'bucket',
@@ -788,7 +796,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [reviewerEmployeeId, setReviewerEmployeeId] = useState('');
   const [reviewSubmissionNote, setReviewSubmissionNote] = useState('');
   const [reviewComment, setReviewComment] = useState('');
-  const [visibleTaskCount, setVisibleTaskCount] = useState(10);
   const [surfaceFeedback, setSurfaceFeedback] = useState<Record<FeedbackSurface, FeedbackState>>({
     category: null,
     task: null,
@@ -799,6 +806,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const taskDetailRequestIdRef = useRef(0);
   const taskListScrollRef = useRef<HTMLDivElement | null>(null);
+  const selectedTaskIdRef = useRef<string | null>(null);
+  const taskFocusAfterRefreshRef = useRef<string | null>(null);
+  const taskScrollAfterRefreshRef = useRef<number | null>(null);
   const workspaceRequestInFlightRef = useRef<Promise<void> | null>(null);
   const priorityQueue = workspace.pendingReviews.slice(0, PRIORITY_QUEUE_LIMIT);
   const summaryCardBaseClass =
@@ -861,10 +871,48 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     };
   }, []);
 
+  useEffect(() => {
+    selectedTaskIdRef.current = selectedTaskId;
+  }, [selectedTaskId]);
+
+  useEffect(() => {
+    const taskIdToRestore = taskFocusAfterRefreshRef.current;
+    const scrollTopToRestore = taskScrollAfterRefreshRef.current;
+    if (!taskIdToRestore && scrollTopToRestore === null) return;
+
+    const frame = requestAnimationFrame(() => {
+      const taskList = taskListScrollRef.current;
+      if (!taskList) return;
+
+      if (scrollTopToRestore !== null) {
+        taskList.scrollTop = scrollTopToRestore;
+      }
+
+      if (taskIdToRestore) {
+        const taskRow = Array.from(
+          taskList.querySelectorAll<HTMLElement>('[data-task-id]')
+        ).find((element) => element.dataset.taskId === taskIdToRestore);
+        taskRow?.focus({ preventScroll: true });
+      }
+
+      taskFocusAfterRefreshRef.current = null;
+      taskScrollAfterRefreshRef.current = null;
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [workspace]);
+
   const loadWorkspace = useCallback(async () => {
     if (workspaceRequestInFlightRef.current) {
       return workspaceRequestInFlightRef.current;
     }
+    const activeElement = document.activeElement;
+    const focusedTaskId = activeElement instanceof HTMLElement
+      ? activeElement.closest<HTMLElement>('[data-task-id]')?.dataset.taskId
+      : undefined;
+    const taskIdToRestore = focusedTaskId ?? selectedTaskIdRef.current;
+    taskFocusAfterRefreshRef.current = taskIdToRestore ?? null;
+    taskScrollAfterRefreshRef.current = taskListScrollRef.current?.scrollTop ?? null;
     const request = (async () => {
       setPending(true);
       try {
@@ -1123,9 +1171,19 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         if (task.status !== 'pending' && task.status !== 'in_progress') return false;
       } else if (isMyView && priorityFilterPill === 'hold') {
         if (task.status !== 'on_hold') return false;
+      } else if (isMyView && priorityFilterPill === 'review_pending') {
+        if (task.status !== 'awaiting_review') return false;
       } else if (isMyView && priorityFilterPill === 'today_overdue') {
         const dueDateKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
-        if (!dueDateKey || dueDateKey > todayStr) return false;
+        const taskStartDate = task.startDate
+          ? dateKeyInTimeZone(task.startDate, workspace.timeZone)
+          : dueDateKey;
+        const taskEndDate = dueDateKey ?? taskStartDate;
+        const isToday = Boolean(
+          taskStartDate && taskEndDate && taskStartDate <= todayStr && taskEndDate >= todayStr
+        );
+        const isOverdue = Boolean(dueDateKey && dueDateKey < todayStr);
+        if (!isToday && !isOverdue) return false;
         if (task.status === 'completed' || task.status === 'cancelled') return false;
       }
 
@@ -1175,22 +1233,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     });
   }, [myTasks, categoryFilter, dueFrom, dueTo, projectFilter, search, statusFilter, workDate, timeLogDate, timeLogRangeEnabled, timeLogFrom, timeLogTo, priorityFilterPill, todayStr, yesterdayStr, tomorrowStr, startFrom, startTo, workspace.timeZone, isBucketView, isTimeView, isMyView]);
 
-  useEffect(() => {
-    setVisibleTaskCount(10);
-    taskListScrollRef.current?.scrollTo({ top: 0 });
-  }, [filteredTasks, activeView]);
-
-  const visibleTasks = filteredTasks.slice(0, visibleTaskCount);
-
-  const handleTaskListScroll = () => {
-    const container = taskListScrollRef.current;
-    if (!container || visibleTaskCount >= filteredTasks.length) return;
-
-    const closeToBottom = container.scrollTop + container.clientHeight >= container.scrollHeight - 120;
-    if (closeToBottom) {
-      setVisibleTaskCount((count) => Math.min(count + 10, filteredTasks.length));
-    }
-  };
+  const visibleTasks = filteredTasks;
 
   // Auto-select on load is disabled to show a friendly placeholder instruction screen.
 
@@ -1229,11 +1272,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     return latestEntry?.logDate ?? null;
   };
 
-  const completedDateLabel = (task: TaskBase) => {
-    const latestLogDate = latestWorkLogDate(task);
-    return latestLogDate ? formatDate(latestLogDate) : '-';
-  };
-
   const filteredCategories = useMemo(() => {
     const query = search.trim().toLowerCase();
 
@@ -1249,6 +1287,32 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         .includes(query);
     });
   }, [projectFilter, search, workspace.categories]);
+
+  useEffect(() => {
+    if (projectFilter.length === 0) {
+      return;
+    }
+
+    const visibleCategoryIds = new Set(
+      workspace.categories
+        .filter((category) => category.workspaceProjectId && projectFilter.includes(category.workspaceProjectId))
+        .map((category) => category.id)
+    );
+    setCategoryFilter((current) => current.filter((categoryId) => visibleCategoryIds.has(categoryId)));
+  }, [projectFilter, workspace.categories]);
+
+  useEffect(() => {
+    if (!isTimeView || timeLogProjectDraft.length === 0) {
+      return;
+    }
+
+    const visibleCategoryIds = new Set(
+      workspace.categories
+        .filter((category) => category.workspaceProjectId && timeLogProjectDraft.includes(category.workspaceProjectId))
+        .map((category) => category.id)
+    );
+    setTimeLogCategoryDraft((current) => current.filter((categoryId) => visibleCategoryIds.has(categoryId)));
+  }, [isTimeView, timeLogProjectDraft, workspace.categories]);
 
   const reviewSearch = search.trim().toLowerCase();
   const matchesReviewFilters = (review: WorkspacePayload['reviewInbox'][number]) => {
@@ -1339,7 +1403,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     const dueTodayOrOverdue = activeTasks.filter((task) => {
       if (task.status === 'completed' || task.status === 'cancelled') return false;
       const dueKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
-      return Boolean(dueKey && dueKey <= todayStr);
+      const taskStartDate = task.startDate
+        ? dateKeyInTimeZone(task.startDate, workspace.timeZone)
+        : dueKey;
+      const taskEndDate = dueKey ?? taskStartDate;
+      const isToday = Boolean(
+        taskStartDate && taskEndDate && taskStartDate <= todayStr && taskEndDate >= todayStr
+      );
+      const isOverdue = Boolean(dueKey && dueKey < todayStr);
+      return isToday || isOverdue;
     }).length;
 
     // 2. Urgent and high priority
@@ -1354,6 +1426,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       task.status === 'pending' || task.status === 'in_progress'
     ).length;
     const holdTasks = activeTasks.filter((task) => task.status === 'on_hold').length;
+    const reviewPending = activeTasks.filter((task) => task.status === 'awaiting_review').length;
     const completedTasks = activeTasks.filter((task) => task.status === 'completed').length;
 
     return {
@@ -1361,6 +1434,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       urgentAndHigh,
       activeWork,
       holdTasks,
+      reviewPending,
       completedTasks,
       totalCategories: filteredCategories.length
     };
@@ -1372,7 +1446,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       name: '',
       categoryType: 'work',
       description: '',
-      shareWithDirectReports: workspace.currentEmployee.directReportsCount > 0
+      shareWithDirectReports: workspace.currentEmployee.directReportsCount > 0,
+      workspaceProjectId: ''
     });
   };
 
@@ -1428,19 +1503,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     };
   }, [taskModalOpen]);
 
-  const openCategoryModal = (category?: CategorySummary) => {
+  const openCategoryModal = (category: CategorySummary) => {
     clearSurfaceFeedback('category');
-    if (category) {
-      setEditingCategory(category);
-      setCategoryForm({
-        name: category.name,
-        categoryType: category.categoryType,
-        description: category.description ?? '',
-        shareWithDirectReports: category.shareWithDirectReports
-      });
-    } else {
-      resetCategoryForm();
-    }
+    setEditingCategory(category);
+    setCategoryForm({
+      name: category.name,
+      categoryType: category.categoryType,
+      description: category.description ?? '',
+      shareWithDirectReports: category.shareWithDirectReports,
+      workspaceProjectId: category.workspaceProjectId ?? ''
+    });
     setCategoryModalOpen(true);
   };
 
@@ -1471,30 +1543,30 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   };
 
   const submitCategory = async () => {
+    if (!categoryForm.name.trim()) {
+      setSurfaceError('category', 'Category name is required.');
+      return;
+    }
+    if (!categoryForm.workspaceProjectId) {
+      setSurfaceError('category', 'Workspace project is required.');
+      return;
+    }
+    if (!editingCategory) {
+      setSurfaceError('category', 'Create categories from the workspace project page.');
+      return;
+    }
     setPending(true);
     clearSurfaceFeedback('category');
     try {
-      if (editingCategory) {
-        await requestJson(`/api/ess/work-management/categories/${editingCategory.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify(categoryForm)
-        });
-        await loadWorkspace();
-        setSurfaceSuccess('category', 'Category updated.', () => {
-          setCategoryModalOpen(false);
-          resetCategoryForm();
-        });
-      } else {
-        await requestJson('/api/ess/work-management/categories', {
-          method: 'POST',
-          body: JSON.stringify(categoryForm)
-        });
-        await loadWorkspace();
-        setSurfaceSuccess('category', 'Category created.', () => {
-          setCategoryModalOpen(false);
-          resetCategoryForm();
-        });
-      }
+      await requestJson(`/api/ess/work-management/categories/${editingCategory.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(categoryForm)
+      });
+      await loadWorkspace();
+      setSurfaceSuccess('category', 'Category updated.', () => {
+        setCategoryModalOpen(false);
+        resetCategoryForm();
+      });
     } catch (submitError) {
       setSurfaceError(
         'category',
@@ -2090,6 +2162,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 setSearch('');
                 setCategoryFilter([]);
                 setProjectFilter([]);
+                setTimeLogCategoryDraft([]);
+                setTimeLogProjectDraft([]);
+                setTimeLogRangeDraftEnabled(false);
+                setTimeLogFromDraft('');
+                setTimeLogToDraft('');
+                setTimeLogFromDraftInput('');
+                setTimeLogToDraftInput('');
                 setStatusFilter([]);
                 setDueFrom('');
                 setDueTo('');
@@ -2194,22 +2273,22 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
                 <p className="text-sm font-semibold text-slate-700">Shared To Reports</p>
                 <p className="mt-4 text-3xl font-bold text-slate-950">
-                  {workspace.categories.filter((category) => category.shareWithDirectReports).length}
+                  {filteredCategories.filter((category) => category.shareWithDirectReports).length}
                 </p>
               </div>
               <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
                 <p className="text-sm font-semibold text-slate-700">Editable</p>
                 <p className="mt-4 text-3xl font-bold text-slate-950">
-                  {workspace.categories.filter((category) => category.permissions.canEdit).length}
+                  {filteredCategories.filter((category) => category.permissions.canEdit).length}
                 </p>
               </div>
               <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-6 py-5">
                 <p className="text-sm font-semibold text-slate-700">Visible To Me</p>
-                <p className="mt-4 text-3xl font-bold text-slate-950">{workspace.categories.length}</p>
+                <p className="mt-4 text-3xl font-bold text-slate-950">{filteredCategories.length}</p>
               </div>
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
               <button
                 type="button"
                 onClick={() => {
@@ -2217,9 +2296,11 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setDueTo('');
                   setDueFromInput('');
                   setDueToInput('');
-                  setStatusFilter(['pending', 'in_progress', 'awaiting_review', 'on_hold']);
+                  setStatusFilter([]);
                   setProjectFilter([]);
                   setCategoryFilter([]);
+                  setTimeLogProjectDraft([]);
+                  setTimeLogCategoryDraft([]);
                   setStartFrom('');
                   setStartTo('');
                   setStartFromInput('');
@@ -2234,7 +2315,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 <span className={`${summaryCardOverlayClass} bg-blue-600 ${priorityFilterPill === 'today_overdue' ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
                   <p className={`text-xs font-semibold uppercase tracking-wider flex items-center justify-between ${priorityFilterPill === 'today_overdue' ? 'text-white/80' : 'text-slate-500'}`}>
-                    <span>Due Today / Overdue</span>
+                    <span>Today &amp; Overdue</span>
                     <Clock3 aria-hidden="true" className={`h-4 w-4 ${priorityFilterPill === 'today_overdue' ? 'text-white/70' : 'text-slate-400'}`} />
                   </p>
                   <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'today_overdue' ? 'text-white' : 'text-slate-900'}`}>{taskStats.dueTodayOrOverdue}</p>
@@ -2249,9 +2330,40 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setDueTo('');
                   setDueFromInput('');
                   setDueToInput('');
+                  setProjectFilter([]);
+                  setCategoryFilter([]);
+                  setStartFrom('');
+                  setStartTo('');
+                  setStartFromInput('');
+                  setStartToInput('');
+                  setWorkDate('');
+                  setWorkDateInput('');
+                  setPriorityFilterPill('review_pending');
+                  setSearch('');
+                  setStatusFilter(['awaiting_review']);
+                }}
+                className={`${summaryCardBaseClass} border-t-4 border-t-violet-500 ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? `${summaryCardActiveClass} ring-violet-200` : 'border-violet-200/80 bg-violet-50/20 backdrop-blur-sm'}`}
+              >
+                <span className={`${summaryCardOverlayClass} bg-violet-600 ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'scale-y-100' : ''}`} />
+                <div className="relative z-10">
+                  <p className={`text-xs font-semibold uppercase tracking-wider ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'text-white/80' : 'text-violet-700'}`}>Review Pending</p>
+                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'text-white' : 'text-violet-950'}`}>{taskStats.reviewPending}</p>
+                </div>
+                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'text-white/90' : 'text-violet-600'}`}>Tasks awaiting review</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setDueFrom('');
+                  setDueTo('');
+                  setDueFromInput('');
+                  setDueToInput('');
                   setStatusFilter([]);
                   setProjectFilter([]);
                   setCategoryFilter([]);
+                  setTimeLogProjectDraft([]);
+                  setTimeLogCategoryDraft([]);
                   setStartFrom('');
                   setStartTo('');
                   setStartFromInput('');
@@ -2490,47 +2602,63 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               </div>
             )}
             <div className="flex items-center gap-2">
-              {!isCategoryView && !isBucketView && (
+              {!isBucketView && (
                 <button
                   type="button"
-                  onClick={() => setShowFilters(!showFilters)}
+                  onClick={() => {
+                    if (!showFilters && isTimeView) {
+                      setTimeLogProjectDraft(projectFilter);
+                      setTimeLogCategoryDraft(categoryFilter);
+                      setTimeLogRangeDraftEnabled(timeLogRangeEnabled);
+                      setTimeLogFromDraft(timeLogFrom);
+                      setTimeLogToDraft(timeLogTo);
+                      setTimeLogFromDraftInput(timeLogFromInput);
+                      setTimeLogToDraftInput(timeLogToInput);
+                    }
+                    setShowFilters(!showFilters);
+                  }}
                   className="btn-secondary !py-2.5 !px-4 text-xs flex items-center gap-1.5"
                 >
                   <Filter aria-hidden="true" className="h-4 w-4" />
-                  {showFilters ? 'Hide Filters' : isTimeView ? 'Filter Time Logs' : isReviewView ? 'Filter Reviews' : 'Filter Tasks'}
+                  {showFilters ? 'Hide Filters' : isCategoryView ? 'Filter Categories' : isTimeView ? 'Open Filter' : isReviewView ? 'Filter Reviews' : 'Filter Tasks'}
                 </button>
               )}
-              <button
-                type="button"
-                className="btn-primary !py-2.5 !px-4 text-xs !bg-[#E11D48] hover:!bg-[#BE123C] border-none text-white font-semibold flex items-center gap-1 shadow-sm"
-                onClick={() => { openTaskModal(); }}
-                disabled={pending || isReviewView || workspace.workspaceProjects.length === 0}
-              >
-                + Add Task
-              </button>
+              {!isCategoryView ? (
+                <button
+                  type="button"
+                  className="btn-primary !py-2.5 !px-4 text-xs !bg-[#E11D48] hover:!bg-[#BE123C] border-none text-white font-semibold flex items-center gap-1 shadow-sm"
+                  onClick={() => { openTaskModal(); }}
+                  disabled={pending || isReviewView || workspace.workspaceProjects.length === 0}
+                >
+                  + Add Task
+                </button>
+              ) : null}
             </div>
           </div>
 
-          {showFilters && !isCategoryView && !isBucketView && (
+          {showFilters && !isBucketView && (
             <div className="mt-4 p-4 border border-[color:var(--border)] bg-slate-50 rounded-2xl space-y-4">
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                   Project
-                  <CheckboxDropdown label="Project" placeholder="Select projects" selectedValues={projectFilter} onChange={setProjectFilter} options={workspace.workspaceProjects.map((project) => ({ value: project.id, label: `${project.projectCode} | ${project.name}` }))} />
+                  <CheckboxDropdown label="Project" placeholder="Select projects" selectedValues={isTimeView ? timeLogProjectDraft : projectFilter} onChange={isTimeView ? setTimeLogProjectDraft : setProjectFilter} options={workspace.workspaceProjects.map((project) => ({ value: project.id, label: `${project.projectCode} | ${project.name}` }))} emptyMeansAll />
                 </label>
-                <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                  Category
-                  <CheckboxDropdown label="Category" placeholder="Select categories" selectedValues={categoryFilter} onChange={setCategoryFilter} options={workspace.categories.filter((category) => projectFilter.length === 0 || (category.workspaceProjectId ? projectFilter.includes(category.workspaceProjectId) : false)).map((category) => ({ value: category.id, label: category.name }))} />
-                </label>
+                {!isCategoryView ? (
+                  <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
+                    Category
+                    <CheckboxDropdown label="Category" placeholder="Select categories" selectedValues={isTimeView ? timeLogCategoryDraft : categoryFilter} onChange={isTimeView ? setTimeLogCategoryDraft : setCategoryFilter} options={workspace.categories.filter((category) => { const selectedProjects = isTimeView ? timeLogProjectDraft : projectFilter; return selectedProjects.length === 0 || (category.workspaceProjectId ? selectedProjects.includes(category.workspaceProjectId) : false); }).map((category) => ({ value: category.id, label: category.name }))} emptyMeansAll />
+                  </label>
+                ) : null}
                 {isMyView || isReviewView ? (
                   <>
                     <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
-                      Status
+                      {isMyView ? 'Status (active by default)' : 'Status'}
                       <CheckboxDropdown
-                        label="Status"
+                        label={isMyView ? 'Status (active by default)' : 'Status'}
                         placeholder="Select statuses"
                         selectedValues={statusFilter}
                         onChange={setStatusFilter}
+                        emptyMeansAll
                         options={['pending', 'in_progress', 'awaiting_review', 'completed', 'on_hold', 'cancelled'].map((status) => ({ value: status, label: labelize(status) }))}
                       />
                     </label>
@@ -2560,30 +2688,41 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         type="checkbox"
                         id="time-log-range-enabled"
                         className="mt-1 h-4 w-4"
-                        checked={timeLogRangeEnabled}
+                        checked={isTimeView ? timeLogRangeDraftEnabled : timeLogRangeEnabled}
                         onChange={(event) => {
                           const enabled = event.target.checked;
-                          setTimeLogRangeEnabled(enabled);
+                          if (isTimeView) {
+                            setTimeLogRangeDraftEnabled(enabled);
+                          } else {
+                            setTimeLogRangeEnabled(enabled);
+                          }
                           if (!enabled) {
-                            setTimeLogFrom('');
-                            setTimeLogTo('');
-                            setTimeLogFromInput('');
-                            setTimeLogToInput('');
+                            if (isTimeView) {
+                              setTimeLogFromDraft('');
+                              setTimeLogToDraft('');
+                              setTimeLogFromDraftInput('');
+                              setTimeLogToDraftInput('');
+                            } else {
+                              setTimeLogFrom('');
+                              setTimeLogTo('');
+                              setTimeLogFromInput('');
+                              setTimeLogToInput('');
+                            }
                           }
                         }}
                       />
                       <div className="min-w-0 flex-1">
                         <label htmlFor="time-log-range-enabled" className="text-sm font-semibold text-slate-900">Date range</label>
                         <p className="mt-1 text-sm text-slate-600">Enable this to review work done across multiple days.</p>
-                        {timeLogRangeEnabled ? (
+                        {(isTimeView ? timeLogRangeDraftEnabled : timeLogRangeEnabled) ? (
                           <div className="mt-4 grid gap-4 sm:grid-cols-2">
                             <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                               Work done date from
-                              <TenantDateFilterInput label="From date" displayValue={timeLogFromInput} isoValue={timeLogFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setTimeLogFromInput(displayValue); setTimeLogFrom(isoValue); }} />
+                              <TenantDateFilterInput label="From date" displayValue={isTimeView ? timeLogFromDraftInput : timeLogFromInput} isoValue={isTimeView ? timeLogFromDraft : timeLogFrom} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { if (isTimeView) { setTimeLogFromDraftInput(displayValue); setTimeLogFromDraft(isoValue); } else { setTimeLogFromInput(displayValue); setTimeLogFrom(isoValue); } }} />
                             </label>
                             <label className="grid min-w-0 gap-2 text-xs font-semibold uppercase tracking-[0.12em] text-slate-500">
                               Work done date to
-                              <TenantDateFilterInput label="To date" displayValue={timeLogToInput} isoValue={timeLogTo} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { setTimeLogToInput(displayValue); setTimeLogTo(isoValue); }} />
+                              <TenantDateFilterInput label="To date" displayValue={isTimeView ? timeLogToDraftInput : timeLogToInput} isoValue={isTimeView ? timeLogToDraft : timeLogTo} settings={dateDisplaySettings} dateHint={dateHint} onChange={(displayValue, isoValue) => { if (isTimeView) { setTimeLogToDraftInput(displayValue); setTimeLogToDraft(isoValue); } else { setTimeLogToInput(displayValue); setTimeLogTo(isoValue); } }} />
                             </label>
                           </div>
                         ) : null}
@@ -2593,6 +2732,24 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 ) : null}
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
+                {isTimeView ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProjectFilter(timeLogProjectDraft);
+                      setCategoryFilter(timeLogCategoryDraft);
+                      setTimeLogRangeEnabled(timeLogRangeDraftEnabled);
+                      setTimeLogFrom(timeLogFromDraft);
+                      setTimeLogTo(timeLogToDraft);
+                      setTimeLogFromInput(timeLogFromDraftInput);
+                      setTimeLogToInput(timeLogToDraftInput);
+                      setShowFilters(false);
+                    }}
+                    className="btn-primary !py-2 !px-4 text-xs font-semibold"
+                  >
+                    Apply Filters
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => {
@@ -2606,6 +2763,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     setStartToInput('');
                   setProjectFilter([]);
                   setCategoryFilter([]);
+                  setTimeLogProjectDraft([]);
+                  setTimeLogCategoryDraft([]);
+                  setTimeLogRangeDraftEnabled(false);
+                  setTimeLogFromDraft('');
+                  setTimeLogToDraft('');
+                  setTimeLogFromDraftInput('');
+                  setTimeLogToDraftInput('');
                     setStatusFilter([]);
                     setWorkDate('');
                     setWorkDateInput('');
@@ -2614,27 +2778,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     setTimeLogTo('');
                     setTimeLogFromInput('');
                     setTimeLogToInput('');
-                  }}
-                  className="btn-secondary !py-2 !px-4 text-xs font-semibold"
-                >
-                  Reset to My To-Do
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDueFrom('');
-                    setDueTo('');
-                    setDueFromInput('');
-                    setDueToInput('');
-                    setStartFrom('');
-                    setStartTo('');
-                    setStartFromInput('');
-                    setStartToInput('');
-                  setProjectFilter([]);
-                  setCategoryFilter([]);
-                    setStatusFilter([]);
-                    setWorkDate('');
-                    setWorkDateInput('');
                   }}
                   className="btn-secondary !py-2 !px-4 text-xs font-semibold"
                 >
@@ -2691,6 +2834,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     <thead className="sticky top-0 z-20 bg-white text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                       <tr>
                         <th className="px-5 py-3 font-semibold">Category name</th>
+                        <th className="px-5 py-3 font-semibold">Workspace</th>
                         <th className="px-5 py-3 font-semibold">Description</th>
                         <th className="px-5 py-3 font-semibold">Created by</th>
                         <th className="px-5 py-3 font-semibold">Visibility</th>
@@ -2703,6 +2847,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         <tr key={category.id} className="border-t border-[color:var(--border)]">
                           <td className="px-5 py-4">
                             <p className="flex items-center gap-2 font-semibold text-slate-900"><span className="h-3 w-3 rounded-full border border-slate-300" style={{ backgroundColor: category.categoryColor ?? '#ffffff' }} aria-hidden="true" />{category.name}</p>
+                          </td>
+                          <td className="px-5 py-4 text-[color:var(--text-muted)]">
+                            {category.workspaceProjectId
+                              ? (() => {
+                                  const project = workspace.workspaceProjects.find((item) => item.id === category.workspaceProjectId);
+                                  return project ? `${project.projectCode} | ${project.name}` : 'Workspace unavailable';
+                                })()
+                              : 'No workspace'}
                           </td>
                           <td className="max-w-96 px-5 py-4 leading-6 text-[color:var(--text-muted)]">
                             {category.description || 'No description'}
@@ -2814,14 +2966,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           }}
                           className="text-xs font-bold text-red-650 hover:underline uppercase tracking-wide"
                         >
-                          My Tasks
+                          Clear Filters
                         </button>
                       )}
                     </div>
                     <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
                        {priorityFilterPill === 'today' ? <><CalendarDays className="mr-1 inline h-3 w-3" /> ACTIVE TODAY</> :
                         priorityFilterPill === 'overdue' ? <><AlarmClock className="mr-1 inline h-3 w-3" /> ALL OVERDUE TASKS</> :
-                        priorityFilterPill === 'today_overdue' ? <><AlarmClock className="mr-1 inline h-3 w-3" /> DUE TODAY / OVERDUE</> :
+                        priorityFilterPill === 'today_overdue' ? <><AlarmClock className="mr-1 inline h-3 w-3" /> TODAY &amp; OVERDUE</> :
                         priorityFilterPill === 'priority' ? <><Flame className="mr-1 inline h-3 w-3 fill-current" /> HIGH / URGENT DUE TODAY OR TOMORROW</> :
                         priorityFilterPill === 'active' ? <><Sparkles className="mr-1 inline h-3 w-3" /> PENDING AND IN PROGRESS</> :
                         <><Sparkles className="mr-1 inline h-3 w-3" /> MY TO-DO: OVERDUE - TODAY - TOMORROW - UPCOMING</>}
@@ -2830,8 +2982,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   
                   <div
                     ref={taskListScrollRef}
-                    onScroll={handleTaskListScroll}
-                    className="flex flex-col gap-2 h-[650px] min-h-[650px] overflow-y-auto pr-1"
+                    className="flex h-[calc(100vh-18rem)] min-h-[24rem] flex-col gap-2 overflow-y-auto pr-1"
                   >
 
                     {visibleTasks.map((task) => {
@@ -2846,33 +2997,44 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                          ? workspace.workspaceProjects.find((project) => project.id === task.workspaceProjectId)
                          : null;
                        const displayedTimeMinutes = workedMinutesForSelectedDate(task);
-                       const estimateVariance = estimateVarianceLabel(task);
-                       const completedDate = completedDateLabel(task);
                       
                       return (
                         <button
                           key={task.id}
                           type="button"
+                          data-task-id={task.id}
                           onClick={() => void loadTaskDetail(task.id, false)}
-                          className={`w-full text-left p-4 rounded-2xl border transition-all flex flex-col gap-2 shadow-sm relative overflow-hidden flex-shrink-0 ${
+                          className={`w-full text-left pl-9 pr-10 py-4 rounded-2xl border transition-all flex flex-col gap-2 shadow-sm relative overflow-visible flex-shrink-0 ${
                             isSelected
                               ? 'border-[color:var(--border)] border-b-4 border-b-[color:var(--brand)] bg-white'
                               : 'border-[color:var(--border)] bg-white hover:bg-slate-50'
                           } border-l-4 ${ribbonStyles.borderClass}`}
                           style={{ backgroundColor: task.category?.categoryColor && task.category.categoryColor !== '#ffffff' ? `color-mix(in srgb, ${task.category.categoryColor} 14%, white)` : '#ffffff' }}
                         >
-                          {/* Diagonal Ribbon for Priority */}
-                          <div className="absolute top-0 right-0 h-24 w-20 overflow-hidden pointer-events-none">
-                            <div
-                              className={`absolute transform rotate-45 text-[7px] font-bold uppercase text-center py-0.5 w-[80px] -right-[24px] top-[10px] shadow-sm ${ribbonStyles.ribbonClass}`}
-                              style={task.priority === 'urgent' ? { animation: 'urgent-ribbon-blink 1s ease-in-out infinite', color: undefined } : undefined}
+                          <span
+                            className={`absolute left-[-0.6rem] top-1/2 z-20 -translate-y-1/2 -rotate-90 origin-center rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide whitespace-nowrap ${isBucketView ? 'border-amber-200 bg-amber-50 text-amber-700' : statusTone(task.status).replace('hover:', 'no-hover:')}`}
+                          >
+                            {isBucketView ? 'Bucket' : labelize(task.status)}
+                          </span>
+                          {/* Vertical priority ribbon on the right edge */}
+                          <div className={`pointer-events-none absolute inset-y-0 right-0 z-10 flex w-6 flex-col items-center justify-center gap-1 rounded-r-2xl ${ribbonStyles.ribbonClass}`}>
+                            <span
+                              className="px-1 py-2 text-[7px] font-bold uppercase tracking-wide"
+                              style={{
+                                writingMode: 'vertical-rl',
+                                transform: 'rotate(180deg)',
+                                ...(task.priority === 'urgent' ? { animation: 'urgent-ribbon-blink 1s ease-in-out infinite', color: undefined } : {})
+                              }}
                             >
                               {task.priority}
-                            </div>
+                            </span>
                             {latestReviewOutcome ? (
-                              <div className={`absolute transform rotate-45 text-[7px] font-bold text-white uppercase text-center py-0.5 w-[100px] -right-[20px] top-[25px] shadow-sm ${latestReviewOutcome === 'approved' ? 'bg-emerald-600' : 'bg-orange-500'}`}>
+                              <span
+                                className={`rounded-l-md px-1 py-2 text-[7px] font-bold uppercase tracking-wide text-white shadow-sm ${latestReviewOutcome === 'approved' ? 'bg-emerald-600' : 'bg-orange-500'}`}
+                                style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                              >
                                 {latestReviewOutcome === 'approved' ? 'Approved' : 'Reviewed'}
-                              </div>
+                              </span>
                             ) : null}
                           </div>
 
@@ -2881,23 +3043,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                               {task.title}
                             </span>
                           </div>
-                          <p className="line-clamp-2 text-xs leading-5 text-slate-500" title={task.description ?? undefined}>
-                            {task.description || 'No description added.'}
-                          </p>
-                          {!isBucketView ? (
-                            <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] font-medium text-slate-500">
-                            <span>Start: {task.startDate ? formatDate(task.startDate) : '-'}</span>
-                            <span>End: {task.dueDate ? formatDate(task.dueDate) : '-'}</span>
-                            <span>Completed: {completedDate}</span>
-                            <span>Estimated: {formatEstimatedMinutes(task.estimatedMinutes)}</span>
-                            </div>
-                          ) : null}
-                          
                           <div className="flex justify-between items-center text-xs mt-1">
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className={`inline-flex items-center rounded-lg border px-1.5 py-0.5 text-[9px] font-semibold tracking-wide ${isBucketView ? 'border-amber-200 bg-amber-50 text-amber-700' : statusTone(task.status).replace('hover:', 'no-hover:')}`}>
-                                {isBucketView ? 'Bucket' : labelize(task.status)}
-                              </span>
                               {(task.status === 'completed' || displayedTimeMinutes > 0) && (
                                 <>
                                   <span className="inline-flex items-center gap-1 whitespace-nowrap text-[9px] font-bold text-slate-600 bg-slate-100 rounded px-1 py-0.5">
@@ -2911,11 +3058,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                   )}
                                 </>
                               )}
-                              {estimateVariance ? (
-                                <span className={`text-[9px] font-bold rounded px-1 py-0.5 ${estimateVariance === 'On estimate' ? 'bg-slate-100 text-slate-600' : estimateVariance.endsWith('over') ? 'bg-red-50 text-red-700' : 'bg-emerald-50 text-emerald-700'}`}>
-                                  {estimateVariance}
-                                </span>
-                              ) : null}
                               <span className="text-[color:var(--text-muted)]">{taskProject ? `${taskProject.projectCode} | ${taskProject.name}` : 'No project'}</span>
                               <span className="inline-flex items-center gap-1.5 text-[color:var(--text-muted)]"><span className="h-2.5 w-2.5 rounded-full border border-slate-300" style={{ backgroundColor: task.category?.categoryColor ?? '#ffffff' }} aria-hidden="true" />{task.category?.name ?? 'No activity'}</span>
                             </div>
@@ -2926,11 +3068,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         </button>
                       );
                     })}
-                    {visibleTaskCount < filteredTasks.length && (
-                      <div className="py-2 text-center text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        Showing {visibleTasks.length} of {filteredTasks.length} tasks - scroll for more
-                      </div>
-                    )}
                   </div>
                 </div>
 
@@ -3537,7 +3674,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
 
       {categoryModalOpen ? (
         <Modal
-          title={editingCategory ? 'Edit category' : 'Add category'}
+          title="Edit category"
           description="Categories are shared team workspaces for non-Scrum work."
           onClose={() => {
             setCategoryModalOpen(false);
@@ -3566,6 +3703,24 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setCategoryForm((current) => ({ ...current, name: event.target.value }));
                 }}
               />
+            </label>
+            <label className="space-y-2 text-sm font-medium">
+              <FormLabel required>Workspace project</FormLabel>
+              <select
+                className="input-field"
+                value={categoryForm.workspaceProjectId}
+                required
+                onChange={(event) => {
+                  setCategoryForm((current) => ({ ...current, workspaceProjectId: event.target.value }));
+                }}
+              >
+                <option value="">Choose workspace project</option>
+                {workspace.workspaceProjects.map((project) => (
+                  <option key={project.id} value={project.id}>
+                    {project.projectCode} | {project.name}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="space-y-2 text-sm font-medium"><FormLabel required>Category type</FormLabel><select className="input-field" value={categoryForm.categoryType} onChange={(event) => setCategoryForm((current) => ({ ...current, categoryType: event.target.value as 'presales' | 'work' }))}><option value="presales">Presales</option><option value="work">Work</option></select></label>
             <label className="space-y-2 text-sm font-medium">
@@ -3606,7 +3761,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             ) : null}
             <div className="flex justify-end">
               <button type="button" className="btn-primary" onClick={() => { void submitCategory(); }} disabled={pending}>
-                {pending ? 'Saving...' : editingCategory ? 'Save Category' : 'Create Category'}
+                {pending ? 'Saving...' : 'Save Category'}
               </button>
             </div>
           </div>

@@ -120,7 +120,7 @@ function FilterDropdown({ label, placeholder, selectedValues, onChange, options 
   return (
     <div className="grid min-w-0 gap-2">
       <FormLabel>{label}</FormLabel>
-      <CheckboxDropdown label={label} placeholder={placeholder} selectedValues={selectedValues} onChange={onChange} clearable options={options} />
+      <CheckboxDropdown label={label} placeholder={placeholder} selectedValues={selectedValues} onChange={onChange} clearable emptyMeansAll options={options} />
     </div>
   );
 }

@@ -156,6 +156,7 @@ export function EssWorkspaceProjects({ projects, isManager }: { projects: Worksp
                   selectedValues={memberFilter}
                   onChange={setMemberFilter}
                   options={memberOptions}
+                  emptyMeansAll
                   clearable
                 />
               </div>
