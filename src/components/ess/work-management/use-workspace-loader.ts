@@ -19,7 +19,7 @@ export function useWorkspaceLoader<T>({ onLoaded, onPendingChange, onError }: Us
     const request = (async () => {
       onPendingChange(true);
       try {
-        const payload = await requestJson<T>('/api/ess/work-management/workspace?taskPage=1&taskPageSize=10');
+        const payload = await requestJson<T>('/api/ess/work-management/workspace?taskPage=1&taskPageSize=10&timeLogPage=1&timeLogPageSize=10');
         onLoaded(payload);
         onError(null);
       } catch (error) {

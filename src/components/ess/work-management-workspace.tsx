@@ -225,6 +225,7 @@ type WorkspacePayload = {
     my: { page: number; pageSize: number; total: number; totalPages: number };
     archived: { page: number; pageSize: number; total: number; totalPages: number };
   };
+  timeLoggedTasksPagination?: { page: number; pageSize: number; total: number; totalPages: number };
   taskStats?: {
     dueTodayOrOverdue: number;
     urgentAndHigh: number;
@@ -1332,7 +1333,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 setShowFilters(false);
               }}
             >
-              Time Logged {timeLoggedTasks.length ? `(${String(timeLoggedTasks.length)})` : ''}
+              Time Logged {(workspace.timeLoggedTasksPagination?.total ?? timeLoggedTasks.length) ? `(${String(workspace.timeLoggedTasksPagination?.total ?? timeLoggedTasks.length)})` : ''}
             </button>
             <button
               type="button"

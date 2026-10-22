@@ -129,7 +129,9 @@ const listTasksSchema = z.object({
 
 const workspaceTaskPaginationSchema = z.object({
   taskPage: z.number().int().min(1).default(1),
-  taskPageSize: z.number().int().min(1).max(100).default(10)
+  taskPageSize: z.number().int().min(1).max(100).default(10),
+  timeLogPage: z.number().int().min(1).default(1),
+  timeLogPageSize: z.number().int().min(1).max(100).default(10)
 });
 
 const activeEmploymentStatuses = new Set(['active']);
@@ -1043,10 +1045,15 @@ const listTasksInternal = async (
   actorEmployee: ActorEmployee,
   input: z.infer<typeof listTasksSchema>,
   timeZone = 'UTC',
-  pagination?: { page: number; pageSize: number }
+  pagination?: { page: number; pageSize: number },
+  taskTypeOverride?: WorkTaskType[]
 ) => {
+  const taskWhere = buildTaskWhere(ctx.tenantId, actorEmployee, input, timeZone);
+  if (taskTypeOverride) {
+    taskWhere.taskType = { in: taskTypeOverride };
+  }
   const tasks = await prisma.workTask.findMany({
-    where: buildTaskWhere(ctx.tenantId, actorEmployee, input, timeZone),
+    where: taskWhere,
     include: workTaskInclude,
     orderBy: input.activeFirst
       ? [{ status: 'asc' }, { dueDate: 'asc' }, { updatedAt: 'desc' }]
@@ -1110,6 +1117,39 @@ const listTasksInternal = async (
       )
     };
   }));
+};
+
+export const listTimeLoggedTasks = async (
+  ctx: WorkContext,
+  input: { page: number; pageSize: number },
+  timeZone?: string
+) => {
+  const actorEmployee = await getActorEmployee(ctx);
+  const resolvedTimeZone = timeZone ?? (await getTenantSettings(ctx.tenantId, ctx)).defaultTimezone;
+  const timeLogInput = {
+    view: 'my' as const,
+    taskType: WorkTaskType.normal,
+    timeLogEmployeeId: actorEmployee.id,
+    dueState: 'all' as const,
+    includeArchived: false,
+    activeFirst: true
+  };
+  const where = buildTaskWhere(ctx.tenantId, actorEmployee, timeLogInput);
+  where.taskType = { in: [WorkTaskType.normal, WorkTaskType.bucket] };
+  const pagination = { page: input.page, pageSize: input.pageSize };
+  const [tasks, total] = await Promise.all([
+    listTasksInternal(ctx, actorEmployee, timeLogInput, resolvedTimeZone, pagination, [WorkTaskType.normal, WorkTaskType.bucket]),
+    prisma.workTask.count({ where })
+  ]);
+
+  return {
+    tasks,
+    pagination: {
+      ...pagination,
+      total,
+      totalPages: Math.max(1, Math.ceil(total / pagination.pageSize))
+    }
+  };
 };
 
 const ensureCategoryManageAccess = async (categoryId: string, ctx: WorkContext) => {
@@ -1767,24 +1807,10 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext, input: un
       includeArchived: true,
       activeFirst: false
     }, timeZone, { page: parsedPagination.taskPage, pageSize: parsedPagination.taskPageSize }),
-    Promise.all([
-      listTasksInternal(ctx, actorEmployee, {
-        view: 'my',
-        taskType: WorkTaskType.normal,
-        timeLogEmployeeId: actorEmployee.id,
-        dueState: 'all',
-        includeArchived: false,
-        activeFirst: true
-      }, timeZone),
-      listTasksInternal(ctx, actorEmployee, {
-        view: 'my',
-        taskType: WorkTaskType.bucket,
-        timeLogEmployeeId: actorEmployee.id,
-        dueState: 'all',
-        includeArchived: false,
-        activeFirst: true
-      }, timeZone)
-    ]).then(([normal, bucket]) => [...normal, ...bucket]),
+    listTimeLoggedTasks(ctx, {
+      page: parsedPagination.timeLogPage,
+      pageSize: parsedPagination.timeLogPageSize
+    }, timeZone),
     actorEmployee.directReports.length
       ? listTasksInternal(ctx, actorEmployee, {
       view: 'team',
@@ -1937,7 +1963,8 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext, input: un
       completedTasks: statusCount(WorkTaskStatus.completed),
       totalCategories: categories.length
     },
-    timeLoggedTasks,
+    timeLoggedTasks: timeLoggedTasks.tasks,
+    timeLoggedTasksPagination: timeLoggedTasks.pagination,
     teamTasks,
     bucketTasks,
     pendingReviews: reviewInbox.filter((review) => review.status === 'open'),

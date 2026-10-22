@@ -12,7 +12,9 @@ type Pagination = { page: number; pageSize: number; totalPages: number };
 type WorkspaceTaskState<TTask> = {
   myTasks: TTask[];
   archivedTasks: TTask[];
+  timeLoggedTasks: TTask[];
   taskPagination: { my: Pagination; archived: Pagination };
+  timeLoggedTasksPagination?: Pagination;
 };
 
 type ControllerProps<TTask, TCategory, TTimeLog, TDetail, TWorkspace extends WorkspaceTaskState<TTask>> = {
@@ -35,20 +37,24 @@ export function useWorkManagementController<TTask, TCategory, TTimeLog, TDetail,
   const ui = useWorkManagementUiState<TTask, TCategory, TTimeLog>({ today });
   const detail = useTaskDetailState<TDetail>();
   const { runMutation } = useWorkManagementActions({ setPending, setPageError });
-  const loadMoreTasks = useTaskPagination<TTask>({
+  const { loadMoreTasks } = useTaskPagination<TTask>({
     activeView,
     loading: ui.loadingMoreTasks,
-    pagination: workspace.taskPagination,
+    pagination: { ...workspace.taskPagination, timeLogged: workspace.timeLoggedTasksPagination ?? { page: 1, pageSize: 10, totalPages: 1 } },
     onLoadingChange: ui.setLoadingMoreTasks,
     onError: setPageError,
-    onPageLoaded: (payload, archived) => {
+    onPageLoaded: (payload, view) => {
       setWorkspace((current) => {
         const mergeTasks = (existing: TTask[]) => Array.from(new Map([...existing, ...payload.tasks].map((task) => [String((task as { id: string }).id), task])).values());
         return {
           ...current,
-          myTasks: archived ? current.myTasks : mergeTasks(current.myTasks),
-          archivedTasks: archived ? mergeTasks(current.archivedTasks) : current.archivedTasks,
-          taskPagination: { ...current.taskPagination, [archived ? 'archived' : 'my']: payload.pagination! },
+          myTasks: view === 'my' ? mergeTasks(current.myTasks) : current.myTasks,
+          archivedTasks: view === 'archived' ? mergeTasks(current.archivedTasks) : current.archivedTasks,
+          timeLoggedTasks: view === 'timeLogged' ? mergeTasks(current.timeLoggedTasks) : current.timeLoggedTasks,
+          taskPagination: view === 'timeLogged'
+            ? current.taskPagination
+            : { ...current.taskPagination, [view]: payload.pagination! },
+          timeLoggedTasksPagination: view === 'timeLogged' ? payload.pagination! : current.timeLoggedTasksPagination,
         };
       });
       setPageError(null);

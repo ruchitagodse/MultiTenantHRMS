@@ -19,6 +19,7 @@ import {
   getWorkTask,
   listWorkCategories,
   listWorkTasks,
+  listTimeLoggedTasks,
   listWorkTimeLogs,
   reassignWorkTask,
   decideWorkTaskReview,
@@ -114,7 +115,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           ? await getWorkManagementTeamData(session, parseTeamWorkspaceInput(request.nextUrl.searchParams))
           : await getWorkManagementWorkspaceData(session, {
               taskPage: Number(request.nextUrl.searchParams.get('taskPage') ?? '1'),
-              taskPageSize: Number(request.nextUrl.searchParams.get('taskPageSize') ?? '10')
+              taskPageSize: Number(request.nextUrl.searchParams.get('taskPageSize') ?? '10'),
+              timeLogPage: Number(request.nextUrl.searchParams.get('timeLogPage') ?? '1'),
+              timeLogPageSize: Number(request.nextUrl.searchParams.get('timeLogPageSize') ?? '10')
             })
       );
     }
@@ -163,6 +166,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     if (path[0] === 'tasks' && path.length === 1) {
+      if (request.nextUrl.searchParams.get('timeLogged') === 'true') {
+        return NextResponse.json(await listTimeLoggedTasks(session, {
+          page: Number(request.nextUrl.searchParams.get('page') ?? '1'),
+          pageSize: Number(request.nextUrl.searchParams.get('pageSize') ?? '10')
+        }));
+      }
       return NextResponse.json(
         await listWorkTasks(
           {
