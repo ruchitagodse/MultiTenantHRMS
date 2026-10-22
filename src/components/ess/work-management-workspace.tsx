@@ -20,6 +20,7 @@ import {
 import { formatDateKeyInTimeZone } from '@/shared/config/timezone-date-time';
 import {
   AlarmClock,
+  Archive,
   ArrowLeft,
   CalendarDays,
   Check,
@@ -99,6 +100,7 @@ type TaskBase = {
   dueDate: string | null;
   estimatedMinutes: number | null;
   completedAt: string | null;
+  archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
   workspaceProjectId: string | null;
@@ -201,6 +203,20 @@ type WorkspacePayload = {
   };
   categories: CategorySummary[];
   myTasks: TaskSummary[];
+  archivedTasks: TaskSummary[];
+  taskPagination: {
+    my: { page: number; pageSize: number; total: number; totalPages: number };
+    archived: { page: number; pageSize: number; total: number; totalPages: number };
+  };
+  taskStats?: {
+    dueTodayOrOverdue: number;
+    urgentAndHigh: number;
+    activeWork: number;
+    holdTasks: number;
+    reviewPending: number;
+    completedTasks: number;
+    totalCategories: number;
+  };
   timeLoggedTasks: TaskSummary[];
   teamTasks: TaskSummary[];
   bucketTasks: TaskSummary[];
@@ -270,6 +286,11 @@ type WorkspacePayload = {
     }>;
     workCategories: Array<{ id: string; name: string }>;
   }>;
+};
+
+type TaskPagePayload = {
+  tasks: TaskSummary[];
+  pagination: { page: number; pageSize: number; total: number; totalPages: number } | null;
 };
 
 type WorkManagementWorkspaceProps = {
@@ -683,7 +704,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     return yesterday.toISOString().slice(0, 10);
   }, [todayStr]);
   const { settings: dateDisplaySettings, dateHint } = useTenantDateTimeFormat();
-  const [activeView, setActiveView] = useState<'my' | 'bucket' | 'time' | 'review' | 'category'>('my');
+  const [activeView, setActiveView] = useState<'my' | 'bucket' | 'time' | 'review' | 'category' | 'archived'>('my');
   const [reviewScope, setReviewScope] = useState<'received' | 'sent'>('received');
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [pendingReviewTaskId, setPendingReviewTaskId] = useState<string | null>(null);
@@ -742,7 +763,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [activeKebabTaskId, setActiveKebabTaskId] = useState<string | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
-  const [priorityFilterPill, setPriorityFilterPill] = useState<'all' | 'today' | 'overdue' | 'priority' | 'active' | 'hold' | 'review_pending' | 'today_overdue'>('all');
+  const [priorityFilterPill, setPriorityFilterPill] = useState<'today' | 'all' |'overdue' | 'priority' | 'active' | 'hold' | 'review_pending' | 'today_overdue'>('today');
+  const [loadingMoreTasks, setLoadingMoreTasks] = useState(false);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -810,9 +832,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const taskFocusAfterRefreshRef = useRef<string | null>(null);
   const taskScrollAfterRefreshRef = useRef<number | null>(null);
   const workspaceRequestInFlightRef = useRef<Promise<void> | null>(null);
+  const loadMoreTasksInFlightRef = useRef<Promise<void> | null>(null);
   const priorityQueue = workspace.pendingReviews.slice(0, PRIORITY_QUEUE_LIMIT);
   const summaryCardBaseClass =
-    'text-left rounded-[var(--radius-lg)] border-x border-b px-6 py-5 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between relative overflow-hidden bg-white';
+    'min-h-24 text-left rounded-[var(--radius-lg)] border-x border-b px-4 py-3 hover:shadow-md hover:-translate-y-0.5 transition-all duration-300 flex flex-col justify-between gap-1 relative overflow-hidden bg-white';
   const summaryCardOverlayClass =
     'absolute inset-0 origin-top scale-y-0 transition-transform duration-500 ease-out';
   const summaryCardActiveClass = 'shadow-md ring-1 ring-offset-0';
@@ -902,9 +925,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     return () => cancelAnimationFrame(frame);
   }, [workspace]);
 
-  const loadWorkspace = useCallback(async () => {
+  const loadWorkspace = useCallback(async (force = false) => {
     if (workspaceRequestInFlightRef.current) {
-      return workspaceRequestInFlightRef.current;
+      if (!force) {
+        return workspaceRequestInFlightRef.current;
+      }
+      await workspaceRequestInFlightRef.current;
     }
     const activeElement = document.activeElement;
     const focusedTaskId = activeElement instanceof HTMLElement
@@ -916,7 +942,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     const request = (async () => {
       setPending(true);
       try {
-        const payload = await requestJson<WorkspacePayload>('/api/ess/work-management/workspace');
+        const payload = await requestJson<WorkspacePayload>('/api/ess/work-management/workspace?taskPage=1&taskPageSize=10');
         setWorkspace(payload);
         setPageError(null);
       } catch (loadError) {
@@ -934,6 +960,57 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       }
     }
   }, []);
+
+  const loadMoreTasks = useCallback(async () => {
+    if ((activeView !== 'my' && activeView !== 'archived') || loadingMoreTasks || loadMoreTasksInFlightRef.current) {
+      return;
+    }
+
+    const isArchived = activeView === 'archived';
+    const pagination = isArchived ? workspace.taskPagination.archived : workspace.taskPagination.my;
+    if (pagination.page >= pagination.totalPages) {
+      return;
+    }
+
+    const request = (async () => {
+      setLoadingMoreTasks(true);
+      try {
+        const nextPage = pagination.page + 1;
+        const payload = await requestJson<TaskPagePayload>(
+          `/api/ess/work-management/tasks?view=my&taskType=normal&dueState=all&includeArchived=${String(isArchived)}&activeFirst=${String(!isArchived)}&page=${String(nextPage)}&pageSize=${String(pagination.pageSize)}`
+        );
+        const nextPagination = payload.pagination;
+        if (!nextPagination) return;
+        setWorkspace((current) => {
+          const mergeTasks = (existing: TaskSummary[]) => Array.from(
+            new Map([...existing, ...payload.tasks].map((task) => [task.id, task])).values()
+          );
+          return {
+            ...current,
+            myTasks: isArchived ? current.myTasks : mergeTasks(current.myTasks),
+            archivedTasks: isArchived ? mergeTasks(current.archivedTasks) : current.archivedTasks,
+            taskPagination: {
+              ...current.taskPagination,
+              [isArchived ? 'archived' : 'my']: nextPagination
+            }
+          };
+        });
+        setPageError(null);
+      } catch (loadError) {
+        setPageError(loadError instanceof Error ? loadError.message : 'Unable to load more tasks');
+      } finally {
+        setLoadingMoreTasks(false);
+      }
+    })();
+    loadMoreTasksInFlightRef.current = request;
+    try {
+      await request;
+    } finally {
+      if (loadMoreTasksInFlightRef.current === request) {
+        loadMoreTasksInFlightRef.current = null;
+      }
+    }
+  }, [activeView, loadingMoreTasks, workspace.taskPagination]);
 
   const loadTaskDetail = async (taskId: string, openModal = true) => {
     const requestId = taskDetailRequestIdRef.current + 1;
@@ -978,23 +1055,15 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   }, []);
 
   useEffect(() => {
-    void loadWorkspace();
-    const refreshWhenVisible = () => {
-      if (document.visibilityState === 'visible') {
-        void loadWorkspace();
-      }
-    };
-    document.addEventListener('visibilitychange', refreshWhenVisible);
-    window.addEventListener('focus', refreshWhenVisible);
-    return () => {
-      document.removeEventListener('visibilitychange', refreshWhenVisible);
-      window.removeEventListener('focus', refreshWhenVisible);
-    };
-  }, [loadWorkspace]);
+    if (!workspace.taskStats) {
+      void loadWorkspace(true);
+    }
+  }, [loadWorkspace, workspace.taskStats]);
 
   const isBucketView = activeView === 'bucket';
   const isTimeView = activeView === 'time';
   const isMyView = activeView === 'my';
+  const isArchivedView = activeView === 'archived';
   const isCategoryView = activeView === 'category';
   const isReviewView = activeView === 'review';
   const setQuickTimeLogDate = (nextDate: string) => {
@@ -1009,7 +1078,13 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     () => workspace.timeLoggedTasks ?? [],
     [workspace.timeLoggedTasks]
   );
-  const activeTasks = isTimeView ? timeLoggedTasks : isBucketView ? workspace.bucketTasks : workspace.myTasks;
+  const activeTasks = isArchivedView
+    ? workspace.archivedTasks.filter((task) => Boolean(task.archivedAt))
+    : isTimeView
+      ? timeLoggedTasks
+      : isBucketView
+        ? workspace.bucketTasks
+        : workspace.myTasks;
   // Dates decide ordering and focused queues, but never hide overdue or undated work.
   const myTasks = activeTasks;
   const previousActiveViewRef = useRef(activeView);
@@ -1399,46 +1474,35 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   }, [bucketStartTask, workspace.categories, workspace.workspaceProjects]);
 
   const taskStats = useMemo(() => {
-    // 1. Due today / Overdue
-    const dueTodayOrOverdue = activeTasks.filter((task) => {
-      if (task.status === 'completed' || task.status === 'cancelled') return false;
-      const dueKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
-      const taskStartDate = task.startDate
-        ? dateKeyInTimeZone(task.startDate, workspace.timeZone)
-        : dueKey;
-      const taskEndDate = dueKey ?? taskStartDate;
-      const isToday = Boolean(
-        taskStartDate && taskEndDate && taskStartDate <= todayStr && taskEndDate >= todayStr
-      );
-      const isOverdue = Boolean(dueKey && dueKey < todayStr);
-      return isToday || isOverdue;
-    }).length;
+    if (workspace.taskStats) return workspace.taskStats;
 
-    // 2. Urgent and high priority
-    const urgentAndHigh = activeTasks.filter((task) => {
-      if (task.status === 'completed' || task.status === 'cancelled') return false;
-      const dueKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
-      return (task.priority === 'urgent' || task.priority === 'high')
-        && Boolean(dueKey && dueKey >= todayStr && dueKey <= tomorrowStr);
-    }).length;
-
-    const activeWork = activeTasks.filter((task) =>
-      task.status === 'pending' || task.status === 'in_progress'
-    ).length;
-    const holdTasks = activeTasks.filter((task) => task.status === 'on_hold').length;
-    const reviewPending = activeTasks.filter((task) => task.status === 'awaiting_review').length;
-    const completedTasks = activeTasks.filter((task) => task.status === 'completed').length;
-
+    const currentTasks = workspace.myTasks;
     return {
-      dueTodayOrOverdue,
-      urgentAndHigh,
-      activeWork,
-      holdTasks,
-      reviewPending,
-      completedTasks,
-      totalCategories: filteredCategories.length
+      dueTodayOrOverdue: currentTasks.filter((task) => {
+        if (task.status === 'completed' || task.status === 'cancelled') return false;
+        const dueKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
+        const startKey = task.startDate
+          ? dateKeyInTimeZone(task.startDate, workspace.timeZone)
+          : dueKey;
+        const endKey = dueKey ?? startKey;
+        return Boolean(
+          (dueKey && dueKey < todayStr)
+          || (startKey && endKey && startKey <= todayStr && endKey >= todayStr)
+        );
+      }).length,
+      urgentAndHigh: currentTasks.filter((task) => {
+        if (task.status === 'completed' || task.status === 'cancelled') return false;
+        const dueKey = task.dueDate ? dateKeyInTimeZone(task.dueDate, workspace.timeZone) : null;
+        return (task.priority === 'urgent' || task.priority === 'high')
+          && Boolean(dueKey && dueKey >= todayStr && dueKey <= tomorrowStr);
+      }).length,
+      activeWork: currentTasks.filter((task) => task.status === 'pending' || task.status === 'in_progress').length,
+      holdTasks: currentTasks.filter((task) => task.status === 'on_hold').length,
+      reviewPending: currentTasks.filter((task) => task.status === 'awaiting_review').length,
+      completedTasks: currentTasks.filter((task) => task.status === 'completed').length,
+      totalCategories: workspace.categories.length
     };
-  }, [activeTasks, filteredCategories.length, todayStr, tomorrowStr, workspace.timeZone]);
+  }, [todayStr, tomorrowStr, workspace.categories.length, workspace.myTasks, workspace.taskStats, workspace.timeZone]);
 
   const resetCategoryForm = () => {
     setEditingCategory(null);
@@ -1618,7 +1682,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             priority: taskForm.priority,
           })
         });
-        await loadWorkspace();
+        await loadWorkspace(true);
         setSurfaceSuccess('task', 'Bucket item added.', () => {
           setTaskModalOpen(false);
           resetTaskForm();
@@ -1634,7 +1698,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             reason: taskTypeChangeReason.trim() || null
           })
         });
-        await loadWorkspace();
+        await loadWorkspace(true);
         if (selectedTaskId === editingTask.id) {
           await loadTaskDetail(editingTask.id, false);
         }
@@ -1643,11 +1707,21 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
           resetTaskForm();
         });
       } else {
-        await requestJson('/api/ess/work-management/tasks', {
+        const createdPayload = await requestJson<{ task: TaskSummary }>('/api/ess/work-management/tasks', {
           method: 'POST',
           body: JSON.stringify(taskPayload)
         });
-        await loadWorkspace();
+        setActiveView('my');
+        setPriorityFilterPill('all');
+        await loadWorkspace(true);
+        if (createdPayload.task.taskType === 'normal' && createdPayload.task.assignee.employeeId === workspace.currentEmployee.id) {
+          setWorkspace((current) => ({
+            ...current,
+            myTasks: current.myTasks.some((task) => task.id === createdPayload.task.id)
+              ? current.myTasks
+              : [createdPayload.task, ...current.myTasks]
+          }));
+        }
         setSurfaceSuccess('task', 'Task created.', () => {
           setTaskModalOpen(false);
           resetTaskForm();
@@ -2124,6 +2198,35 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             <button
               type="button"
               className={
+                activeView === 'archived'
+                  ? 'btn-primary !rounded-full !px-5 !py-2'
+                  : 'btn-secondary !rounded-full !px-5 !py-2'
+              }
+              onClick={() => {
+                setActiveView('archived');
+                setSearch('');
+                setCategoryFilter([]);
+                setProjectFilter([]);
+                setStatusFilter([]);
+                setDueFrom('');
+                setDueTo('');
+                setDueFromInput('');
+                setDueToInput('');
+                setStartFrom('');
+                setStartTo('');
+                setStartFromInput('');
+                setStartToInput('');
+                setWorkDate('');
+                setWorkDateInput('');
+                setPriorityFilterPill('all');
+                setShowFilters(false);
+              }}
+            >
+              Archived {workspace.archivedTasks.filter((task) => Boolean(task.archivedAt)).length ? `(${String(workspace.archivedTasks.filter((task) => Boolean(task.archivedAt)).length)})` : ''}
+            </button>
+            <button
+              type="button"
+              className={
                 activeView === 'bucket'
                   ? 'btn-primary !rounded-full !px-5 !py-2'
                   : 'btn-secondary !rounded-full !px-5 !py-2'
@@ -2211,30 +2314,10 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             >
               Reviews & Approvals {workspace.pendingReviews.length ? `(${String(workspace.pendingReviews.length)})` : ''}
             </button>
-            <button
-              type="button"
-              className={
-                activeView === 'category'
-                  ? 'btn-primary !rounded-full !px-5 !py-2'
-                  : 'btn-secondary !rounded-full !px-5 !py-2'
-              }
-              onClick={() => {
-                setActiveView('category');
-                setSearch('');
-                setCategoryFilter([]);
-                setStatusFilter([]);
-                setDueFrom('');
-                setDueTo('');
-                setDueFromInput('');
-                setDueToInput('');
-              }}
-            >
-              Categories & Workspaces
-            </button>
           </div>
         </div>
 
-        <div className={isReviewView ? '' : 'surface-card p-5 md:p-6'}>
+        <div className={isReviewView ? '' : isMyView ? 'surface-card p-3 md:p-4' : 'surface-card p-5 md:p-6'}>
           {isTimeView ? (
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -2251,7 +2334,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 </p>
               </div>
             </div>
-          ) : isBucketView ? (
+           ) : isBucketView ? (
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="section-label">Planned work</p>
@@ -2262,7 +2345,18 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               </div>
                 <span className="status-pill-warning">Bucket</span>
             </div>
-          ) : isReviewView ? (
+           ) : isArchivedView ? (
+             <div className="flex flex-wrap items-start justify-between gap-4">
+               <div>
+                 <p className="section-label">Task history</p>
+                 <h2 className="mt-1 text-xl font-semibold text-slate-900">Archived tasks</h2>
+                 <p className="mt-1 max-w-2xl text-sm text-slate-600">
+                   Tasks you have archived. Archived work is read-only from this view.
+                 </p>
+               </div>
+               <span className="status-pill-neutral">{workspace.archivedTasks.length}</span>
+             </div>
+           ) : isReviewView ? (
             null
           ) : isCategoryView ? (
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
@@ -2288,7 +2382,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               </div>
             </div>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
+            <div className="grid gap-2 md:grid-cols-3 xl:grid-cols-6">
               <button
                 type="button"
                 onClick={() => {
@@ -2310,17 +2404,17 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setPriorityFilterPill('today_overdue');
                   setSearch('');
                 }}
-                className={`${summaryCardBaseClass} border-t-4 border-t-blue-500 ${priorityFilterPill === 'today_overdue' ? `${summaryCardActiveClass} ring-blue-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
+                className={`${summaryCardBaseClass} border-t-[3px] border-t-blue-500 ${priorityFilterPill === 'today_overdue' ? `${summaryCardActiveClass} ring-blue-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
               >
                 <span className={`${summaryCardOverlayClass} bg-blue-600 ${priorityFilterPill === 'today_overdue' ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
-                  <p className={`text-xs font-semibold uppercase tracking-wider flex items-center justify-between ${priorityFilterPill === 'today_overdue' ? 'text-white/80' : 'text-slate-500'}`}>
+                  <p className={`text-[10px] leading-tight font-semibold uppercase tracking-wider flex items-center justify-between ${priorityFilterPill === 'today_overdue' ? 'text-white/80' : 'text-slate-500'}`}>
                     <span>Today &amp; Overdue</span>
                     <Clock3 aria-hidden="true" className={`h-4 w-4 ${priorityFilterPill === 'today_overdue' ? 'text-white/70' : 'text-slate-400'}`} />
                   </p>
-                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'today_overdue' ? 'text-white' : 'text-slate-900'}`}>{taskStats.dueTodayOrOverdue}</p>
+                  <p className={`mt-1 text-2xl leading-none font-extrabold ${priorityFilterPill === 'today_overdue' ? 'text-white' : 'text-slate-900'}`}>{taskStats.dueTodayOrOverdue}</p>
                 </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 flex items-center gap-1 ${priorityFilterPill === 'today_overdue' ? 'text-white/90' : 'text-blue-600'}`}><CalendarDays aria-hidden="true" className="h-3 w-3" /> Priority Action Needed</span>
+                <span className={`relative z-10 text-[9px] leading-tight font-semibold mt-1 flex items-center gap-1 ${priorityFilterPill === 'today_overdue' ? 'text-white/90' : 'text-blue-600'}`}><CalendarDays aria-hidden="true" className="h-3 w-3" /> Priority Action Needed</span>
               </button>
 
               <button
@@ -2342,14 +2436,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setSearch('');
                   setStatusFilter(['awaiting_review']);
                 }}
-                className={`${summaryCardBaseClass} border-t-4 border-t-violet-500 ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? `${summaryCardActiveClass} ring-violet-200` : 'border-violet-200/80 bg-violet-50/20 backdrop-blur-sm'}`}
+                className={`${summaryCardBaseClass} border-t-[3px] border-t-violet-500 ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? `${summaryCardActiveClass} ring-violet-200` : 'border-violet-200/80 bg-violet-50/20 backdrop-blur-sm'}`}
               >
                 <span className={`${summaryCardOverlayClass} bg-violet-600 ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
-                  <p className={`text-xs font-semibold uppercase tracking-wider ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'text-white/80' : 'text-violet-700'}`}>Review Pending</p>
-                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'text-white' : 'text-violet-950'}`}>{taskStats.reviewPending}</p>
+                  <p className={`text-[10px] leading-tight font-semibold uppercase tracking-wider ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'text-white/80' : 'text-violet-700'}`}>Review Pending</p>
+                  <p className={`mt-1 text-2xl leading-none font-extrabold ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'text-white' : 'text-violet-950'}`}>{taskStats.reviewPending}</p>
                 </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'text-white/90' : 'text-violet-600'}`}>Tasks awaiting review</span>
+                <span className={`relative z-10 text-[9px] leading-tight font-semibold mt-1 ${priorityFilterPill === 'review_pending' || statusFilter.includes('awaiting_review') ? 'text-white/90' : 'text-violet-600'}`}>Tasks awaiting review</span>
               </button>
 
               <button
@@ -2373,16 +2467,16 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setPriorityFilterPill('priority');
                   setSearch('');
                 }}
-                className={`${summaryCardBaseClass} border-t-4 border-t-red-500 ${priorityFilterPill === 'priority' ? `${summaryCardActiveClass} ring-red-200` : 'border-red-200/80 bg-red-50/20 backdrop-blur-sm'}`}
+                className={`${summaryCardBaseClass} border-t-[3px] border-t-red-500 ${priorityFilterPill === 'priority' ? `${summaryCardActiveClass} ring-red-200` : 'border-red-200/80 bg-red-50/20 backdrop-blur-sm'}`}
               >
                 <span className={`${summaryCardOverlayClass} bg-red-600 ${priorityFilterPill === 'priority' ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
-                  <p className={`text-xs font-semibold uppercase tracking-wider flex items-center gap-1 ${priorityFilterPill === 'priority' ? 'text-white/85' : 'text-red-700'}`}>
+                  <p className={`text-[10px] leading-tight font-semibold uppercase tracking-wider flex items-center gap-1 ${priorityFilterPill === 'priority' ? 'text-white/85' : 'text-red-700'}`}>
                     <span className="flex items-center gap-1"><Flame aria-hidden="true" className="h-3 w-3 fill-current" /> PRIORITY NEXT 2 DAYS</span>
                   </p>
-                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'priority' ? 'text-white' : 'text-red-950'}`}>{taskStats.urgentAndHigh}</p>
+                  <p className={`mt-1 text-2xl leading-none font-extrabold ${priorityFilterPill === 'priority' ? 'text-white' : 'text-red-950'}`}>{taskStats.urgentAndHigh}</p>
                 </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'priority' ? 'text-white/90' : 'text-red-650'}`}>High / urgent due today or tomorrow</span>
+                <span className={`relative z-10 text-[9px] leading-tight font-semibold mt-1 ${priorityFilterPill === 'priority' ? 'text-white/90' : 'text-red-650'}`}>High / urgent due today or tomorrow</span>
               </button>
 
               <button
@@ -2404,14 +2498,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setPriorityFilterPill('active');
                   setSearch('');
                 }}
-                className={`${summaryCardBaseClass} border-t-4 border-t-amber-500 ${priorityFilterPill === 'active' ? `${summaryCardActiveClass} ring-amber-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
+                className={`${summaryCardBaseClass} border-t-[3px] border-t-amber-500 ${priorityFilterPill === 'active' ? `${summaryCardActiveClass} ring-amber-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
               >
                 <span className={`${summaryCardOverlayClass} bg-amber-500 ${priorityFilterPill === 'active' ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
-                  <p className={`text-xs font-semibold uppercase tracking-wider ${priorityFilterPill === 'active' ? 'text-white/80' : 'text-slate-500'}`}>Active Work</p>
-                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'active' ? 'text-white' : 'text-slate-900'}`}>{taskStats.activeWork}</p>
+                  <p className={`text-[10px] leading-tight font-semibold uppercase tracking-wider ${priorityFilterPill === 'active' ? 'text-white/80' : 'text-slate-500'}`}>Active Work</p>
+                  <p className={`mt-1 text-2xl leading-none font-extrabold ${priorityFilterPill === 'active' ? 'text-white' : 'text-slate-900'}`}>{taskStats.activeWork}</p>
                 </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'active' ? 'text-white/90' : 'text-amber-600'}`}>Pending and in progress</span>
+                <span className={`relative z-10 text-[9px] leading-tight font-semibold mt-1 ${priorityFilterPill === 'active' ? 'text-white/90' : 'text-amber-600'}`}>Pending and in progress</span>
               </button>
 
               <button
@@ -2433,14 +2527,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setSearch('');
                   setStatusFilter(['on_hold']);
                 }}
-                className={`${summaryCardBaseClass} border-t-4 border-t-sky-500 ${priorityFilterPill === 'hold' || statusFilter.includes('on_hold') ? `${summaryCardActiveClass} ring-sky-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
+                className={`${summaryCardBaseClass} border-t-[3px] border-t-sky-500 ${priorityFilterPill === 'hold' || statusFilter.includes('on_hold') ? `${summaryCardActiveClass} ring-sky-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
               >
                 <span className={`${summaryCardOverlayClass} bg-sky-600 ${priorityFilterPill === 'hold' || statusFilter.includes('on_hold') ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
-                  <p className={`text-xs font-semibold uppercase tracking-wider ${priorityFilterPill === 'hold' || statusFilter.includes('on_hold') ? 'text-white/80' : 'text-slate-500'}`}>On Hold</p>
-                  <p className={`mt-3 text-3xl font-extrabold ${priorityFilterPill === 'hold' || statusFilter.includes('on_hold') ? 'text-white' : 'text-slate-900'}`}>{taskStats.holdTasks}</p>
+                  <p className={`text-[10px] leading-tight font-semibold uppercase tracking-wider ${priorityFilterPill === 'hold' || statusFilter.includes('on_hold') ? 'text-white/80' : 'text-slate-500'}`}>On Hold</p>
+                  <p className={`mt-1 text-2xl leading-none font-extrabold ${priorityFilterPill === 'hold' || statusFilter.includes('on_hold') ? 'text-white' : 'text-slate-900'}`}>{taskStats.holdTasks}</p>
                 </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 ${priorityFilterPill === 'hold' || statusFilter.includes('on_hold') ? 'text-white/90' : 'text-sky-600'}`}>Paused tasks</span>
+                <span className={`relative z-10 text-[9px] leading-tight font-semibold mt-1 ${priorityFilterPill === 'hold' || statusFilter.includes('on_hold') ? 'text-white/90' : 'text-sky-600'}`}>Paused tasks</span>
               </button>
 
               <button
@@ -2462,26 +2556,26 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   setSearch('');
                   setStatusFilter(['completed']);
                 }}
-                className={`${summaryCardBaseClass} border-t-4 border-t-emerald-500 ${statusFilter.includes('completed') ? `${summaryCardActiveClass} ring-emerald-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
+                className={`${summaryCardBaseClass} border-t-[3px] border-t-emerald-500 ${statusFilter.includes('completed') ? `${summaryCardActiveClass} ring-emerald-200` : 'border-slate-200/80 bg-slate-50/50 backdrop-blur-sm'}`}
               >
                 <span className={`${summaryCardOverlayClass} bg-emerald-600 ${statusFilter.includes('completed') ? 'scale-y-100' : ''}`} />
                 <div className="relative z-10">
-                  <p className={`text-xs font-semibold uppercase tracking-wider ${statusFilter.includes('completed') ? 'text-white/80' : 'text-slate-500'}`}>Completed</p>
-                  <p className={`mt-3 text-3xl font-extrabold ${statusFilter.includes('completed') ? 'text-white' : 'text-slate-900'}`}>{taskStats.completedTasks}</p>
+                  <p className={`text-[10px] leading-tight font-semibold uppercase tracking-wider ${statusFilter.includes('completed') ? 'text-white/80' : 'text-slate-500'}`}>Completed</p>
+                  <p className={`mt-1 text-2xl leading-none font-extrabold ${statusFilter.includes('completed') ? 'text-white' : 'text-slate-900'}`}>{taskStats.completedTasks}</p>
                 </div>
-                <span className={`relative z-10 text-[10px] font-bold mt-2 ${statusFilter.includes('completed') ? 'text-white/90' : 'text-emerald-600'}`}>Completed task history</span>
+                <span className={`relative z-10 text-[9px] leading-tight font-semibold mt-1 ${statusFilter.includes('completed') ? 'text-white/90' : 'text-emerald-600'}`}>Completed task history</span>
               </button>
             </div>
           )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 mt-6">
+          <div className={`flex flex-wrap items-start justify-between gap-3 ${isMyView ? 'mt-4' : 'mt-6'}`}>
             <div className="flex-1 min-w-[240px]">
               <input
                 className="input-field min-h-12 w-full"
                 value={search}
                 onChange={(event) => { setSearch(event.target.value); }}
-                placeholder={isCategoryView ? 'Search categories...' : isReviewView ? 'Search reviews...' : isBucketView ? 'Search bucket items...' : isTimeView ? 'Search time-logged tasks...' : 'Search tasks...'}
+                 placeholder={isCategoryView ? 'Search categories...' : isReviewView ? 'Search reviews...' : isArchivedView ? 'Search archived tasks...' : isBucketView ? 'Search bucket items...' : isTimeView ? 'Search time-logged tasks...' : 'Search tasks...'}
               />
             </div>
             {isTimeView && (
@@ -2529,7 +2623,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               </div>
             )}
             {isMyView && (
-              <div className="flex items-center gap-2">
+              <div className="order-last basis-full flex items-center gap-2 pt-1">
                 <span className="text-xs font-semibold text-slate-500">Quick Filters:</span>
                 <div className="flex items-center gap-1.5 p-1 bg-slate-100/80 rounded-xl border border-slate-200/50">
                   {(['all', 'today', 'overdue', 'priority', 'active', 'hold'] as const).map((pill) => (
@@ -2623,7 +2717,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   {showFilters ? 'Hide Filters' : isCategoryView ? 'Filter Categories' : isTimeView ? 'Open Filter' : isReviewView ? 'Filter Reviews' : 'Filter Tasks'}
                 </button>
               )}
-              {!isCategoryView ? (
+              {!isCategoryView && !isArchivedView ? (
                 <button
                   type="button"
                   className="btn-primary !py-2.5 !px-4 text-xs !bg-[#E11D48] hover:!bg-[#BE123C] border-none text-white font-semibold flex items-center gap-1 shadow-sm"
@@ -2971,7 +3065,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       )}
                     </div>
                     <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider">
-                       {priorityFilterPill === 'today' ? <><CalendarDays className="mr-1 inline h-3 w-3" /> ACTIVE TODAY</> :
+                       {isArchivedView ? <><Archive className="mr-1 inline h-3 w-3" /> ARCHIVED TASK HISTORY</> :
+                        priorityFilterPill === 'today' ? <><CalendarDays className="mr-1 inline h-3 w-3" /> ACTIVE TODAY</> :
                         priorityFilterPill === 'overdue' ? <><AlarmClock className="mr-1 inline h-3 w-3" /> ALL OVERDUE TASKS</> :
                         priorityFilterPill === 'today_overdue' ? <><AlarmClock className="mr-1 inline h-3 w-3" /> TODAY &amp; OVERDUE</> :
                         priorityFilterPill === 'priority' ? <><Flame className="mr-1 inline h-3 w-3 fill-current" /> HIGH / URGENT DUE TODAY OR TOMORROW</> :
@@ -2982,6 +3077,12 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   
                   <div
                     ref={taskListScrollRef}
+                    onScroll={(event) => {
+                      const taskList = event.currentTarget;
+                      if (taskList.scrollHeight - taskList.scrollTop - taskList.clientHeight < 80) {
+                        void loadMoreTasks();
+                      }
+                    }}
                     className="flex h-[calc(100vh-18rem)] min-h-[24rem] flex-col gap-2 overflow-y-auto pr-1"
                   >
 
@@ -3004,25 +3105,18 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                           type="button"
                           data-task-id={task.id}
                           onClick={() => void loadTaskDetail(task.id, false)}
-                          className={`w-full text-left pl-9 pr-10 py-4 rounded-2xl border transition-all flex flex-col gap-2 shadow-sm relative overflow-visible flex-shrink-0 ${
+                          className={`w-full text-left px-4 pb-2 pt-2 rounded-2xl border transition-all flex flex-col gap-1 shadow-sm relative overflow-visible flex-shrink-0 ${
                             isSelected
                               ? 'border-[color:var(--border)] border-b-4 border-b-[color:var(--brand)] bg-white'
                               : 'border-[color:var(--border)] bg-white hover:bg-slate-50'
                           } border-l-4 ${ribbonStyles.borderClass}`}
                           style={{ backgroundColor: task.category?.categoryColor && task.category.categoryColor !== '#ffffff' ? `color-mix(in srgb, ${task.category.categoryColor} 14%, white)` : '#ffffff' }}
                         >
-                          <span
-                            className={`absolute left-[-0.6rem] top-1/2 z-20 -translate-y-1/2 -rotate-90 origin-center rounded-md border px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide whitespace-nowrap ${isBucketView ? 'border-amber-200 bg-amber-50 text-amber-700' : statusTone(task.status).replace('hover:', 'no-hover:')}`}
-                          >
-                            {isBucketView ? 'Bucket' : labelize(task.status)}
-                          </span>
-                          {/* Vertical priority ribbon on the right edge */}
-                          <div className={`pointer-events-none absolute inset-y-0 right-0 z-10 flex w-6 flex-col items-center justify-center gap-1 rounded-r-2xl ${ribbonStyles.ribbonClass}`}>
+                          {/* Task badges sit over the card padding in the top-right corner. */}
+                          <div className="pointer-events-none absolute left-3 right-3 top-1.5 z-10 flex flex-wrap justify-end gap-1">
                             <span
-                              className="px-1 py-2 text-[7px] font-bold uppercase tracking-wide"
+                              className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide shadow-sm ${ribbonStyles.ribbonClass}`}
                               style={{
-                                writingMode: 'vertical-rl',
-                                transform: 'rotate(180deg)',
                                 ...(task.priority === 'urgent' ? { animation: 'urgent-ribbon-blink 1s ease-in-out infinite', color: undefined } : {})
                               }}
                             >
@@ -3030,21 +3124,25 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                             </span>
                             {latestReviewOutcome ? (
                               <span
-                                className={`rounded-l-md px-1 py-2 text-[7px] font-bold uppercase tracking-wide text-white shadow-sm ${latestReviewOutcome === 'approved' ? 'bg-emerald-600' : 'bg-orange-500'}`}
-                                style={{ writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}
+                                className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide text-white shadow-sm ${latestReviewOutcome === 'approved' ? 'bg-emerald-600' : 'bg-orange-500'}`}
                               >
                                 {latestReviewOutcome === 'approved' ? 'Approved' : 'Reviewed'}
                               </span>
                             ) : null}
+                            <span
+                              className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[8px] font-bold uppercase tracking-wide shadow-sm ${isArchivedView ? 'border-slate-300 bg-slate-100 text-slate-600' : isBucketView ? 'border-amber-200 bg-amber-50 text-amber-700' : statusTone(task.status).replace('hover:', 'no-hover:')}`}
+                            >
+                              {isArchivedView ? 'Archived' : isBucketView ? 'Bucket' : labelize(task.status)}
+                            </span>
                           </div>
 
-                          <div className="flex justify-between items-start gap-2 pr-10">
-                            <span className="font-semibold text-slate-900 text-sm md:text-base leading-snug line-clamp-2">
+                          <div className="flex min-w-0 items-start gap-2 pr-28">
+                            <span className="block min-w-0 flex-1 truncate whitespace-nowrap font-semibold text-slate-900 text-sm md:text-base leading-tight">
                               {task.title}
                             </span>
                           </div>
-                          <div className="flex justify-between items-center text-xs mt-1">
-                            <div className="flex items-center gap-1.5 flex-wrap">
+                          <div className="flex items-center justify-between text-[11px] leading-tight">
+                            <div className="flex items-center gap-1 flex-wrap">
                               {(task.status === 'completed' || displayedTimeMinutes > 0) && (
                                 <>
                                   <span className="inline-flex items-center gap-1 whitespace-nowrap text-[9px] font-bold text-slate-600 bg-slate-100 rounded px-1 py-0.5">
@@ -3059,7 +3157,6 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                                 </>
                               )}
                               <span className="text-[color:var(--text-muted)]">{taskProject ? `${taskProject.projectCode} | ${taskProject.name}` : 'No project'}</span>
-                              <span className="inline-flex items-center gap-1.5 text-[color:var(--text-muted)]"><span className="h-2.5 w-2.5 rounded-full border border-slate-300" style={{ backgroundColor: task.category?.categoryColor ?? '#ffffff' }} aria-hidden="true" />{task.category?.name ?? 'No activity'}</span>
                             </div>
                             <span className={`text-[color:var(--text-muted)] ${isOverdue ? 'text-red-500 font-semibold' : ''}`}>
                               {friendlyDue}
@@ -3068,6 +3165,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                         </button>
                       );
                     })}
+                     {loadingMoreTasks ? (
+                       <p className="py-2 text-center text-[11px] font-semibold uppercase tracking-wide text-slate-400">Loading more tasks…</p>
+                     ) : null}
                   </div>
                 </div>
 

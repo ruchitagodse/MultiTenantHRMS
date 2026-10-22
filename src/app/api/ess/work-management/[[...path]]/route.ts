@@ -112,7 +112,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(
         request.nextUrl.searchParams.get('scope') === 'team'
           ? await getWorkManagementTeamData(session, parseTeamWorkspaceInput(request.nextUrl.searchParams))
-          : await getWorkManagementWorkspaceData(session)
+          : await getWorkManagementWorkspaceData(session, {
+              taskPage: Number(request.nextUrl.searchParams.get('taskPage') ?? '1'),
+              taskPageSize: Number(request.nextUrl.searchParams.get('taskPageSize') ?? '10')
+            })
       );
     }
 
@@ -172,6 +175,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             priority: parseOptionalPriority(request.nextUrl.searchParams.get('priority')),
             assigneeEmployeeId:
               request.nextUrl.searchParams.get('assigneeEmployeeId') ?? undefined,
+            includeArchived: request.nextUrl.searchParams.get('includeArchived') === 'true',
+            activeFirst: request.nextUrl.searchParams.get('activeFirst') === 'true',
+            page: request.nextUrl.searchParams.has('page')
+              ? Number(request.nextUrl.searchParams.get('page'))
+              : undefined,
+            pageSize: request.nextUrl.searchParams.has('pageSize')
+              ? Number(request.nextUrl.searchParams.get('pageSize'))
+              : undefined,
             dueState:
               request.nextUrl.searchParams.get('dueState') === 'today' ||
               request.nextUrl.searchParams.get('dueState') === 'overdue' ||
