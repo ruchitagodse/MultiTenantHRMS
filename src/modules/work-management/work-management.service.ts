@@ -1757,39 +1757,49 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext, input: un
       view: 'my',
       taskType: WorkTaskType.normal,
       dueState: 'all',
+      includeArchived: false,
       activeFirst: true
     }, timeZone, { page: parsedPagination.taskPage, pageSize: parsedPagination.taskPageSize }),
     listTasksInternal(ctx, actorEmployee, {
       view: 'my',
       taskType: WorkTaskType.normal,
       dueState: 'all',
-      includeArchived: true
+      includeArchived: true,
+      activeFirst: false
     }, timeZone, { page: parsedPagination.taskPage, pageSize: parsedPagination.taskPageSize }),
     Promise.all([
       listTasksInternal(ctx, actorEmployee, {
         view: 'my',
         taskType: WorkTaskType.normal,
         timeLogEmployeeId: actorEmployee.id,
-        dueState: 'all'
+        dueState: 'all',
+        includeArchived: false,
+        activeFirst: true
       }, timeZone),
       listTasksInternal(ctx, actorEmployee, {
         view: 'my',
         taskType: WorkTaskType.bucket,
         timeLogEmployeeId: actorEmployee.id,
-        dueState: 'all'
+        dueState: 'all',
+        includeArchived: false,
+        activeFirst: true
       }, timeZone)
     ]).then(([normal, bucket]) => [...normal, ...bucket]),
     actorEmployee.directReports.length
       ? listTasksInternal(ctx, actorEmployee, {
       view: 'team',
       taskType: WorkTaskType.normal,
-      dueState: 'all'
+      dueState: 'all',
+      includeArchived: false,
+      activeFirst: true
     }, timeZone)
       : Promise.resolve([]),
     listTasksInternal(ctx, actorEmployee, {
       view: 'my',
       taskType: WorkTaskType.bucket,
-      dueState: 'all'
+      dueState: 'all',
+      includeArchived: false,
+      activeFirst: true
     }, timeZone),
     prisma.workspaceProject.findMany({
       where: { tenantId: ctx.tenantId, ...projectScope },
@@ -1831,13 +1841,16 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext, input: un
   const myTaskWhere = buildTaskWhere(ctx.tenantId, actorEmployee, {
     view: 'my',
     taskType: WorkTaskType.normal,
-    dueState: 'all'
+    dueState: 'all',
+    includeArchived: false,
+    activeFirst: true
   }, timeZone);
   const archivedTaskWhere = buildTaskWhere(ctx.tenantId, actorEmployee, {
     view: 'my',
     taskType: WorkTaskType.normal,
     dueState: 'all',
-    includeArchived: true
+    includeArchived: true,
+    activeFirst: false
   }, timeZone);
   const today = startOfTodayInTimeZone(timeZone);
   const tomorrow = new Date(today);
@@ -1966,12 +1979,16 @@ export const getWorkManagementTeamData = async (ctx: WorkContext, input: unknown
     listTasksInternal(ctx, actorEmployee, {
       view: 'team',
       taskType: WorkTaskType.normal,
-      dueState: 'all'
+      dueState: 'all',
+      includeArchived: false,
+      activeFirst: true
     }, timeZone),
     listTasksInternal(ctx, actorEmployee, {
       view: 'team',
       taskType: WorkTaskType.bucket,
-      dueState: 'all'
+      dueState: 'all',
+      includeArchived: false,
+      activeFirst: true
     }, timeZone)
   ]);
   const activeDirectReportIds = actorEmployee.directReports
@@ -3110,7 +3127,9 @@ export const listMyAssignedTasks = async (ctx: WorkContext) => {
     tasks: await listTasksInternal(ctx, actorEmployee, {
       view: 'my',
       taskType: WorkTaskType.normal,
-      dueState: 'all'
+      dueState: 'all',
+      includeArchived: false,
+      activeFirst: true
     })
   };
 };
@@ -3125,7 +3144,9 @@ export const listManagerTeamTasks = async (ctx: WorkContext) => {
     tasks: await listTasksInternal(ctx, actorEmployee, {
       view: 'team',
       taskType: WorkTaskType.normal,
-      dueState: 'all'
+      dueState: 'all',
+      includeArchived: false,
+      activeFirst: true
     })
   };
 };
