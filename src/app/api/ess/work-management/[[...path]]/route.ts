@@ -182,6 +182,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             categoryId: request.nextUrl.searchParams.get('categoryId') ?? undefined,
             status: parseOptionalStatus(request.nextUrl.searchParams.get('status')),
             priority: parseOptionalPriority(request.nextUrl.searchParams.get('priority')),
+            kpi: ['today_overdue', 'review_pending', 'priority', 'active', 'hold', 'completed'].includes(request.nextUrl.searchParams.get('kpi') ?? '')
+              ? (request.nextUrl.searchParams.get('kpi') as 'today_overdue' | 'review_pending' | 'priority' | 'active' | 'hold' | 'completed')
+              : undefined,
             assigneeEmployeeId:
               request.nextUrl.searchParams.get('assigneeEmployeeId') ?? undefined,
             includeArchived: request.nextUrl.searchParams.get('includeArchived') === 'true',

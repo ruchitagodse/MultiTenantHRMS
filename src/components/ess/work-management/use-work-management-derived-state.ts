@@ -215,9 +215,10 @@ type TaskFilterProps<TTask extends TaskLike> = {
   todayStr: string;
   tomorrowStr: string;
   timeZone: string;
+  preserveOrder?: boolean;
 };
 
-export function useWorkManagementTaskFilters<TTask extends TaskLike>({ tasks, activeView, categoryFilter, projectFilter, statusFilter, search, workDate, timeLogDate, timeLogRangeEnabled, timeLogFrom, timeLogTo, dueTo, startFrom, priorityFilterPill, todayStr, tomorrowStr, timeZone }: TaskFilterProps<TTask>) {
+export function useWorkManagementTaskFilters<TTask extends TaskLike>({ tasks, activeView, categoryFilter, projectFilter, statusFilter, search, workDate, timeLogDate, timeLogRangeEnabled, timeLogFrom, timeLogTo, dueTo, startFrom, priorityFilterPill, todayStr, tomorrowStr, timeZone, preserveOrder = false }: TaskFilterProps<TTask>) {
   const isMyView = activeView === 'my';
   const isTimeView = activeView === 'time';
   const isBucketView = activeView === 'bucket';
@@ -270,6 +271,8 @@ export function useWorkManagementTaskFilters<TTask extends TaskLike>({ tasks, ac
       return true;
     });
 
+    if (preserveOrder) return result;
+
     return result.sort((a, b) => {
       if (a.status === 'completed' && b.status === 'completed') {
         const completedAtDifference = (b.completedAt ? new Date(b.completedAt).getTime() : 0) - (a.completedAt ? new Date(a.completedAt).getTime() : 0);
@@ -289,5 +292,5 @@ export function useWorkManagementTaskFilters<TTask extends TaskLike>({ tasks, ac
         || (a.dueDate ? new Date(a.dueDate).getTime() : Number.MAX_SAFE_INTEGER) - (b.dueDate ? new Date(b.dueDate).getTime() : Number.MAX_SAFE_INTEGER)
         || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     });
-  }, [categoryFilter, dueTo, isBucketView, isMyView, isTimeView, projectFilter, priorityFilterPill, search, startFrom, statusFilter, tasks, timeLogDate, timeLogFrom, timeLogRangeEnabled, timeLogTo, todayStr, tomorrowStr, timeZone, workDate]);
+  }, [categoryFilter, dueTo, isBucketView, isMyView, isTimeView, projectFilter, preserveOrder, priorityFilterPill, search, startFrom, statusFilter, tasks, timeLogDate, timeLogFrom, timeLogRangeEnabled, timeLogTo, todayStr, tomorrowStr, timeZone, workDate]);
 }

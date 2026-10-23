@@ -29,6 +29,7 @@ import { useWorkspaceLoader } from '@/components/ess/work-management/use-workspa
 import { useWorkManagementController } from '@/components/ess/work-management/use-work-management-controller';
 import { useWorkManagementDerivedState, useWorkManagementReviewFilters, useWorkManagementTaskFilters } from '@/components/ess/work-management/use-work-management-derived-state';
 import { useWorkManagementMutations } from '@/components/ess/work-management/use-work-management-mutations';
+import { requestJson } from '@/components/ess/work-management/work-management.api';
 const ReviewSubmissionModal = dynamic(() => import('@/components/ess/work-management/review-submission-modal').then((module) => module.ReviewSubmissionModal), { ssr: false });
 const CategoryModal = dynamic(() => import('@/components/ess/work-management/category-modal').then((module) => module.CategoryModal), { ssr: false });
 import { TaskFormModal } from '@/components/ess/work-management/task-form-modal';
@@ -457,6 +458,11 @@ const urgentRibbonAnimation = `
 
 export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspaceProps) {
   const [workspace, setWorkspace] = useState(initialData);
+  const [selectedKpi, setSelectedKpi] = useState<'today_overdue' | 'review_pending' | 'priority' | 'active' | 'hold' | 'completed' | null>(null);
+  const [kpiTasks, setKpiTasks] = useState<TaskSummary[]>([]);
+  const [kpiPagination, setKpiPagination] = useState<{ page: number; pageSize: number; total: number; totalPages: number } | null>(null);
+  const [kpiLoading, setKpiLoading] = useState(false);
+  const kpiRequestId = useRef(0);
   const todayStr = useMemo(
     () => formatDateKeyInTimeZone(new Date(), workspace.timeZone),
     [workspace.timeZone]
@@ -469,6 +475,9 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const { settings: dateDisplaySettings, dateHint } = useTenantDateTimeFormat();
   const [activeView, setActiveView] = useState<'my' | 'bucket' | 'time' | 'review' | 'category' | 'archived'>('my');
   const [reviewScope, setReviewScope] = useState<'received' | 'sent'>('received');
+  useEffect(() => {
+    if (activeView !== 'my' && selectedKpi) setSelectedKpi(null);
+  }, [activeView, selectedKpi]);
   const [pendingReviewTaskId, setPendingReviewTaskId] = useState<string | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -498,6 +507,44 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     setViewingTimeLog, activeKebabTaskId, setActiveKebabTaskId, showFilters, setShowFilters,
     reviewModalOpen, setReviewModalOpen, loadingMoreTasks, setLoadingMoreTasks, loadMoreTasks, loadTaskDetail,
   } = controller;
+
+  const selectKpi = useCallback(async (kpi: NonNullable<typeof selectedKpi>) => {
+    const requestId = ++kpiRequestId.current;
+    setSelectedKpi(kpi);
+    setKpiTasks([]);
+    setKpiPagination(null);
+    setKpiLoading(true);
+    try {
+      const payload = await requestJson<{ tasks: TaskSummary[]; pagination: { page: number; pageSize: number; total: number; totalPages: number } | null }>(`/api/ess/work-management/tasks?view=my&taskType=normal&dueState=all&includeArchived=false&activeFirst=true&kpi=${kpi}&page=1&pageSize=10`);
+      if (requestId !== kpiRequestId.current) return;
+      setKpiTasks(payload.tasks);
+      setKpiPagination(payload.pagination);
+    } catch (error) {
+      if (requestId !== kpiRequestId.current) return;
+      setPageError(error instanceof Error ? error.message : 'Unable to load KPI tasks');
+    } finally {
+      if (requestId === kpiRequestId.current) setKpiLoading(false);
+    }
+  }, [setPageError]);
+
+  const loadMoreKpiTasks = useCallback(async () => {
+    if (!selectedKpi || kpiLoading || !kpiPagination || kpiPagination.page >= kpiPagination.totalPages) return;
+    const requestId = kpiRequestId.current;
+    const kpi = selectedKpi;
+    setKpiLoading(true);
+    try {
+      const page = kpiPagination.page + 1;
+      const payload = await requestJson<{ tasks: TaskSummary[]; pagination: { page: number; pageSize: number; total: number; totalPages: number } | null }>(`/api/ess/work-management/tasks?view=my&taskType=normal&dueState=all&includeArchived=false&activeFirst=true&kpi=${kpi}&page=${page}&pageSize=${kpiPagination.pageSize}`);
+      if (requestId !== kpiRequestId.current) return;
+      setKpiTasks((current) => [...current, ...payload.tasks]);
+      if (payload.pagination) setKpiPagination(payload.pagination);
+    } catch (error) {
+      if (requestId !== kpiRequestId.current) return;
+      setPageError(error instanceof Error ? error.message : 'Unable to load more KPI tasks');
+    } finally {
+      if (requestId === kpiRequestId.current) setKpiLoading(false);
+    }
+  }, [kpiLoading, kpiPagination, selectedKpi, setPageError]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -758,7 +805,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   }, [workspace, selectedTaskId, taskDetailOpen, myTasks, isReviewView]);
 
   const visibleTasks = useWorkManagementTaskFilters({
-    tasks: myTasks,
+    tasks: selectedKpi ? kpiTasks : myTasks,
     activeView,
     categoryFilter,
     projectFilter,
@@ -775,6 +822,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     todayStr,
     tomorrowStr,
     timeZone: workspace.timeZone,
+    preserveOrder: Boolean(selectedKpi),
   });
 
   // Auto-select on load is disabled to show a friendly placeholder instruction screen.
@@ -1218,6 +1266,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               }
               onClick={() => {
                 setActiveView('my');
+                setSelectedKpi(null);
                 setSearch('');
                 setProjectFilter([]);
                 setCategoryFilter([]);
@@ -1428,6 +1477,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <button
                 type="button"
                 onClick={() => {
+                  void selectKpi('today_overdue');
                   setDueFrom('');
                   setDueTo('');
                   setDueFromInput('');
@@ -1462,6 +1512,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <button
                 type="button"
                 onClick={() => {
+                  void selectKpi('review_pending');
                   setDueFrom('');
                   setDueTo('');
                   setDueFromInput('');
@@ -1491,6 +1542,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <button
                 type="button"
                 onClick={() => {
+                  void selectKpi('priority');
                   setDueFrom('');
                   setDueTo('');
                   setDueFromInput('');
@@ -1524,6 +1576,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <button
                 type="button"
                 onClick={() => {
+                  void selectKpi('active');
                   setDueFrom('');
                   setDueTo('');
                   setDueFromInput('');
@@ -1553,6 +1606,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <button
                 type="button"
                 onClick={() => {
+                  void selectKpi('hold');
                   setDueFrom('');
                   setDueTo('');
                   setDueFromInput('');
@@ -1582,6 +1636,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
               <button
                 type="button"
                 onClick={() => {
+                  void selectKpi('completed');
                   setDueFrom('');
                   setDueTo('');
                   setDueFromInput('');
@@ -1673,6 +1728,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       key={pill}
                       type="button"
                       onClick={() => {
+                        setSelectedKpi(null);
                         if (pill === 'all') {
                           setDueFrom('');
                           setDueTo('');
@@ -1941,6 +1997,8 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 onEditCategory={(category) => openCategoryModal(category)}
                 onArchiveCategory={(category) => { void archiveCategory(category); }}
               />
+            ) : visibleTasks.length === 0 && selectedKpi && kpiLoading ? (
+              <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500"><span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-blue-600" />Loading matching tasks…</div>
             ) : visibleTasks.length === 0 ? (
               <div className="py-16 text-center text-sm text-slate-500 flex flex-col items-center justify-center gap-3">
                 <p>No tasks matched this view.</p>
@@ -1966,6 +2024,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                       setTimeLogTo('');
                       setTimeLogFromInput('');
                       setTimeLogToInput('');
+                      setSelectedKpi(null);
                     }}
                     className="btn-secondary !py-2 !px-4 text-xs font-semibold"
                   >
@@ -1980,11 +2039,18 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   title={isTimeView ? 'TIME-LOGGED TASKS' : 'TASK LIST'}
                   count={visibleTasks.length}
                   canClear={Boolean(startFrom || startTo || dueFrom || dueTo || projectFilter.length > 0 || categoryFilter.length > 0 || statusFilter.length > 0 || search || priorityFilterPill !== 'all' || timeLogRangeEnabled)}
-                  loading={loadingMoreTasks}
+                  loading={selectedKpi ? kpiLoading : loadingMoreTasks}
+                  hasMore={selectedKpi
+                    ? Boolean(kpiPagination && kpiPagination.page < kpiPagination.totalPages)
+                    : activeView === 'time'
+                      ? Boolean(workspace.timeLoggedTasksPagination && workspace.timeLoggedTasksPagination.page < workspace.timeLoggedTasksPagination.totalPages)
+                      : activeView === 'archived'
+                        ? workspace.taskPagination.archived.page < workspace.taskPagination.archived.totalPages
+                        : activeView === 'my' && workspace.taskPagination.my.page < workspace.taskPagination.my.totalPages}
                   scrollRef={taskListScrollRef}
                   subtitle={isArchivedView ? 'ARCHIVED TASK HISTORY' : priorityFilterPill === 'today' ? 'ACTIVE TODAY' : priorityFilterPill === 'overdue' ? 'ALL OVERDUE TASKS' : priorityFilterPill === 'today_overdue' ? 'TODAY & OVERDUE' : priorityFilterPill === 'priority' ? 'HIGH / URGENT DUE TODAY OR TOMORROW' : priorityFilterPill === 'active' ? 'PENDING AND IN PROGRESS' : 'MY TO-DO: OVERDUE - TODAY - TOMORROW - UPCOMING'}
-                  onClear={clearFilters}
-                  onLoadMore={() => { void loadMoreTasks(); }}
+                  onClear={() => { setSelectedKpi(null); clearFilters(); }}
+                  onLoadMore={() => { if (selectedKpi) void loadMoreKpiTasks(); else void loadMoreTasks(); }}
                 >
                   <TaskQueueItems
                     tasks={visibleTasks}

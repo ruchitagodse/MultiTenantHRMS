@@ -119,6 +119,7 @@ const listTasksSchema = z.object({
   categoryId: z.string().min(1).optional(),
   status: z.nativeEnum(WorkTaskStatus).optional(),
   priority: z.nativeEnum(WorkTaskPriority).optional(),
+  kpi: z.enum(['today_overdue', 'review_pending', 'priority', 'active', 'hold', 'completed']).optional(),
   assigneeEmployeeId: z.string().min(1).optional(),
   dueState: z.enum(['all', 'today', 'overdue', 'upcoming', 'none']).default('all'),
   includeArchived: z.boolean().optional().default(false),
@@ -1035,6 +1036,39 @@ const buildTaskWhere = (
 
   if (input.dueState === 'none') {
     where.dueDate = null;
+  }
+
+  if (input.kpi === 'review_pending') where.status = WorkTaskStatus.awaiting_review;
+  if (input.kpi === 'hold') where.status = WorkTaskStatus.on_hold;
+  if (input.kpi === 'completed') where.status = WorkTaskStatus.completed;
+  if (input.kpi === 'active') where.status = { in: [WorkTaskStatus.pending, WorkTaskStatus.in_progress] };
+  if (input.kpi === 'priority') {
+    const today = startOfTodayInTimeZone(timeZone);
+    const dayAfterTomorrow = new Date(today);
+    dayAfterTomorrow.setUTCDate(dayAfterTomorrow.getUTCDate() + 2);
+    where.AND = [
+      ...(Array.isArray(where.AND) ? where.AND : []),
+      { status: { notIn: [WorkTaskStatus.completed, WorkTaskStatus.cancelled] } },
+      { priority: { in: [WorkTaskPriority.urgent, WorkTaskPriority.high] } },
+      { dueDate: { gte: today, lt: dayAfterTomorrow } }
+    ];
+  }
+  if (input.kpi === 'today_overdue') {
+    const today = startOfTodayInTimeZone(timeZone);
+    const tomorrow = new Date(today);
+    tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+    where.AND = [
+      ...(Array.isArray(where.AND) ? where.AND : []),
+      { status: { notIn: [WorkTaskStatus.completed, WorkTaskStatus.cancelled] } },
+      {
+        OR: [
+          { dueDate: { lt: today } },
+          { startDate: { lt: tomorrow }, dueDate: { gte: today } },
+          { startDate: { gte: today, lt: tomorrow }, dueDate: null },
+          { startDate: null, dueDate: { gte: today, lt: tomorrow } }
+        ]
+      }
+    ];
   }
 
   return where;
@@ -3127,11 +3161,12 @@ export const listWorkTasks = async (
   const pagination = parsedInput.page && parsedInput.pageSize
     ? { page: parsedInput.page, pageSize: parsedInput.pageSize }
     : undefined;
+  const timeZone = (await getTenantSettings(ctx.tenantId, ctx)).defaultTimezone;
   const [tasks, total] = await Promise.all([
-    listTasksInternal(ctx, actorEmployee, parsedInput, 'UTC', pagination),
+    listTasksInternal(ctx, actorEmployee, parsedInput, timeZone, pagination),
     pagination
       ? prisma.workTask.count({
-          where: buildTaskWhere(ctx.tenantId, actorEmployee, parsedInput)
+          where: buildTaskWhere(ctx.tenantId, actorEmployee, parsedInput, timeZone)
         })
       : Promise.resolve(0)
   ]);
