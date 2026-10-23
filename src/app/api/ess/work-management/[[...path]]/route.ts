@@ -169,7 +169,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       if (request.nextUrl.searchParams.get('timeLogged') === 'true') {
         return NextResponse.json(await listTimeLoggedTasks(session, {
           page: Number(request.nextUrl.searchParams.get('page') ?? '1'),
-          pageSize: Number(request.nextUrl.searchParams.get('pageSize') ?? '10')
+          pageSize: Number(request.nextUrl.searchParams.get('pageSize') ?? '10'),
+          workLogStartDate: request.nextUrl.searchParams.get('workLogStartDate') ?? undefined,
+          workLogEndDate: request.nextUrl.searchParams.get('workLogEndDate') ?? undefined
         }));
       }
       return NextResponse.json(

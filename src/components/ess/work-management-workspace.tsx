@@ -2,7 +2,7 @@
 
 import { DescriptionSelect } from '@/components/shared/description-select';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import dynamic from 'next/dynamic';
 import {
   FormLabel
@@ -152,6 +152,7 @@ type TaskBase = {
     employeeId: string;
     logDate: string;
     minutesSpent: number;
+    notes?: string | null;
   }>;
   totalTimeLoggedMinutes: number;
   workedTodayMinutes: number;
@@ -463,6 +464,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const [kpiPagination, setKpiPagination] = useState<{ page: number; pageSize: number; total: number; totalPages: number } | null>(null);
   const [kpiLoading, setKpiLoading] = useState(false);
   const kpiRequestId = useRef(0);
+  const [timeLogExportOpen, setTimeLogExportOpen] = useState(false);
+  const [timeLogExportFrom, setTimeLogExportFrom] = useState('');
+  const [timeLogExportTo, setTimeLogExportTo] = useState('');
+  const [timeLogExportPending, setTimeLogExportPending] = useState(false);
+  const [dateFilteredTimeTasks, setDateFilteredTimeTasks] = useState<TaskSummary[]>([]);
+  const [dateFilteredTimePagination, setDateFilteredTimePagination] = useState<{ page: number; pageSize: number; total: number; totalPages: number } | null>(null);
+  const [dateFilteredTimeLoading, setDateFilteredTimeLoading] = useState(false);
+  const timeLogRequestId = useRef(0);
   const todayStr = useMemo(
     () => formatDateKeyInTimeZone(new Date(), workspace.timeZone),
     [workspace.timeZone]
@@ -545,6 +554,80 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
       if (requestId === kpiRequestId.current) setKpiLoading(false);
     }
   }, [kpiLoading, kpiPagination, selectedKpi, setPageError]);
+
+  const exportTimeLogs = useCallback(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!timeLogExportFrom || !timeLogExportTo || timeLogExportFrom > timeLogExportTo) return;
+    setTimeLogExportPending(true);
+    try {
+      const pageSize = 100;
+      const firstPage = await requestJson<{ tasks: TaskSummary[]; pagination: { page: number; pageSize: number; total: number; totalPages: number } }>(`/api/ess/work-management/tasks?timeLogged=true&page=1&pageSize=${String(pageSize)}`);
+      const tasks = [...firstPage.tasks];
+      for (let page = 2; page <= firstPage.pagination.totalPages; page += 1) {
+        const payload = await requestJson<{ tasks: TaskSummary[] }>(`/api/ess/work-management/tasks?timeLogged=true&page=${String(page)}&pageSize=${String(pageSize)}`);
+        tasks.push(...payload.tasks);
+      }
+
+      const csvCell = (value: string | number | null | undefined) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+      const rows: string[][] = [[
+        'Project',
+        'Client',
+        'Status',
+        'Log Date',
+        'Minutes',
+        'Priority',
+        'Assignee',
+        'Logged By',
+        'Task Title',
+        'Task Description',
+        'Start Date',
+        'Due Date',
+        'Work Log Description',
+        'Category',
+        'Assigned By'
+      ]];
+      for (const task of tasks) {
+        const project = task.workspaceProjectId
+          ? workspace.workspaceProjects.find((item) => item.id === task.workspaceProjectId)
+          : null;
+        const projectLabel = project ? `${project.projectCode} - ${project.name}` : '-';
+        const clientLabel = project ? `${project.client.clientCode} - ${project.client.displayName}` : '-';
+        for (const entry of task.workLogEntries) {
+          const logDate = dateKeyInTimeZone(entry.logDate, workspace.timeZone);
+          if (logDate < timeLogExportFrom || logDate > timeLogExportTo) continue;
+          rows.push([
+            projectLabel,
+            clientLabel,
+            labelize(task.status),
+            formatDate(entry.logDate),
+            entry.minutesSpent,
+            labelize(task.priority),
+            task.assignee.displayName,
+            workspace.currentEmployee.displayName,
+            task.title,
+            task.description ?? '',
+            formatDate(task.startDate),
+            formatDate(task.dueDate),
+            entry.notes ?? '',
+            task.category?.name ?? 'No category',
+            task.assignedBy.displayName
+          ]);
+        }
+      }
+      const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}`;
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `time-logs-${timeLogExportFrom}-to-${timeLogExportTo}.csv`;
+      link.click();
+      URL.revokeObjectURL(url);
+      setTimeLogExportOpen(false);
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Unable to export time logs');
+    } finally {
+      setTimeLogExportPending(false);
+    }
+  }, [setPageError, timeLogExportFrom, timeLogExportTo, workspace.currentEmployee.displayName, workspace.timeZone, workspace.workspaceProjects]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
@@ -746,6 +829,61 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   const isArchivedView = activeView === 'archived';
   const isCategoryView = activeView === 'category';
   const isReviewView = activeView === 'review';
+
+  useEffect(() => {
+    if (!isTimeView) return;
+    const requestId = ++timeLogRequestId.current;
+    setDateFilteredTimeTasks([]);
+    setDateFilteredTimePagination(null);
+    setDateFilteredTimeLoading(true);
+    const params = new URLSearchParams({ timeLogged: 'true', page: '1', pageSize: '10' });
+    if (timeLogRangeEnabled) {
+      if (timeLogFrom) params.set('workLogStartDate', timeLogFrom);
+      if (timeLogTo) params.set('workLogEndDate', timeLogTo);
+    } else if (timeLogDate) {
+      params.set('workLogStartDate', timeLogDate);
+      params.set('workLogEndDate', timeLogDate);
+    }
+    void requestJson<{ tasks: TaskSummary[]; pagination: { page: number; pageSize: number; total: number; totalPages: number } }>(`/api/ess/work-management/tasks?${params.toString()}`)
+      .then((payload) => {
+        if (requestId !== timeLogRequestId.current) return;
+        setDateFilteredTimeTasks(payload.tasks);
+        setDateFilteredTimePagination(payload.pagination);
+      })
+      .catch((error: unknown) => {
+        if (requestId === timeLogRequestId.current) setPageError(error instanceof Error ? error.message : 'Unable to load time logs');
+      })
+      .finally(() => {
+        if (requestId === timeLogRequestId.current) setDateFilteredTimeLoading(false);
+      });
+    return () => {
+      if (timeLogRequestId.current === requestId) timeLogRequestId.current += 1;
+    };
+  }, [isTimeView, setPageError, timeLogDate, timeLogFrom, timeLogRangeEnabled, timeLogTo]);
+
+  const loadMoreDateFilteredTimeTasks = useCallback(async () => {
+    if (!dateFilteredTimePagination || dateFilteredTimeLoading || dateFilteredTimePagination.page >= dateFilteredTimePagination.totalPages) return;
+    const requestId = timeLogRequestId.current;
+    setDateFilteredTimeLoading(true);
+    try {
+      const params = new URLSearchParams({ timeLogged: 'true', page: String(dateFilteredTimePagination.page + 1), pageSize: String(dateFilteredTimePagination.pageSize) });
+      if (timeLogRangeEnabled) {
+        if (timeLogFrom) params.set('workLogStartDate', timeLogFrom);
+        if (timeLogTo) params.set('workLogEndDate', timeLogTo);
+      } else if (timeLogDate) {
+        params.set('workLogStartDate', timeLogDate);
+        params.set('workLogEndDate', timeLogDate);
+      }
+      const payload = await requestJson<{ tasks: TaskSummary[]; pagination: { page: number; pageSize: number; total: number; totalPages: number } }>(`/api/ess/work-management/tasks?${params.toString()}`);
+      if (requestId !== timeLogRequestId.current) return;
+      setDateFilteredTimeTasks((current) => [...current, ...payload.tasks]);
+      setDateFilteredTimePagination(payload.pagination);
+    } catch (error) {
+      if (requestId === timeLogRequestId.current) setPageError(error instanceof Error ? error.message : 'Unable to load more time logs');
+    } finally {
+      if (requestId === timeLogRequestId.current) setDateFilteredTimeLoading(false);
+    }
+  }, [dateFilteredTimeLoading, dateFilteredTimePagination, setPageError, timeLogDate, timeLogFrom, timeLogRangeEnabled, timeLogTo]);
   const setQuickTimeLogDate = (nextDate: string) => {
     setTimeLogRangeEnabled(false);
     setTimeLogFrom('');
@@ -805,7 +943,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
   }, [workspace, selectedTaskId, taskDetailOpen, myTasks, isReviewView]);
 
   const visibleTasks = useWorkManagementTaskFilters({
-    tasks: selectedKpi ? kpiTasks : myTasks,
+    tasks: isTimeView ? dateFilteredTimeTasks : selectedKpi ? kpiTasks : myTasks,
     activeView,
     categoryFilter,
     projectFilter,
@@ -1418,11 +1556,14 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   Tasks with recorded time across your accessible projects.
                 </p>
               </div>
-              <div className="rounded-2xl border border-blue-200 bg-blue-50 px-5 py-3 text-right">
-                <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">Total time</p>
-                <p className="mt-1 text-2xl font-bold text-blue-950">
-                  {formatMinutes(visibleTasks.reduce((total, task) => total + workedMinutesForSelectedDate(task), 0))}
-                </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" className="btn-secondary" onClick={() => setTimeLogExportOpen(true)}>Export CSV</button>
+                <div className="rounded-2xl border border-blue-200 bg-blue-50 px-5 py-3 text-right">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-blue-700">Total time</p>
+                  <p className="mt-1 text-2xl font-bold text-blue-950">
+                    {formatMinutes(visibleTasks.reduce((total, task) => total + workedMinutesForSelectedDate(task), 0))}
+                  </p>
+                </div>
               </div>
             </div>
            ) : isBucketView ? (
@@ -1997,7 +2138,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                 onEditCategory={(category) => openCategoryModal(category)}
                 onArchiveCategory={(category) => { void archiveCategory(category); }}
               />
-            ) : visibleTasks.length === 0 && selectedKpi && kpiLoading ? (
+            ) : visibleTasks.length === 0 && ((selectedKpi && kpiLoading) || (isTimeView && dateFilteredTimeLoading)) ? (
               <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500"><span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-blue-600" />Loading matching tasks…</div>
             ) : visibleTasks.length === 0 ? (
               <div className="py-16 text-center text-sm text-slate-500 flex flex-col items-center justify-center gap-3">
@@ -2039,18 +2180,18 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                   title={isTimeView ? 'TIME-LOGGED TASKS' : 'TASK LIST'}
                   count={visibleTasks.length}
                   canClear={Boolean(startFrom || startTo || dueFrom || dueTo || projectFilter.length > 0 || categoryFilter.length > 0 || statusFilter.length > 0 || search || priorityFilterPill !== 'all' || timeLogRangeEnabled)}
-                  loading={selectedKpi ? kpiLoading : loadingMoreTasks}
-                  hasMore={selectedKpi
+                  loading={isTimeView ? dateFilteredTimeLoading : selectedKpi ? kpiLoading : loadingMoreTasks}
+                  hasMore={isTimeView
+                    ? Boolean(dateFilteredTimePagination && dateFilteredTimePagination.page < dateFilteredTimePagination.totalPages)
+                    : selectedKpi
                     ? Boolean(kpiPagination && kpiPagination.page < kpiPagination.totalPages)
-                    : activeView === 'time'
-                      ? Boolean(workspace.timeLoggedTasksPagination && workspace.timeLoggedTasksPagination.page < workspace.timeLoggedTasksPagination.totalPages)
-                      : activeView === 'archived'
+                    : activeView === 'archived'
                         ? workspace.taskPagination.archived.page < workspace.taskPagination.archived.totalPages
                         : activeView === 'my' && workspace.taskPagination.my.page < workspace.taskPagination.my.totalPages}
                   scrollRef={taskListScrollRef}
                   subtitle={isArchivedView ? 'ARCHIVED TASK HISTORY' : priorityFilterPill === 'today' ? 'ACTIVE TODAY' : priorityFilterPill === 'overdue' ? 'ALL OVERDUE TASKS' : priorityFilterPill === 'today_overdue' ? 'TODAY & OVERDUE' : priorityFilterPill === 'priority' ? 'HIGH / URGENT DUE TODAY OR TOMORROW' : priorityFilterPill === 'active' ? 'PENDING AND IN PROGRESS' : 'MY TO-DO: OVERDUE - TODAY - TOMORROW - UPCOMING'}
                   onClear={() => { setSelectedKpi(null); clearFilters(); }}
-                  onLoadMore={() => { if (selectedKpi) void loadMoreKpiTasks(); else void loadMoreTasks(); }}
+                  onLoadMore={() => { if (isTimeView) void loadMoreDateFilteredTimeTasks(); else if (selectedKpi) void loadMoreKpiTasks(); else void loadMoreTasks(); }}
                 >
                   <TaskQueueItems
                     tasks={visibleTasks}
@@ -2384,6 +2525,29 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
           <div className="flex min-h-40 items-center justify-center" role="status">
             <p className="text-sm text-slate-600">Loading task details...</p>
           </div>
+        </WorkManagementModal>
+      ) : null}
+      {timeLogExportOpen ? (
+        <WorkManagementModal
+          title="Export time logs"
+          description="Choose the work-log date range for your CSV export."
+          variant="popup"
+          onClose={() => setTimeLogExportOpen(false)}
+        >
+          <form onSubmit={(event) => { void exportTimeLogs(event); }} className="space-y-4">
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700">Start date</span>
+              <input type="date" required value={timeLogExportFrom} max={timeLogExportTo || undefined} onChange={(event) => setTimeLogExportFrom(event.target.value)} className="input-field w-full" />
+            </label>
+            <label className="block space-y-1.5">
+              <span className="text-sm font-medium text-slate-700">End date</span>
+              <input type="date" required value={timeLogExportTo} min={timeLogExportFrom || undefined} onChange={(event) => setTimeLogExportTo(event.target.value)} className="input-field w-full" />
+            </label>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" className="btn-secondary" onClick={() => setTimeLogExportOpen(false)} disabled={timeLogExportPending}>Cancel</button>
+              <button type="submit" className="btn-primary" disabled={timeLogExportPending || !timeLogExportFrom || !timeLogExportTo || timeLogExportFrom > timeLogExportTo}>{timeLogExportPending ? 'Exporting…' : 'Download CSV'}</button>
+            </div>
+          </form>
         </WorkManagementModal>
       ) : null}
     </div>

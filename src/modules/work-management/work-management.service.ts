@@ -117,6 +117,8 @@ const listTasksSchema = z.object({
   timeLogEmployeeId: z.string().min(1).optional(),
   search: z.string().trim().optional(),
   categoryId: z.string().min(1).optional(),
+  workLogStartDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  workLogEndDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
   status: z.nativeEnum(WorkTaskStatus).optional(),
   priority: z.nativeEnum(WorkTaskPriority).optional(),
   kpi: z.enum(['today_overdue', 'review_pending', 'priority', 'active', 'hold', 'completed']).optional(),
@@ -963,7 +965,19 @@ const buildTaskWhere = (
   }
 
   if (input.timeLogEmployeeId) {
-    where.timeLogs = { some: { employeeId: input.timeLogEmployeeId } };
+    const startDate = input.workLogStartDate ? parseTimeZoneDateKey(input.workLogStartDate, timeZone) : undefined;
+    let endDate: Date | undefined;
+    if (input.workLogEndDate) {
+      const endDateKey = new Date(`${input.workLogEndDate}T00:00:00.000Z`);
+      endDateKey.setUTCDate(endDateKey.getUTCDate() + 1);
+      endDate = parseTimeZoneDateKey(endDateKey.toISOString().slice(0, 10), timeZone);
+    }
+    where.timeLogs = {
+      some: {
+        employeeId: input.timeLogEmployeeId,
+        ...(startDate || endDate ? { logDate: { ...(startDate ? { gte: startDate } : {}), ...(endDate ? { lt: endDate } : {}) } } : {})
+      }
+    };
   }
 
   if (input.search?.trim()) {
@@ -1155,7 +1169,7 @@ const listTasksInternal = async (
 
 export const listTimeLoggedTasks = async (
   ctx: WorkContext,
-  input: { page: number; pageSize: number },
+  input: { page: number; pageSize: number; workLogStartDate?: string; workLogEndDate?: string },
   timeZone?: string
 ) => {
   const actorEmployee = await getActorEmployee(ctx);
@@ -1164,11 +1178,13 @@ export const listTimeLoggedTasks = async (
     view: 'my' as const,
     taskType: WorkTaskType.normal,
     timeLogEmployeeId: actorEmployee.id,
+    workLogStartDate: input.workLogStartDate,
+    workLogEndDate: input.workLogEndDate,
     dueState: 'all' as const,
     includeArchived: false,
     activeFirst: true
   };
-  const where = buildTaskWhere(ctx.tenantId, actorEmployee, timeLogInput);
+  const where = buildTaskWhere(ctx.tenantId, actorEmployee, timeLogInput, resolvedTimeZone);
   where.taskType = { in: [WorkTaskType.normal, WorkTaskType.bucket] };
   const pagination = { page: input.page, pageSize: input.pageSize };
   const [tasks, total] = await Promise.all([
