@@ -1475,6 +1475,7 @@ const isTimeLogEditable = (
 
 type TimeLogPolicy = {
   timeZone: string;
+  editRestrictionEnabled: boolean;
 };
 
 const serializeTimeLog = (
