@@ -965,12 +965,12 @@ const buildTaskWhere = (
   }
 
   if (input.timeLogEmployeeId) {
-    const startDate = input.workLogStartDate ? parseTimeZoneDateKey(input.workLogStartDate, timeZone) : undefined;
+    const startDate = input.workLogStartDate ? new Date(parseTimeZoneDateKey(input.workLogStartDate, timeZone)) : undefined;
     let endDate: Date | undefined;
     if (input.workLogEndDate) {
       const endDateKey = new Date(`${input.workLogEndDate}T00:00:00.000Z`);
       endDateKey.setUTCDate(endDateKey.getUTCDate() + 1);
-      endDate = parseTimeZoneDateKey(endDateKey.toISOString().slice(0, 10), timeZone);
+      endDate = new Date(parseTimeZoneDateKey(endDateKey.toISOString().slice(0, 10), timeZone));
     }
     where.timeLogs = {
       some: {

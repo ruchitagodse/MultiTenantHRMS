@@ -59,29 +59,88 @@ assignment = {
     10051: ("WorkSpace", "WMS / Recurring Tasks"),
 }
 
+def clean(value):
+    if isinstance(value, (datetime, date)):
+        return value.isoformat()
+    if isinstance(value, str):
+        if value.strip() == "\uFFFD":
+            return None
+        value = value.replace(" \uFFFD ", " – ").replace("\uFFFD", "’")
+        value = value.strip()
+        return value or None
+    return value
+
+
 headers = [
-    "Issue ID", "Issue / Suggestion / Requirement", "Current Module", "Feature Area",
+    "Record Key", "Issue ID", "Issue / Suggestion / Requirement", "Current Module", "Feature Area",
     "Description", "Dev Status", "Issue Raised Date", "Resolved Date", "Priority Status",
     "Evidence", "Raised By", "Blocker / Dependency", "Dev Remarks", "PMC Comments",
-    "Client Remark", "Approved Date", "Final Remarks", "Khizar Remarks", "Source Row",
+    "Client Remark", "Approved Date", "Final Remarks", "Khizar Remarks", "Assigned To",
+    "Due Date", "Impact", "Missing Issue ID?", "Missing Status?", "Missing Raised Date?",
+    "Missing Priority?", "Active Owner Missing?", "Active Due Date Missing?",
+    "Active Impact Missing?", "Closed Missing Resolved Date?", "Any Data Quality Flag?",
+    "Data Quality Notes", "Source Row",
 ]
+active_statuses = {"Open", "Pending", "In Progress", "Review", "Reopened"}
 records = []
 for source_row, row in enumerate(sheet.iter_rows(values_only=True), start=1):
     if source_row == 1 or not any(value is not None for value in row[:18]):
         continue
     issue_id = row[0]
-    destination, area = assignment.get(issue_id, ("Work", "Attendance / Regularization (ID required)"))
+    destination, area = assignment.get(issue_id, ("Work", "Attendance / Regularization"))
+    title = clean(row[3])
+    module = clean(row[1])
+    if module and module.casefold() == "attandance":
+        module = "Attendance"
+    if title and title.casefold() == "attandance regularization":
+        title = "Attendance regularization"
+    description = clean(row[4])
+    status = clean(row[5]) or "Unspecified"
+    raised_date, resolved_date, approved_date = clean(row[6]), clean(row[7]), clean(row[15])
+    priority = clean(row[8]) or "Unspecified"
+    if isinstance(priority, str):
+        priority = {"high": "High", "medium": "Medium", "low": "Low"}.get(priority.casefold(), priority)
+    elif priority == 0:
+        priority = "Unspecified"
+    if isinstance(status, str):
+        status = {"open": "Open", "pending": "Pending", "in progress": "In Progress", "review": "Review", "reopened": "Reopened", "deferred": "Deferred", "closed": "Closed"}.get(status.casefold(), status)
+    quality = []
+    if issue_id is None:
+        quality.append("Missing issue ID")
+    if status == "Unspecified":
+        quality.append("Status unspecified")
+    if raised_date is None:
+        quality.append("Missing raised date")
+    if priority == "Unspecified":
+        quality.append("Priority unspecified")
+    if status in active_statuses:
+        quality.extend(["Active owner missing", "Active due date missing", "Active impact missing"])
+    if status == "Closed" and resolved_date is None:
+        quality.append("Closed without resolved date")
+    flags = [
+        issue_id is None,
+        status == "Unspecified",
+        raised_date is None,
+        priority == "Unspecified",
+        status in active_statuses,
+        status in active_statuses,
+        status in active_statuses,
+        status == "Closed" and resolved_date is None,
+        bool(quality),
+    ]
     record = [
-        issue_id if issue_id is not None else "Needs ID",
-        row[3], row[1], area, row[4], row[5], row[6], row[7], row[8], row[9],
-        row[10], row[11], row[12], row[13], row[14], row[15], row[16], row[17], source_row,
+        f"ISSUE-{issue_id}" if issue_id is not None else f"RECORD-MISSING-{source_row}",
+        issue_id, title, module, area, description, status, raised_date, resolved_date, priority,
+        clean(row[9]), clean(row[10]), clean(row[11]), clean(row[12]), clean(row[13]), clean(row[14]),
+        approved_date, clean(row[16]), clean(row[17]), None, None, None,
+        *["Yes" if flag else "No" for flag in flags], "; ".join(quality) or None, source_row,
     ]
     records.append({"destination": destination, "values": record})
 
 with open(output_path, "w", encoding="utf-8") as file:
     json.dump({"headers": headers, "records": records}, file, ensure_ascii=False, default=str)
-print(json.dumps({"numbered": sum(1 for r in records if isinstance(r["values"][0], int)),
-                  "needs_id": sum(1 for r in records if r["values"][0] == "Needs ID"),
+print(json.dumps({"numbered": sum(1 for r in records if isinstance(r["values"][1], int)),
+                  "needs_id": sum(1 for r in records if r["values"][1] is None),
                   "by_destination": {name: sum(1 for r in records if r["destination"] == name)
                                      for name in sorted({r["destination"] for r in records})},
                   "json_path": output_path}, ensure_ascii=False))
