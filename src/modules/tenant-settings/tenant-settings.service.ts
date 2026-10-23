@@ -209,6 +209,8 @@ const settingsDefaults = {
   | 'defaultTimezone'
   | 'dateFormat'
   | 'timeFormat'
+  | 'timeLogEditRestrictionEnabled'
+  | 'timeLogEditWindowDays'
   | 'hireNotificationSettings'
   | 'onboardingCompleted'
 >;

@@ -137,7 +137,8 @@ Rules:
 - brand colors must be valid hexadecimal colors
 - PAN and GST values must pass their respective format validation when supplied
 - uploaded logos must remain under the tenant-scoped branding storage path and be limited to approved image types and size
-- changing the Time Log policy does not silently rewrite the policy of existing time logs; each time log uses the effective policy captured when it was created
+- changing the Time Log edit-window value does not silently rewrite existing time-log windows; each time log uses the window value captured when it was created
+- changing the restriction toggle applies immediately to existing and new time logs: disabled means no edit-time restriction, enabled means the captured window is enforced
 - marking settings onboarding complete must not replace platform-admin ownership of tenant lifecycle activation
 - timezone setting here is the future source for tenant-local display and domain logic, but downstream timezone-dependent modules must still define exact usage
 
