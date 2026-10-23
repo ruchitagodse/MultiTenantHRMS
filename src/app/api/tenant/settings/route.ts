@@ -45,6 +45,8 @@ type UpsertTenantSettingsBody = {
   defaultTimezone?: string;
   dateFormat?: string;
   timeFormat?: string;
+  timeLogEditRestrictionEnabled?: boolean;
+  timeLogEditWindowDays?: number;
 };
 
 const toOptionalString = (value: string | undefined) => {
@@ -139,7 +141,9 @@ export async function PUT(request: NextRequest) {
         gstNumber: toOptionalNullableString(body.gstNumber),
         defaultTimezone: toOptionalString(body.defaultTimezone) ?? 'Asia/Calcutta',
         dateFormat: toDisplayDateFormat(body.dateFormat),
-        timeFormat: toDisplayTimeFormat(body.timeFormat)
+        timeFormat: toDisplayTimeFormat(body.timeFormat),
+        timeLogEditRestrictionEnabled: body.timeLogEditRestrictionEnabled,
+        timeLogEditWindowDays: body.timeLogEditWindowDays
       },
       session
     );

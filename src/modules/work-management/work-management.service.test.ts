@@ -88,4 +88,13 @@ describe('workManagementUtils', () => {
     expect(workManagementUtils.isTimeLogEditable(createdAt, new Date('2026-10-10T00:00:00.000Z'))).toBe(false);
     expect(workDate.getTime()).toBeLessThan(createdAt.getTime());
   });
+
+  it('uses the configured edit window and tenant timezone', () => {
+    const createdAt = new Date('2026-10-08T23:30:00.000Z');
+
+    expect(workManagementUtils.isTimeLogEditable(createdAt, new Date('2026-10-10T17:59:59.999Z'), 1, 'Asia/Calcutta')).toBe(true);
+    expect(workManagementUtils.isTimeLogEditable(createdAt, new Date('2026-10-10T18:00:00.000Z'), 1, 'Asia/Calcutta')).toBe(false);
+    expect(workManagementUtils.isTimeLogEditable(createdAt, new Date('2026-10-09T17:59:59.999Z'), 0, 'Asia/Calcutta')).toBe(true);
+    expect(workManagementUtils.isTimeLogEditable(createdAt, new Date('2026-10-09T18:00:00.000Z'), 0, 'Asia/Calcutta')).toBe(false);
+  });
 });

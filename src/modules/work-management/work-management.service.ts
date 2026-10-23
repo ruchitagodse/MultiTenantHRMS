@@ -106,6 +106,8 @@ const timeLogSchema = z.object({
   notes: z.string().trim().max(2000).optional().nullable()
 });
 
+const timeLogUpdateSchema = timeLogSchema;
+
 const archiveSchema = z.object({
   reason: z.string().trim().max(500).optional().nullable(),
   restore: z.boolean().optional().default(false)
@@ -1443,24 +1445,37 @@ const canManageTimeLog = (
   timeLog: {
     membershipId: string;
     createdAt: Date;
+    editWindowDays: number;
   },
   task: { archivedAt: Date | null },
   ctx: WorkContext,
+  policy: { timeZone: string; editRestrictionEnabled: boolean },
   now = new Date()
 ) =>
   !task.archivedAt &&
-  isTimeLogEditable(timeLog.createdAt, now) &&
-  (
-    ctx.role === 'tenant_admin' ||
-    timeLog.membershipId === ctx.membershipId
-  );
+  (timeLog.membershipId === ctx.membershipId || ctx.role === 'tenant_admin') &&
+  (!policy.editRestrictionEnabled || isTimeLogEditable(timeLog.createdAt, now, timeLog.editWindowDays, policy.timeZone));
 
-const isTimeLogEditable = (createdAt: Date, now = new Date()) =>
-  now.getTime() < Date.UTC(
-    createdAt.getUTCFullYear(),
-    createdAt.getUTCMonth(),
-    createdAt.getUTCDate() + 2
-  );
+const addCalendarDays = (dateKey: string, days: number) => {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const next = new Date(Date.UTC(year, month - 1, day));
+  next.setUTCDate(next.getUTCDate() + days);
+  return next.toISOString().slice(0, 10);
+};
+
+const isTimeLogEditable = (
+  createdAt: Date,
+  now = new Date(),
+  editWindowDays = 1,
+  timeZone = 'UTC'
+) => {
+  const lockDate = addCalendarDays(formatDateKeyInTimeZone(createdAt, timeZone), editWindowDays + 1);
+  return now.getTime() < new Date(parseTimeZoneDateKey(lockDate, timeZone)).getTime();
+};
+
+type TimeLogPolicy = {
+  timeZone: string;
+};
 
 const serializeTimeLog = (
   timeLog: {
@@ -1472,6 +1487,7 @@ const serializeTimeLog = (
     notes: string | null;
     createdAt: Date;
     updatedAt: Date;
+    editWindowDays: number;
     employee: {
       id: string;
       displayName: string;
@@ -1482,7 +1498,8 @@ const serializeTimeLog = (
     assigneeMembershipId: string | null;
     archivedAt: Date | null;
   },
-  ctx: WorkContext
+  ctx: WorkContext,
+  policy: TimeLogPolicy
 ) => ({
   id: timeLog.id,
   employeeId: timeLog.employeeId,
@@ -1494,8 +1511,8 @@ const serializeTimeLog = (
   createdAt: timeLog.createdAt.toISOString(),
   updatedAt: timeLog.updatedAt.toISOString(),
   permissions: {
-    canEdit: canManageTimeLog(timeLog, task, ctx),
-    canDelete: canManageTimeLog(timeLog, task, ctx)
+    canEdit: canManageTimeLog(timeLog, task, ctx, policy),
+    canDelete: canManageTimeLog(timeLog, task, ctx, policy)
   }
 });
 
@@ -1505,6 +1522,11 @@ const ensureTimeLogManageAccess = async (
   ctx: WorkContext
 ) => {
   const actorEmployee = await resolveContextActor(ctx);
+  const settings = await getTenantSettings(ctx.tenantId, ctx);
+  const policy: TimeLogPolicy = {
+    timeZone: settings.defaultTimezone,
+    editRestrictionEnabled: settings.timeLogEditRestrictionEnabled
+  };
   const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
   const timeLog = task.timeLogs.find((entry) => entry.id === timeLogId);
 
@@ -1512,9 +1534,9 @@ const ensureTimeLogManageAccess = async (
     throw new NotFoundError('Work time log', timeLogId);
   }
 
-  if (!canManageTimeLog(timeLog, task, ctx)) {
-    if (!task.archivedAt && !isTimeLogEditable(timeLog.createdAt)) {
-      throw new ConflictError('Time logs can only be edited or deleted on the calendar day after they are entered');
+  if (!canManageTimeLog(timeLog, task, ctx, policy)) {
+    if (!task.archivedAt && policy.editRestrictionEnabled && !isTimeLogEditable(timeLog.createdAt, new Date(), timeLog.editWindowDays, policy.timeZone)) {
+      throw new ConflictError('This time log is outside the configured employee edit window');
     }
     throw new ForbiddenError('You do not have permission to modify this time log');
   }
@@ -1522,7 +1544,8 @@ const ensureTimeLogManageAccess = async (
   return {
     actorEmployee,
     task,
-    timeLog
+    timeLog,
+    policy
   };
 };
 
@@ -2953,12 +2976,17 @@ export const listWorkTasksForTenant = async (input: unknown, ctx: WorkContext) =
 export const getWorkTaskForTenant = async (taskId: string, ctx: WorkContext) => {
   assertTenantAdmin(ctx);
   const task = await ensureTaskRecord(taskId, ctx.tenantId);
+  const settings = await getTenantSettings(ctx.tenantId, ctx);
+  const policy: TimeLogPolicy = {
+    timeZone: settings.defaultTimezone,
+    editRestrictionEnabled: settings.timeLogEditRestrictionEnabled
+  };
   const permissions = computeTaskPermissions(task, actorPermissionInput(ctx, null));
 
   return {
     task: {
       ...summarizeTask(task, permissions),
-      timeLogs: task.timeLogs.map((entry) => serializeTimeLog(entry, task, ctx)),
+      timeLogs: task.timeLogs.map((entry) => serializeTimeLog(entry, task, ctx, policy)),
       activity: task.activityEvents.map((entry) => ({
         id: entry.id,
         entityType: entry.entityType,
@@ -3331,6 +3359,11 @@ export const createWorkTask = async (
 export const getWorkTask = async (taskId: string, ctx: WorkContext) => {
   const actorEmployee = await resolveContextActor(ctx);
   const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
+  const settings = await getTenantSettings(ctx.tenantId, ctx);
+  const policy: TimeLogPolicy = {
+    timeZone: settings.defaultTimezone,
+    editRestrictionEnabled: settings.timeLogEditRestrictionEnabled
+  };
   const basePermissions = computeTaskPermissions(task, actorPermissionInput(ctx, actorEmployee));
   const isProjectManager = await isWorkspaceProjectManager(task.workspaceProjectId, ctx, actorEmployee);
   const permissions = {
@@ -3349,7 +3382,7 @@ export const getWorkTask = async (taskId: string, ctx: WorkContext) => {
   return {
     task: {
       ...summarizeTask(task, permissions),
-      timeLogs: task.timeLogs.map((entry) => serializeTimeLog(entry, task, ctx)),
+      timeLogs: task.timeLogs.map((entry) => serializeTimeLog(entry, task, ctx, policy)),
       activity: task.activityEvents.map((entry) => ({
         id: entry.id,
         entityType: entry.entityType,
@@ -3579,9 +3612,8 @@ export const updateWorkTaskStatus = async (
       }
     }
   }
-  const timeZone = isBucketStart
-    ? (await getTenantSettings(ctx.tenantId, ctx)).defaultTimezone
-    : null;
+  const tenantSettings = await getTenantSettings(ctx.tenantId, ctx);
+  const timeZone = isBucketStart ? tenantSettings.defaultTimezone : null;
   const permissions = computeTaskPermissions(task, actorPermissionInput(ctx, actorEmployee));
   const hasProjectManagerAccess = await isWorkspaceProjectManager(task.workspaceProjectId, ctx, actorEmployee);
   if (!permissions.canUpdateStatus && !hasProjectManagerAccess && !isBucketStart) {
@@ -3635,7 +3667,8 @@ export const updateWorkTaskStatus = async (
           membershipId: ctx.membershipId,
           logDate: parseOptionalDate(parsedInput.logDate, 'Log date') ?? new Date(),
           minutesSpent: parsedInput.minutesSpent!,
-          notes: parsedInput.notes?.trim() || null
+          notes: parsedInput.notes?.trim() || null,
+          editWindowDays: tenantSettings.timeLogEditWindowDays
         }
       });
 
@@ -3693,6 +3726,7 @@ export const completeWorkTask = async (
 ) => {
   const actorEmployee = await resolveContextActor(ctx);
   const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
+  const tenantSettings = await getTenantSettings(ctx.tenantId, ctx);
   const permissions = computeTaskPermissions(task, actorPermissionInput(ctx, actorEmployee));
   const hasProjectManagerAccess = await isWorkspaceProjectManager(task.workspaceProjectId, ctx, actorEmployee);
 
@@ -3753,7 +3787,8 @@ export const completeWorkTask = async (
           membershipId: ctx.membershipId,
           logDate: parseOptionalDate(parsedInput.logDate, 'Log date') ?? new Date(),
           minutesSpent: parsedInput.minutesSpent,
-          notes: completionNote || 'Task completed'
+          notes: completionNote || 'Task completed',
+          editWindowDays: tenantSettings.timeLogEditWindowDays
         }
       });
 
@@ -3789,6 +3824,7 @@ export const reassignWorkTask = async (
 ) => {
   const actorEmployee = await resolveContextActor(ctx);
   const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
+  const tenantSettings = await getTenantSettings(ctx.tenantId, ctx);
   const permissions = computeTaskPermissions(task, actorPermissionInput(ctx, actorEmployee));
   const hasProjectManagerAccess = await isWorkspaceProjectManager(task.workspaceProjectId, ctx, actorEmployee);
   if (!permissions.canReassign && !hasProjectManagerAccess) {
@@ -3858,7 +3894,8 @@ export const reassignWorkTask = async (
           membershipId: ctx.membershipId,
           logDate: parseOptionalDate(parsedInput.logDate, 'Log date') ?? new Date(),
           minutesSpent: parsedInput.minutesSpent!,
-          notes: parsedInput.notes?.trim() || null
+          notes: parsedInput.notes?.trim() || null,
+          editWindowDays: tenantSettings.timeLogEditWindowDays
         }
       });
 
@@ -3906,9 +3943,14 @@ export const reassignWorkTask = async (
 export const listWorkTimeLogs = async (taskId: string, ctx: WorkContext) => {
   const actorEmployee = await getActorEmployee(ctx);
   const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
+  const settings = await getTenantSettings(ctx.tenantId, ctx);
+  const policy: TimeLogPolicy = {
+    timeZone: settings.defaultTimezone,
+    editRestrictionEnabled: settings.timeLogEditRestrictionEnabled
+  };
 
   return {
-    timeLogs: task.timeLogs.map((entry) => serializeTimeLog(entry, task, ctx)),
+    timeLogs: task.timeLogs.map((entry) => serializeTimeLog(entry, task, ctx, policy)),
     totalTimeLoggedMinutes: task.timeLogs.reduce(
       (total, entry) => total + entry.minutesSpent,
       0
@@ -3924,6 +3966,11 @@ export const createWorkTimeLog = async (
   const actorEmployee = await getActorEmployee(ctx);
   const task = await ensureTaskVisible(taskId, ctx, actorEmployee);
   assertTaskAssigneeCanLogTime(task, ctx);
+  const settings = await getTenantSettings(ctx.tenantId, ctx);
+  const policy: TimeLogPolicy = {
+    timeZone: settings.defaultTimezone,
+    editRestrictionEnabled: settings.timeLogEditRestrictionEnabled
+  };
   const parsedInput = timeLogSchema.parse(input);
 
   const timeLog = await prisma.$transaction(async (tx) => {
@@ -3935,7 +3982,8 @@ export const createWorkTimeLog = async (
         membershipId: ctx.membershipId,
         logDate: parseOptionalDate(parsedInput.logDate, 'Log date') ?? new Date(),
         minutesSpent: parsedInput.minutesSpent,
-        notes: parsedInput.notes?.trim() || null
+        notes: parsedInput.notes?.trim() || null,
+        editWindowDays: settings.timeLogEditWindowDays
       },
       include: {
         employee: {
@@ -3966,7 +4014,7 @@ export const createWorkTimeLog = async (
   });
 
   return {
-    timeLog: serializeTimeLog(timeLog, task, ctx)
+    timeLog: serializeTimeLog(timeLog, task, ctx, policy)
   };
 };
 
@@ -3976,8 +4024,8 @@ export const updateWorkTimeLog = async (
   input: unknown,
   ctx: WorkContext
 ) => {
-  const { actorEmployee, task, timeLog } = await ensureTimeLogManageAccess(taskId, timeLogId, ctx);
-  const parsedInput = timeLogSchema.parse(input);
+  const { actorEmployee, task, timeLog, policy } = await ensureTimeLogManageAccess(taskId, timeLogId, ctx);
+  const parsedInput = timeLogUpdateSchema.parse(input);
 
   const updatedTimeLog = await prisma.$transaction(async (tx) => {
     const nextTimeLog = await tx.workTimeLog.update({
@@ -4011,7 +4059,11 @@ export const updateWorkTimeLog = async (
       eventType: 'work_task_time_log_updated',
       metadata: {
         previousMinutesSpent: timeLog.minutesSpent,
-        minutesSpent: nextTimeLog.minutesSpent
+        minutesSpent: nextTimeLog.minutesSpent,
+        previousLogDate: timeLog.logDate.toISOString(),
+        logDate: nextTimeLog.logDate.toISOString(),
+        previousNotes: timeLog.notes,
+        notes: nextTimeLog.notes
       }
     }, tx);
 
@@ -4019,17 +4071,17 @@ export const updateWorkTimeLog = async (
   });
 
   return {
-    timeLog: serializeTimeLog(updatedTimeLog, task, ctx)
+    timeLog: serializeTimeLog(updatedTimeLog, task, ctx, policy)
   };
 };
 
 export const deleteWorkTimeLog = async (
   taskId: string,
   timeLogId: string,
+  input: unknown,
   ctx: WorkContext
 ) => {
-  const { actorEmployee, task, timeLog } = await ensureTimeLogManageAccess(taskId, timeLogId, ctx);
-
+  const { actorEmployee, task, timeLog, policy } = await ensureTimeLogManageAccess(taskId, timeLogId, ctx);
   await prisma.$transaction(async (tx) => {
     await tx.workTimeLog.delete({
       where: {

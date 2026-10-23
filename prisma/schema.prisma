@@ -1298,6 +1298,8 @@ model TenantSettings {
   defaultTimezone                   String                 @default("Asia/Calcutta") @map("default_timezone")
   dateFormat                        String                 @default("dd-mm-yyyy") @map("date_format")
   timeFormat                        String                 @default("12h") @map("time_format")
+  timeLogEditRestrictionEnabled      Boolean                @default(true) @map("time_log_edit_restriction_enabled")
+  timeLogEditWindowDays              Int                    @default(1) @map("time_log_edit_window_days")
   performanceWeekStartsOn           Weekday                @default(monday) @map("performance_week_starts_on")
   performanceFiscalYearStartMonth   Int                    @default(4) @map("performance_fiscal_year_start_month")
   birthdayFeatureEnabled            Boolean                @default(true) @map("birthday_feature_enabled")
@@ -4177,6 +4179,7 @@ model WorkTimeLog {
   logDate      DateTime @map("log_date")
   minutesSpent Int      @map("minutes_spent")
   notes        String?
+  editWindowDays Int @default(1) @map("edit_window_days")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 

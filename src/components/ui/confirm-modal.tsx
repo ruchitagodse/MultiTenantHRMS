@@ -7,6 +7,7 @@ type ConfirmModalProps = {
   open: boolean;
   title: string;
   message: ReactNode;
+  children?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   hideCancelButton?: boolean;
@@ -21,6 +22,7 @@ export function ConfirmModal({
   open,
   title,
   message,
+  children,
   confirmLabel = 'Confirm',
   cancelLabel = 'Cancel',
   hideCancelButton = false,
@@ -85,6 +87,7 @@ export function ConfirmModal({
             <p className="section-label">Warning</p>
             <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">{title}</h2>
             <div className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">{message}</div>
+            {children ? <div className="mt-4">{children}</div> : null}
           </div>
 
           <div className="mt-6 flex shrink-0 flex-wrap justify-start gap-3">

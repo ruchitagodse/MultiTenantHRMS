@@ -962,6 +962,25 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
     timeZone: workspace.timeZone,
     preserveOrder: Boolean(selectedKpi),
   });
+  const taskLoadTotal = isTimeView
+    ? dateFilteredTimePagination?.total ?? 0
+    : selectedKpi
+      ? kpiPagination?.total ?? 0
+      : activeView === 'archived'
+        ? workspace.taskPagination.archived.total
+        : activeView === 'my'
+          ? workspace.taskPagination.my.total
+          : 0;
+  const loadedTaskCount = isTimeView
+    ? dateFilteredTimeTasks.length
+    : selectedKpi
+      ? kpiTasks.length
+      : activeView === 'archived'
+        ? workspace.archivedTasks.length
+        : activeView === 'my'
+          ? myTasks.length
+          : 0;
+  const remainingTaskCount = Math.max(0, taskLoadTotal - loadedTaskCount);
 
   // Auto-select on load is disabled to show a friendly placeholder instruction screen.
 
@@ -2188,6 +2207,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
                     : activeView === 'archived'
                         ? workspace.taskPagination.archived.page < workspace.taskPagination.archived.totalPages
                         : activeView === 'my' && workspace.taskPagination.my.page < workspace.taskPagination.my.totalPages}
+                  remainingCount={remainingTaskCount}
                   scrollRef={taskListScrollRef}
                   subtitle={isArchivedView ? 'ARCHIVED TASK HISTORY' : priorityFilterPill === 'today' ? 'ACTIVE TODAY' : priorityFilterPill === 'overdue' ? 'ALL OVERDUE TASKS' : priorityFilterPill === 'today_overdue' ? 'TODAY & OVERDUE' : priorityFilterPill === 'priority' ? 'HIGH / URGENT DUE TODAY OR TOMORROW' : priorityFilterPill === 'active' ? 'PENDING AND IN PROGRESS' : 'MY TO-DO: OVERDUE - TODAY - TOMORROW - UPCOMING'}
                   onClear={() => { setSelectedKpi(null); clearFilters(); }}

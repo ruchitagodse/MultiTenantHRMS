@@ -321,7 +321,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     if (path[0] === 'tasks' && path[2] === 'time-logs' && path.length === 4) {
-      return NextResponse.json(await deleteWorkTimeLog(path[1], path[3], session));
+      return NextResponse.json(await deleteWorkTimeLog(path[1], path[3], body, session));
     }
 
     throw new NotFoundError('Work management API route');

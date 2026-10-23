@@ -52,6 +52,8 @@ type TenantSettingsLike = {
   defaultTimezone: string;
   dateFormat: string;
   timeFormat: string;
+  timeLogEditRestrictionEnabled: boolean;
+  timeLogEditWindowDays: number;
   hireNotificationSettings: unknown;
   onboardingCompleted: boolean;
 };
@@ -116,7 +118,9 @@ const upsertTenantSettingsSchema = z.object({
   gstNumber: gstNumberSchema.optional().nullable(),
   defaultTimezone: z.string().trim().min(3, 'Business timezone is required').max(64, 'Business timezone must be 64 characters or fewer'),
   dateFormat: z.enum(DISPLAY_DATE_FORMATS).default(DEFAULT_DATE_FORMAT),
-  timeFormat: z.enum(DISPLAY_TIME_FORMATS).default(DEFAULT_TIME_FORMAT)
+  timeFormat: z.enum(DISPLAY_TIME_FORMATS).default(DEFAULT_TIME_FORMAT),
+  timeLogEditRestrictionEnabled: z.boolean().optional(),
+  timeLogEditWindowDays: z.number().int().min(0).max(365).optional()
 });
 
 const reminderDaysSchema = z
@@ -172,6 +176,8 @@ const settingsDefaults = {
   defaultTimezone: DEFAULT_TIMEZONE,
   dateFormat: DEFAULT_DATE_FORMAT,
   timeFormat: DEFAULT_TIME_FORMAT,
+  timeLogEditRestrictionEnabled: true,
+  timeLogEditWindowDays: 1,
   hireNotificationSettings: null,
   onboardingCompleted: false
 } satisfies Pick<
@@ -456,6 +462,8 @@ const resolveEffectiveSettings = cache(async (tenantId: string) => {
     defaultTimezone: settings?.defaultTimezone ?? settingsDefaults.defaultTimezone,
     dateFormat: settings?.dateFormat ?? settingsDefaults.dateFormat,
     timeFormat: settings?.timeFormat ?? settingsDefaults.timeFormat,
+    timeLogEditRestrictionEnabled: settings?.timeLogEditRestrictionEnabled ?? settingsDefaults.timeLogEditRestrictionEnabled,
+    timeLogEditWindowDays: settings?.timeLogEditWindowDays ?? settingsDefaults.timeLogEditWindowDays,
     hireNotificationSettings: normalizeHireNotificationSettings(
       rawHireNotificationSettings ?? settingsDefaults.hireNotificationSettings
     ),
@@ -512,6 +520,47 @@ export const getTenantSettings = async (
   ensureTenantScope(tenantId, ctx);
 
   return resolveEffectiveSettings(tenantId);
+};
+
+const workManagementSettingsSchema = z.object({
+  tenantId: z.string().min(1),
+  timeLogEditRestrictionEnabled: z.boolean(),
+  timeLogEditWindowDays: z.number().int().min(0).max(365)
+});
+
+export const updateWorkManagementSettings = async (
+  input: z.input<typeof workManagementSettingsSchema>,
+  ctx: TenantScopedSession | PlatformAdminSession
+) => {
+  ensureTenantAdmin(ctx);
+  ensureTenantScope(input.tenantId, ctx);
+  const parsedInput = workManagementSettingsSchema.parse(input);
+
+  const settings = await prisma.tenantSettings.upsert({
+    where: { tenantId: parsedInput.tenantId },
+    update: {
+      timeLogEditRestrictionEnabled: parsedInput.timeLogEditRestrictionEnabled,
+      timeLogEditWindowDays: parsedInput.timeLogEditWindowDays,
+    },
+    create: {
+      tenantId: parsedInput.tenantId,
+      timeLogEditRestrictionEnabled: parsedInput.timeLogEditRestrictionEnabled,
+      timeLogEditWindowDays: parsedInput.timeLogEditWindowDays,
+    }
+  });
+
+  logAuditEvent('Tenant Work Management settings updated', {
+    actorUserId: ctx.userId,
+    tenantId: parsedInput.tenantId,
+    timeLogEditRestrictionEnabled: settings.timeLogEditRestrictionEnabled,
+    timeLogEditWindowDays: settings.timeLogEditWindowDays
+  });
+
+  return {
+    tenantId: settings.tenantId,
+    timeLogEditRestrictionEnabled: settings.timeLogEditRestrictionEnabled,
+    timeLogEditWindowDays: settings.timeLogEditWindowDays
+  };
 };
 
 export const getTenantHireNotificationSettings = async (
@@ -661,7 +710,9 @@ export const upsertTenantSettings = async (
       gstNumber: parsedInput.gstNumber ?? null,
       defaultTimezone: parsedInput.defaultTimezone,
       dateFormat: parsedInput.dateFormat,
-      timeFormat: parsedInput.timeFormat
+      timeFormat: parsedInput.timeFormat,
+      ...(parsedInput.timeLogEditRestrictionEnabled === undefined ? {} : { timeLogEditRestrictionEnabled: parsedInput.timeLogEditRestrictionEnabled }),
+      ...(parsedInput.timeLogEditWindowDays === undefined ? {} : { timeLogEditWindowDays: parsedInput.timeLogEditWindowDays })
     },
     create: {
       tenantId: parsedInput.tenantId,
@@ -711,7 +762,9 @@ export const upsertTenantSettings = async (
       gstNumber: parsedInput.gstNumber ?? null,
       defaultTimezone: parsedInput.defaultTimezone,
       dateFormat: parsedInput.dateFormat,
-      timeFormat: parsedInput.timeFormat
+      timeFormat: parsedInput.timeFormat,
+      timeLogEditRestrictionEnabled: parsedInput.timeLogEditRestrictionEnabled ?? settingsDefaults.timeLogEditRestrictionEnabled,
+      timeLogEditWindowDays: parsedInput.timeLogEditWindowDays ?? settingsDefaults.timeLogEditWindowDays
     }
   });
 
@@ -753,6 +806,8 @@ export const upsertTenantSettings = async (
     defaultTimezone: savedSettings.defaultTimezone,
     dateFormat: savedSettings.dateFormat,
     timeFormat: savedSettings.timeFormat,
+    timeLogEditRestrictionEnabled: savedSettings.timeLogEditRestrictionEnabled,
+    timeLogEditWindowDays: savedSettings.timeLogEditWindowDays,
     hireNotificationSettings: normalizeHireNotificationSettings(savedSettings.hireNotificationSettings),
     onboardingCompleted: savedSettings.onboardingCompleted
   };

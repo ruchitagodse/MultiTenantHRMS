@@ -1164,10 +1164,6 @@ const getSectionInteractionClass = (saving: boolean, isEditing = true) => {
     return 'pointer-events-none opacity-45 transition-opacity duration-150';
   }
 
-  if (!isEditing) {
-    return 'opacity-60 transition-opacity duration-150';
-  }
-
   return 'transition-opacity duration-150';
 };
 
@@ -4270,8 +4266,8 @@ function PersonalTab({
               <p className="section-label">Parent info</p>
               <div className="mt-3 grid gap-6 md:grid-cols-2">
                 <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-                  <p className="text-sm font-semibold text-slate-900">Father / guardian</p>
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <p className="text-base font-semibold text-slate-900">Father / guardian</p>
+                  <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                     Name
                     <input
                       value={form.parentGuardianName}
@@ -4287,7 +4283,7 @@ function PersonalTab({
                     placeholder="Enter national number"
                     hint="Use the guardian's own country code if it differs from the employee."
                   />
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                     Birth date
                     <FormattedDateInput
                       value={form.parentGuardianDateOfBirth}
@@ -4299,8 +4295,8 @@ function PersonalTab({
                   </label>
                 </div>
                 <div className="space-y-4 rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
-                  <p className="text-sm font-semibold text-slate-900">Mother / guardian</p>
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <p className="text-base font-semibold text-slate-900">Mother / guardian</p>
+                  <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                     Name
                     <input
                       value={form.secondParentGuardianName}
@@ -4318,7 +4314,7 @@ function PersonalTab({
                     placeholder="Enter national number"
                     hint="Add a second emergency family contact if needed."
                   />
-                  <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                     Birth date
                     <FormattedDateInput
                       value={form.secondParentGuardianDateOfBirth}
@@ -4337,7 +4333,7 @@ function PersonalTab({
             <div className="employee-detail-subcard">
               <p className="section-label">Marriage details</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                   Married
                   <select
                     value={form.maritalStatus}
@@ -4351,7 +4347,7 @@ function PersonalTab({
                 </label>
                 {form.maritalStatus === 'Yes' ? (
                   <>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                       Spouse name
                       <input
                         value={form.spouseName}
@@ -4367,7 +4363,7 @@ function PersonalTab({
                       placeholder="Enter national number"
                       hint="Stored in international format when provided."
                     />
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                       Spouse birth date
                       <FormattedDateInput
                         value={form.spouseDateOfBirth}
@@ -4377,7 +4373,7 @@ function PersonalTab({
                         className="control-input"
                       />
                     </label>
-                    <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                    <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                       Marriage anniversary date
                       <FormattedDateInput
                         value={form.marriageAnniversaryDate}
@@ -4397,7 +4393,7 @@ function PersonalTab({
             <div className="employee-detail-subcard">
               <p className="section-label">Medical history</p>
               <div className="mt-3 grid gap-4 md:grid-cols-2">
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                   Blood group
                   <input
                     value={form.bloodGroup}
@@ -4406,7 +4402,7 @@ function PersonalTab({
                     placeholder="e.g. O+"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)] md:col-span-2">
                   Chronic conditions
                   <textarea
                     value={form.medicalConditions}
@@ -4415,7 +4411,7 @@ function PersonalTab({
                     placeholder="e.g. Asthma, Hypertension"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                   Medical contact person name
                   <input
                     value={form.medicalContactPersonName}
@@ -4435,7 +4431,7 @@ function PersonalTab({
                   placeholder="Enter national number"
                   hint="This number is also stored in international format."
                 />
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)] md:col-span-2">
                   Allergies
                   <textarea
                     value={form.allergies}
@@ -4444,7 +4440,7 @@ function PersonalTab({
                     placeholder="e.g. Peanuts, Penicillin"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)] md:col-span-2">
                   Current medications or supplements
                   <textarea
                     value={form.currentMedicationsOrSupplements}
@@ -4455,7 +4451,7 @@ function PersonalTab({
                     placeholder="e.g. Multivitamin, daily blood pressure tablet"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)] md:col-span-2">
                   Past surgeries or major procedures
                   <textarea
                     value={form.pastSurgeriesOrProcedures}
@@ -4466,7 +4462,7 @@ function PersonalTab({
                     placeholder="Include procedure names and dates"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)] md:col-span-2">
                   Mental health history
                   <textarea
                     value={form.mentalHealthHistory}
@@ -4475,7 +4471,7 @@ function PersonalTab({
                     placeholder="e.g. Anxiety treatment in 2023"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)] md:col-span-2">
                   Immunization status
                   <textarea
                     value={form.immunizationStatus}
@@ -4484,7 +4480,7 @@ function PersonalTab({
                     placeholder="e.g. Vaccinations up to date, COVID booster pending"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                   Tobacco use
                   <select
                     value={form.tobaccoUse}
@@ -4496,7 +4492,7 @@ function PersonalTab({
                     <option value="Yes">Yes</option>
                   </select>
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                   Tobacco frequency / type
                   <input
                     value={form.tobaccoFrequencyType}
@@ -4507,7 +4503,7 @@ function PersonalTab({
                     placeholder="e.g. Occasionally, cigarettes"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                   Alcohol use
                   <select
                     value={form.alcoholUse}
@@ -4519,7 +4515,7 @@ function PersonalTab({
                     <option value="Yes">Yes</option>
                   </select>
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                   Alcohol frequency / quantity
                   <input
                     value={form.alcoholFrequencyQuantity}
@@ -4530,7 +4526,7 @@ function PersonalTab({
                     placeholder="e.g. Once a week, 2 drinks"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                   Exercise frequency
                   <select
                     value={form.exerciseFrequency}
@@ -4544,7 +4540,7 @@ function PersonalTab({
                     <option value="Rarely">Rarely</option>
                   </select>
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)] md:col-span-2">
                   Exercise routine details
                   <textarea
                     value={form.exerciseRoutineDetails}
@@ -4555,7 +4551,7 @@ function PersonalTab({
                     placeholder="e.g. Walking in the evening, gym on weekends"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                   Wake-up time
                   <input
                     type="time"
@@ -4564,7 +4560,7 @@ function PersonalTab({
                     className="control-input"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)]">
                   Sleeping time
                   <input
                     type="time"
@@ -4573,7 +4569,7 @@ function PersonalTab({
                     className="control-input"
                   />
                 </label>
-                <label className="grid gap-2 text-sm text-[color:var(--text-muted)] md:col-span-2">
+                <label className="grid gap-2 text-base text-[color:var(--text-muted)] md:col-span-2">
                   Medical notes
                   <textarea
                     value={form.medicalNotes}

@@ -14,6 +14,7 @@ It owns:
 - structured office and commute address settings
 - tax and registration identifiers
 - tenant display date/time format settings
+- tenant Work Management settings, including Time Log policy configuration
 - tenant-level onboarding-completion settings that belong to tenant configuration
 
 It does not own:
@@ -41,6 +42,8 @@ Tenant settings in v1 include:
 - structured office address and optional separate commute address
 - PAN and GST identifiers when provided
 - onboarding-completion settings needed by downstream modules
+- Work Management settings exposed under `Settings > Work Management`
+- Time Log settings, including whether employee editing is restricted and the edit window when restricted
 
 Settings explicitly deferred unless later approved:
 - advanced workflow automation
@@ -77,6 +80,8 @@ Minimum fields:
 - `date_format`
 - `time_format`
 - `onboarding_completed`
+- `work_management_time_log_edit_restriction_enabled`
+- `work_management_time_log_edit_window_days`
 - `created_at`
 - `updated_at`
 
@@ -89,6 +94,8 @@ Required behaviors:
 - `getBrandingForTenant(tenantId)`
 - `setTenantLogoUrl(input, ctx)`
 - `clearTenantLogoUrl(tenantId, ctx)`
+- effective Work Management / Time Log settings are returned by `getTenantSettings(tenantId, ctx)`
+- Work Management / Time Log settings are updated through the tenant settings update contract
 
 HTTP surfaces implemented:
 - `GET /api/tenant/settings`
@@ -99,10 +106,12 @@ HTTP surfaces implemented:
 - `DELETE /api/tenant/settings/logo`
 - `GET /api/tenant/settings/exit-documents`
 - `PUT /api/tenant/settings/exit-documents`
+- `PUT /api/tenant/settings/work-management`
 
 Tenant admin UI surfaces implemented:
 - `/app/settings/company`
 - legacy compatibility route `/app/settings/organization`
+- `/app/settings/work-management`
 
 Rules:
 - tenant-scoped access only
@@ -116,12 +125,19 @@ Rules:
 - branding changes must remain tenant-scoped
 - onboarding completion can only be marked when minimum tenant setup requirements are met
 - minimum onboarding setup requires legal company name, industry, company size, office address, administrator mobile number, timezone, date format, and time format
+- the tenant-admin settings UI exposes Work Management settings under `Settings > Work Management > Time Log`
+- the Time Log employee edit window is an integer number of tenant-local calendar days from `0` through `365`
+- the default Time Log employee edit window is `1` calendar day
+- when restriction is disabled, employees can edit or delete their own time logs without a time limit
+- when restriction is enabled, `0` means employees cannot edit or delete a time log after creation
+- Time Log settings are tenant-scoped and do not change the ownership or attribution of existing time logs
 - timezone values must be valid IANA timezone identifiers
 - date format controls the visible format of every tenant-facing date input through the shared `FormattedDateInput` component
 - the configured display format does not change the persisted or submitted ISO date value (`YYYY-MM-DD`)
 - brand colors must be valid hexadecimal colors
 - PAN and GST values must pass their respective format validation when supplied
 - uploaded logos must remain under the tenant-scoped branding storage path and be limited to approved image types and size
+- changing the Time Log policy does not silently rewrite the policy of existing time logs; each time log uses the effective policy captured when it was created
 - marking settings onboarding complete must not replace platform-admin ownership of tenant lifecycle activation
 - timezone setting here is the future source for tenant-local display and domain logic, but downstream timezone-dependent modules must still define exact usage
 
@@ -131,6 +147,7 @@ Rules:
 - invalid timezone value -> validation error
 - invalid date/time format -> validation error
 - invalid tax identifier or brand color -> validation error
+- invalid Time Log restriction or edit window -> validation error
 - invalid logo type, size, or storage path -> validation error
 - unauthorized update attempt -> forbidden
 

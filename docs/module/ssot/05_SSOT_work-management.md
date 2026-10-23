@@ -80,8 +80,11 @@ The tenant timezone is the source of truth for date-only comparisons and display
 - In ESS project creation, the logged-in line manager is an owner option, not a project-member checkbox option; selecting a direct report automatically adds the line manager through the reporting chain.
 - Existing task visibility, status, review, and archive permissions remain unchanged.
 - Each time log remains owned by the employee and membership that originally created it. Reassigning a task never transfers, rewrites, or attributes historical time to the new assignee.
-- The original time-log owner and a tenant administrator may edit or delete that time log. The current task assignee may view historical logs and may create a new log for themselves, but may not edit or delete another employee's log.
-- A time log may be edited or deleted only on the calendar day after its original `createdAt` date. For example, a log entered at any time on 8 October remains editable throughout 9 October and becomes locked at the start of 10 October. The work date (`logDate`) does not affect this deadline, and editing a time log never restarts the window. This rule applies to both the employee owner and tenant administrators; new time-log creation is governed separately.
+- The original time-log owner may edit or delete that time log while it is within the tenant's configured employee edit window. The current task assignee may view historical logs and may create a new log for themselves, but may not edit or delete another employee's log.
+- The tenant administrator configures under `Settings > Work Management > Time Log` whether employee time-log editing is restricted. When restricted, the edit window is an integer from `0` through `365` tenant-local calendar days. The default is restriction enabled with a `1` calendar-day window.
+- The edit window is based on the original `createdAt` timestamp, interpreted using the tenant's configured timezone. The work date (`logDate`) does not affect this deadline, and editing a time log never restarts the window. For example, with a one-day window, a log entered on 8 October remains editable throughout 9 October and becomes locked at the start of 10 October in the tenant timezone.
+- Each time log captures the effective edit-window day value at creation. Later tenant policy changes apply to newly created logs and do not silently reopen or relock existing logs. Disabling restriction applies to new logs; existing logs retain their captured window.
+- New time-log creation is governed separately from the employee edit/delete window.
 - Archived tasks and their time logs are excluded from work-management views and totals. Because archived tasks are no longer shown, their time logs cannot be edited or deleted from work management.
 - Date fields must not alter task visibility or mutation authorization.
 - Bucket status changes are available to permitted project members, project managers, and tenant administrators according to the bucket rules above.
@@ -112,6 +115,8 @@ UI requirements:
 - date filters expose a Start date and End date range without changing the meaning of quick due/overdue filters
 - End date remains disabled until Start date is selected; clearing Start date clears End date
 - time-log history shows the employee who created each entry
+- tenant settings expose a Work Management > Time Log tab with restriction enabled/disabled and the employee edit window
+- locked employee actions are represented by server-resolved time-log permissions; the client must not calculate editability as an authorization rule
 - task details may show all time-log history, but employee summaries and activity rings must use the original time-log employee
 - tenant and manager task tables show Current assignee separately from Logged by; when historical logs belong to a previous assignee, the row identifies the task as reassigned and keeps each employee's time separate
 
@@ -170,6 +175,13 @@ Workspace revalidation is targeted refetching; it is not a replacement for serve
 
 Add nullable `start_date` and `estimated_minutes` to `WorkTask`.
 
+For the configurable Time Log policy:
+
+- add a non-null `edit_window_days` snapshot field to `WorkTimeLog`, defaulting existing and new records to `1`
+- add the tenant-level Time Log settings with restriction enabled by default and a default `1` edit-window day
+- existing time logs retain the one-day behavior after migration; later tenant policy changes affect only newly created logs
+- no existing time log ownership, `createdAt`, `logDate`, totals, or activity history is rewritten by the migration
+
 - No destructive rename of `due_date` is required.
 - Existing tasks retain their current due dates and receive no inferred start date by default.
 - A future approved backfill may use task creation date, but that is outside this update.
@@ -203,6 +215,9 @@ Tests must cover:
 - Today, Overdue, and Today / Overdue count/list parity
 - reassignment preserves historical time-log employee ownership
 - original logger, current assignee, and tenant-admin time-log edit/delete permissions
+- tenant-configured employee edit window from `0` through `365` calendar days
+- time-log edit-window policy snapshot at creation
+- restriction enabled/disabled behavior
 - Work log mode filters by logged-by employee and inclusive log-date range
 - Task active date mode filters by assigned employee while calculating only that assignee's logged time
 - Activity Ring totals remain employee-specific after task reassignment
