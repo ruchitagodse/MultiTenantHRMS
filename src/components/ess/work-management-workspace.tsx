@@ -600,7 +600,7 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
             clientLabel,
             labelize(task.status),
             formatDate(entry.logDate),
-            entry.minutesSpent,
+            String(entry.minutesSpent),
             labelize(task.priority),
             task.assignee.displayName,
             workspace.currentEmployee.displayName,
