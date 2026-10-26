@@ -9,6 +9,28 @@ type FormattedWorkSchedule = ReturnType<typeof formatWorkSchedule>;
 type FormattedWorkScheduleDay = FormattedWorkScheduleInput['days'][number];
 type PayrollAttendanceDayRecord = Parameters<typeof payrollManagementUtils.getPayrollAttendanceDayValue>[0];
 
+describe('payrollManagementUtils.getSalaryRevisionDates', () => {
+  it('closes the previous assignment on month end and starts the revision the next day', () => {
+    const result = payrollManagementUtils.getSalaryRevisionDates('2026-06');
+
+    expect(result.previousEffectiveTo.toISOString()).toBe('2026-06-30T00:00:00.000Z');
+    expect(result.newEffectiveFrom.toISOString()).toBe('2026-07-01T00:00:00.000Z');
+  });
+
+  it('handles December to January rollover', () => {
+    const result = payrollManagementUtils.getSalaryRevisionDates('2026-12');
+
+    expect(result.previousEffectiveTo.toISOString()).toBe('2026-12-31T00:00:00.000Z');
+    expect(result.newEffectiveFrom.toISOString()).toBe('2027-01-01T00:00:00.000Z');
+  });
+
+  it('rejects malformed ending months', () => {
+    expect(() => payrollManagementUtils.getSalaryRevisionDates('2026-13')).toThrow(
+      'Effective ending month must use YYYY-MM format'
+    );
+  });
+});
+
 describe('payroll attendance checkout validation', () => {
   it('allows completed and unmarked attendance', () => {
     expect(() => { payrollManagementUtils.ensurePayrollAttendanceSessionsClosed([

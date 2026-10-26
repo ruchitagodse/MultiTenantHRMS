@@ -25,6 +25,7 @@
     "assets:owners:map": "node --env-file=.env scripts/map-asset-owners.mjs",
     "assets:owners:prepare": "node scripts/prepare-asset-owner-overrides.mjs",
     "assets:owners:apply": "node --env-file=.env scripts/apply-asset-allocations-from-mapping.mjs",
+    "attendance:mark-month": "node --env-file=.env scripts/mark-attendance.mjs",
     "scrum:backfill-sprint-points": "node --env-file=.env scripts/backfill-scrum-sprint-points.mjs",
     "employees:backfill-status": "node --env-file=.env scripts/backfill-employee-status.mjs",
     "employees:backfill-office-id": "node --env-file=.env scripts/backfill-employee-office-id.mjs",

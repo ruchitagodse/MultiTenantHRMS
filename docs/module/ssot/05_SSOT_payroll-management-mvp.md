@@ -123,6 +123,8 @@ Minimum `employee_salary_assignments` fields:
 - `monthly_ctc` (optional)
 - `monthly_gross`
 - `is_active`
+- `supersedes_assignment_id` (optional; required for salary revision rows)
+- `band_snapshot_json` (optional immutable band reference snapshot)
 - `created_at`
 - `updated_at`
 
@@ -206,6 +208,7 @@ Required behaviors:
 - `updateSalaryStructure(input, ctx)`
 - `assignEmployeeSalaryStructure(input, ctx)`
 - `updateEmployeeSalaryAssignment(input, ctx)`
+- `reviseEmployeeSalaryAssignment(input, ctx)`
 - `deleteEmployeeSalaryAssignment(assignmentId, ctx)`
 - `capturePayrollInput(input, ctx)`
 - `deletePayrollInput(inputId, ctx)`
@@ -231,6 +234,7 @@ Required tenant API surfaces:
 - `PATCH /api/tenant/payroll/salary-structures/[structureId]`
 - `POST /api/tenant/payroll/salary-assignments`
 - `PATCH /api/tenant/payroll/salary-assignments/[assignmentId]`
+- `POST /api/tenant/payroll/salary-assignments/[assignmentId]/revise`
 - `DELETE /api/tenant/payroll/salary-assignments/[assignmentId]`
 - `POST /api/tenant/payroll/inputs`
 - `DELETE /api/tenant/payroll/inputs`
@@ -315,6 +319,12 @@ Recommended route direction in MVP:
 - payroll must consume employee source data from the employees module, not duplicate employee identity
 - payroll must consume summarized attendance/leave/LOP inputs, not directly depend on raw attendance session math during final calculation
 - salary structures must be effective-dated through employee salary assignments
+- an initial salary assignment may start on any valid business date
+- a salary revision must preserve the previous assignment row, link to it through `supersedes_assignment_id`, close it on the selected month end, and start on the first day of the following month
+- a salary revision must start exactly one calendar day after the assignment it supersedes ends
+- assignments that have ended or participate in a revision chain are immutable history and cannot be edited or deleted through the payroll assignment APIs
+- active salary-assignment date ranges for the same employee must never overlap; assignment mutations serialize per tenant and employee with a PostgreSQL transaction advisory lock and repeat the overlap check inside that transaction
+- salary revisions may retain a frozen band snapshot for historical display, but employee bands remain a separate reference module and do not become payroll calculation authority
 - payroll periods must be uniquely identifiable by tenant + month + year
 - a finalized payroll period must be treated as locked in MVP
 - source changes after finalization must not silently mutate finalized payroll results

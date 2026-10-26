@@ -873,6 +873,8 @@ type PayrollAssignment = {
   monthlyGross: number;
   monthlyCtc: number | null;
   isActive: boolean;
+  supersedesAssignmentId: string | null;
+  bandSnapshot: PayrollBandSnapshot | null;
   recurringInputValues: Array<{
     id: string;
     salaryComponentId: string;
@@ -905,6 +907,16 @@ type PayrollAssignment = {
       };
     }>;
   } | null;
+};
+
+type PayrollBandSnapshot = {
+  id: string;
+  code: string;
+  name: string;
+  gradeCode: string | null;
+  gradeName: string | null;
+  minSalary: number | null;
+  maxSalary: number | null;
 };
 
 type PayrollStructureOption = {
@@ -940,6 +952,38 @@ type PayrollAssignmentForm = {
   monthlyGross: string;
   monthlyCtc: string;
   recurringInputValues: Record<string, string>;
+};
+
+type PayrollRevisionPayload = {
+  effectiveEndMonth: string;
+  salaryStructureId: string;
+  employeeBandId: string | null;
+  monthlyGross: number;
+  monthlyCtc: number | null;
+  recurringInputValues: Array<{
+    salaryComponentId: string;
+    amount: number;
+  }>;
+};
+
+type PayrollRevisionForm = {
+  salaryStructureId: string;
+  employeeBandId: string;
+  monthlyGross: string;
+  monthlyCtc: string;
+  recurringInputValues: Record<string, string>;
+};
+
+const getSalaryRevisionStartDate = (effectiveEndMonth: string) => {
+  const match = /^(\d{4})-(\d{2})$/.exec(effectiveEndMonth);
+
+  if (!match) {
+    return '';
+  }
+
+  return new Date(Date.UTC(Number(match[1]), Number(match[2]), 1))
+    .toISOString()
+    .slice(0, 10);
 };
 
 type TabState = {
@@ -1479,6 +1523,8 @@ export function EmployeeDetail({
   const [documentRemovedAttachmentIds, setDocumentRemovedAttachmentIds] = useState<string[]>([]);
   const [payrollAssignments, setPayrollAssignments] = useState<PayrollAssignment[]>([]);
   const [payrollStructures, setPayrollStructures] = useState<PayrollStructureOption[]>([]);
+  const [payrollBands, setPayrollBands] = useState<PayrollBandSnapshot[]>([]);
+  const [currentPayrollBand, setCurrentPayrollBand] = useState<PayrollBandSnapshot | null>(null);
   const [legacyPayslips, setLegacyPayslips] = useState<EmployeePayslip[]>([]);
   const [generatedPayslips, setGeneratedPayslips] = useState<GeneratedPayrollPayslip[]>([]);
   const [payslipProfile, setPayslipProfile] = useState<GeneratedPayslipProfile | null>(null);
@@ -1611,6 +1657,8 @@ export function EmployeeDetail({
           const response = await requestJson<{
             assignments: PayrollAssignment[];
             salaryStructures: PayrollStructureOption[];
+            employeeBands: PayrollBandSnapshot[];
+            currentEmployeeBand: PayrollBandSnapshot | null;
             legacyPayslips: EmployeePayslip[];
             generatedPayslips: GeneratedPayrollPayslip[];
             payslipProfile: GeneratedPayslipProfile;
@@ -1619,6 +1667,8 @@ export function EmployeeDetail({
           );
           setPayrollAssignments(response.assignments);
           setPayrollStructures(response.salaryStructures);
+          setPayrollBands(response.employeeBands);
+          setCurrentPayrollBand(response.currentEmployeeBand);
           setLegacyPayslips(response.legacyPayslips);
           setGeneratedPayslips(response.generatedPayslips);
           setPayslipProfile(response.payslipProfile);
@@ -2679,6 +2729,47 @@ export function EmployeeDetail({
     isHistoricalRecord
   ]);
 
+  const revisePayrollAssignment = useCallback(
+    (assignment: PayrollAssignment, payload: PayrollRevisionPayload) => {
+      if (isHistoricalRecord) {
+        blockHistoricalMutation('payroll');
+        return;
+      }
+
+      updateTabState('payroll', { error: null });
+      setStatusMessage(null);
+      setSavingSection('payroll');
+
+      startTransition(async () => {
+        try {
+          await requestJson<{ assignment: PayrollAssignment }>(
+            `/api/tenant/payroll/salary-assignments/${assignment.id}/revise`,
+            {
+              method: 'POST',
+              body: JSON.stringify(payload)
+            }
+          );
+          setStatusMessage('Salary revision created and the previous assignment was preserved.');
+          finishEditingTab('payroll');
+          await loadTab('payroll', true);
+        } catch (error) {
+          updateTabState('payroll', {
+            error: error instanceof Error ? error.message : 'Unable to revise salary assignment'
+          });
+        } finally {
+          setSavingSection(null);
+        }
+      });
+    },
+    [
+      blockHistoricalMutation,
+      finishEditingTab,
+      isHistoricalRecord,
+      loadTab,
+      updateTabState
+    ]
+  );
+
   const deletePayrollAssignment = useCallback(
     (assignment: PayrollAssignment) => {
       if (isHistoricalRecord) {
@@ -3438,6 +3529,8 @@ export function EmployeeDetail({
           generatedPayslips={generatedPayslips}
           payslipProfile={payslipProfile}
           salaryStructures={payrollStructures}
+          employeeBands={payrollBands}
+          currentPayrollBand={currentPayrollBand}
           legacyPayslips={legacyPayslips}
           form={payrollForm}
           editingAssignmentId={payrollEditingAssignmentId}
@@ -3464,6 +3557,7 @@ export function EmployeeDetail({
           }}
           onStartEdit={startPayrollEditing}
           onEditAssignment={editPayrollAssignment}
+          onReviseAssignment={revisePayrollAssignment}
           onCancelEdit={() => { void cancelEditingTab('payroll'); }}
           onSave={() => {
             confirmAction({
@@ -6542,6 +6636,8 @@ type PayrollTabProps = {
   generatedPayslips: GeneratedPayrollPayslip[];
   payslipProfile: GeneratedPayslipProfile | null;
   salaryStructures: PayrollStructureOption[];
+  employeeBands: PayrollBandSnapshot[];
+  currentPayrollBand: PayrollBandSnapshot | null;
   legacyPayslips: EmployeePayslip[];
   expandedGeneratedPayslipId: string | null;
   editingAssignmentId: string | null;
@@ -6550,6 +6646,7 @@ type PayrollTabProps = {
   onChange: (patch: Partial<PayrollAssignmentForm>) => void;
   onStartEdit: () => void;
   onEditAssignment: (assignment: PayrollAssignment) => void;
+  onReviseAssignment: (assignment: PayrollAssignment, payload: PayrollRevisionPayload) => void;
   onCancelEdit: () => void;
   onSave: () => void;
   onDeleteAssignment: (assignment: PayrollAssignment) => void;
@@ -6563,6 +6660,8 @@ function PayrollTab({
   generatedPayslips,
   payslipProfile,
   salaryStructures,
+  employeeBands,
+  currentPayrollBand,
   legacyPayslips,
   expandedGeneratedPayslipId,
   editingAssignmentId,
@@ -6571,6 +6670,7 @@ function PayrollTab({
   onChange,
   onStartEdit,
   onEditAssignment,
+  onReviseAssignment,
   onCancelEdit,
   onSave,
   onDeleteAssignment,
@@ -6621,6 +6721,91 @@ function PayrollTab({
   const selectedStructurePreviewDifference = previewSalaryAmount - selectedStructurePreviewTotal;
   const [showDraftPayslipPreview, setShowDraftPayslipPreview] = useState(false);
   const [isDrawerExpanded, setIsDrawerExpanded] = useState(false);
+  const [revisionTarget, setRevisionTarget] = useState<PayrollAssignment | null>(null);
+  const [isRevisionDrawerExpanded, setIsRevisionDrawerExpanded] = useState(false);
+  const [showRevisionPayslipPreview, setShowRevisionPayslipPreview] = useState(false);
+  const [revisionEndMonth, setRevisionEndMonth] = useState(new Date().toISOString().slice(0, 7));
+  const [revisionForm, setRevisionForm] = useState<PayrollRevisionForm>({
+    salaryStructureId: '',
+    employeeBandId: '',
+    monthlyGross: '',
+    monthlyCtc: '',
+    recurringInputValues: {}
+  });
+  const revisionStructure =
+    salaryStructures.find((structure) => structure.id === revisionForm.salaryStructureId) ?? null;
+  const revisionRecurringComponents =
+    revisionStructure?.components.filter(
+      (component) =>
+        component.salaryComponent.calculationMode === 'input_based' &&
+        component.salaryComponent.inputBehavior === 'employee_recurring'
+    ) ?? [];
+  const revisionEffectiveFrom = getSalaryRevisionStartDate(revisionEndMonth);
+  const revisionPreviewSalaryAmount = Number(revisionForm.monthlyGross || 0) || 0;
+  const revisionStructurePreviewRows = revisionStructure
+    ? [...revisionStructure.components]
+        .sort((left, right) => left.sortOrder - right.sortOrder)
+        .map((component) => {
+          const configuredValue = component.amountOrPercent || 0;
+          const recurringValue =
+            component.salaryComponent.calculationMode === 'input_based' &&
+            component.salaryComponent.inputBehavior === 'employee_recurring'
+              ? Number(revisionForm.recurringInputValues[component.salaryComponent.id] ?? 0) || 0
+              : null;
+          const previewAmount =
+            recurringValue !== null
+              ? recurringValue
+              : component.valueMode === 'amount'
+                ? configuredValue
+                : revisionPreviewSalaryAmount > 0
+                  ? revisionPreviewSalaryAmount * (configuredValue / 100)
+                  : 0;
+
+          return {
+            component,
+            configuredValue,
+            previewAmount
+          };
+        })
+    : [];
+  const revisionPreviewTotal = revisionStructurePreviewRows.reduce(
+    (total, row) =>
+      total +
+      (row.component.salaryComponent.componentType === 'deduction'
+        ? -row.previewAmount
+        : row.previewAmount),
+    0
+  );
+  const revisionPreviewDifference = revisionPreviewSalaryAmount - revisionPreviewTotal;
+  const revisionDraftPayslipLines: GeneratedPayslipLine[] = revisionStructurePreviewRows.map(
+    ({ component, previewAmount }) => ({
+      componentId: component.salaryComponent.id,
+      componentName: component.salaryComponent.name,
+      componentCode: component.salaryComponent.code,
+      componentType: component.salaryComponent.componentType,
+      monthlyAmount: previewAmount,
+      plannedAmount: previewAmount,
+      creditedAmount: previewAmount
+    })
+  );
+  const revisionDraftGrossEarnings = revisionDraftPayslipLines
+    .filter((line) => line.componentType === 'earning')
+    .reduce((total, line) => total + line.creditedAmount, 0);
+  const revisionDraftTotalDeductions = revisionDraftPayslipLines
+    .filter((line) => line.componentType === 'deduction')
+    .reduce((total, line) => total + line.creditedAmount, 0);
+  const revisionDraftNetPay = revisionDraftGrossEarnings - revisionDraftTotalDeductions;
+  const parsedRevisionEffectiveDate = revisionEffectiveFrom
+    ? new Date(`${revisionEffectiveFrom}T00:00:00`)
+    : null;
+  const revisionDraftPayMonth =
+    parsedRevisionEffectiveDate && !Number.isNaN(parsedRevisionEffectiveDate.getTime())
+      ? parsedRevisionEffectiveDate.getMonth() + 1
+      : new Date().getMonth() + 1;
+  const revisionDraftPayYear =
+    parsedRevisionEffectiveDate && !Number.isNaN(parsedRevisionEffectiveDate.getTime())
+      ? parsedRevisionEffectiveDate.getFullYear()
+      : new Date().getFullYear();
   const draftPayslipLines: GeneratedPayslipLine[] = selectedStructurePreviewRows.map(
     ({ component, previewAmount }) => ({
       componentId: component.salaryComponent.id,
@@ -6704,7 +6889,7 @@ function PayrollTab({
                 </div>
               </div>
 
-              <div className="mt-6 space-y-3">
+              <div className="relative z-20 mt-6 space-y-3">
                 <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4">
                   <div className="mb-4 flex items-center justify-between gap-3">
                     <h3 className="text-base font-semibold text-slate-900">Salary assignment history</h3>
@@ -6740,6 +6925,14 @@ function PayrollTab({
                           <div className="mt-2 text-sm text-[color:var(--text-muted)]">
                             CTC: {assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
                           </div>
+                          {assignment.bandSnapshot ? (
+                            <div className="mt-1 text-sm text-[color:var(--text-muted)]">
+                              Band: {assignment.bandSnapshot.code} - {assignment.bandSnapshot.name}
+                              {assignment.bandSnapshot.gradeName
+                                ? ` (${assignment.bandSnapshot.gradeName})`
+                                : ''}
+                            </div>
+                          ) : null}
                           {assignment.recurringInputValues.length > 0 ? (
                             <div className="mt-3 rounded-2xl border border-dashed border-[color:var(--border)] bg-slate-50/70 p-3 text-sm text-[color:var(--text-muted)]">
                               <p className="font-medium text-slate-800">Recurring values</p>
@@ -6784,28 +6977,75 @@ function PayrollTab({
                               </div>
                             </div>
                           ) : null}
-                          <div className="mt-3 flex justify-end">
-                            <button
-                              type="button"
-                              className="btn-secondary mr-3"
-                              disabled={saving}
-                              onClick={() => {
-                                onEditAssignment(assignment);
-                              }}
-                            >
-                              Edit
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-secondary"
-                              disabled={saving}
-                              onClick={() => {
-                                onDeleteAssignment(assignment);
-                              }}
-                            >
-                              Delete
-                            </button>
-                          </div>
+                          {assignment.isActive && assignment.effectiveTo === null ? (
+                            <div className="mt-3 flex justify-end">
+                              {isEditing ? (
+                                <button
+                                  type="button"
+                                  className="btn-secondary mr-3"
+                                  disabled={saving}
+                                  onClick={() => {
+                                    onEditAssignment(assignment);
+                                  }}
+                                >
+                                  Edit
+                                </button>
+                              ) : null}
+                              <button
+                                type="button"
+                                className="btn-secondary mr-3"
+                                disabled={saving}
+                                onClick={() => {
+                                  const assignmentStartMonth = assignment.effectiveFrom.slice(0, 7);
+                                  const currentMonth = new Date().toISOString().slice(0, 7);
+                                  const defaultEndMonth =
+                                    assignmentStartMonth > currentMonth ? assignmentStartMonth : currentMonth;
+                                  const currentBandId = assignment.bandSnapshot?.id ?? '';
+                                  const selectableCurrentBandId = employeeBands.some(
+                                    (band) => band.id === currentPayrollBand?.id
+                                  )
+                                    ? currentPayrollBand?.id ?? ''
+                                    : '';
+
+                                  setRevisionTarget(assignment);
+                                  setIsRevisionDrawerExpanded(false);
+                                  setShowRevisionPayslipPreview(false);
+                                  setRevisionEndMonth(defaultEndMonth);
+                                  setRevisionForm({
+                                    salaryStructureId: assignment.salaryStructureId,
+                                    employeeBandId: employeeBands.some((band) => band.id === currentBandId)
+                                      ? currentBandId
+                                      : assignment.bandSnapshot
+                                        ? ''
+                                        : selectableCurrentBandId,
+                                    monthlyGross: String(assignment.monthlyGross),
+                                    monthlyCtc: assignment.monthlyCtc?.toString() ?? '',
+                                    recurringInputValues: assignment.recurringInputValues.reduce<Record<string, string>>(
+                                      (values, value) => {
+                                        values[value.salaryComponentId] = String(Math.abs(value.amount));
+                                        return values;
+                                      },
+                                      {}
+                                    )
+                                  });
+                                }}
+                              >
+                                Revise Salary
+                              </button>
+                              {isEditing && assignment.supersedesAssignmentId === null ? (
+                                <button
+                                  type="button"
+                                  className="btn-secondary"
+                                  disabled={saving}
+                                  onClick={() => {
+                                    onDeleteAssignment(assignment);
+                                  }}
+                                >
+                                  Delete
+                                </button>
+                              ) : null}
+                            </div>
+                          ) : null}
                         </div>
                       ))}
                     </div>
@@ -7279,6 +7519,422 @@ function PayrollTab({
                     Cancel
                   </button>
                 </div>
+              </div>
+            </aside>
+          </>
+        ) : null}
+
+        {revisionTarget ? (
+          <>
+            <button
+              type="button"
+              aria-label="Close salary revision drawer"
+              className="app-drawer-backdrop"
+              onClick={() => {
+                setRevisionTarget(null);
+              }}
+            />
+            <aside
+              className={`app-drawer-panel ${isRevisionDrawerExpanded ? 'sm:max-w-6xl' : ''}`}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Salary revision form"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="section-label">Salary revision</p>
+                  <h2 className="mt-2 text-2xl font-semibold tracking-tight text-slate-900">
+                    Create the next salary assignment
+                  </h2>
+                  <p className="mt-3 text-sm leading-7 text-[color:var(--text-muted)]">
+                    The current row will be preserved and closed at the selected month end.
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsRevisionDrawerExpanded((current) => !current);
+                    }}
+                    aria-expanded={isRevisionDrawerExpanded}
+                    aria-label={isRevisionDrawerExpanded ? 'Collapse salary revision drawer' : 'Expand salary revision drawer'}
+                    title={isRevisionDrawerExpanded ? 'Collapse drawer' : 'Expand drawer'}
+                    className="btn-secondary !rounded-full !p-2"
+                  >
+                    {isRevisionDrawerExpanded ? (
+                      <ChevronRight aria-hidden="true" className="h-5 w-5" />
+                    ) : (
+                      <ChevronLeft aria-hidden="true" className="h-5 w-5" />
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary !rounded-full !px-4 !py-2"
+                    disabled={saving}
+                    onClick={() => {
+                      setRevisionTarget(null);
+                    }}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-6 grid gap-4 rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-slate-50/70 p-4 md:grid-cols-3">
+                <div>
+                  <p className="text-xs uppercase tracking-[0.16em] text-[color:var(--text-soft)]">Current period</p>
+                  <p className="mt-2 text-sm font-semibold text-slate-900">
+                    {revisionTarget.effectiveFrom} onward
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-[0.16em] text-[color:var(--text-soft)]">Current gross</p>
+                  <p className="mt-2 text-sm font-semibold text-slate-900">
+                    {revisionTarget.monthlyGross.toFixed(2)}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs uppercase tracking-[0.16em] text-[color:var(--text-soft)]">Current structure</p>
+                  <p className="mt-2 text-sm font-semibold text-slate-900">
+                    {revisionTarget.salaryStructure?.name ?? 'Unknown structure'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-6 grid gap-4 md:grid-cols-2">
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Current salary ending month
+                  <input
+                    type="month"
+                    value={revisionEndMonth}
+                    min={revisionTarget.effectiveFrom.slice(0, 7)}
+                    onChange={(event) => {
+                      setRevisionEndMonth(event.target.value);
+                    }}
+                    className="control-input"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  New salary effective from
+                  <input
+                    type="text"
+                    value={revisionEffectiveFrom}
+                    disabled
+                    className="control-input disabled:bg-slate-100"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Salary structure
+                  <select
+                    value={revisionForm.salaryStructureId}
+                    onChange={(event) => {
+                      const salaryStructureId = event.target.value;
+                      const nextStructure =
+                        salaryStructures.find((structure) => structure.id === salaryStructureId) ?? null;
+                      const recurringInputValues: Record<string, string> = {};
+
+                      nextStructure?.components
+                        .filter(
+                          (component) =>
+                            component.salaryComponent.calculationMode === 'input_based' &&
+                            component.salaryComponent.inputBehavior === 'employee_recurring'
+                        )
+                        .forEach((component) => {
+                          recurringInputValues[component.salaryComponent.id] =
+                            revisionForm.recurringInputValues[component.salaryComponent.id] ?? '';
+                        });
+
+                      setRevisionForm((current) => ({
+                        ...current,
+                        salaryStructureId,
+                        recurringInputValues
+                      }));
+                    }}
+                    className="control-input"
+                  >
+                    <option value="">Select structure</option>
+                    {salaryStructures.map((structure) => (
+                      <option key={structure.id} value={structure.id}>{structure.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Band snapshot
+                  <select
+                    value={revisionForm.employeeBandId}
+                    onChange={(event) => {
+                      setRevisionForm((current) => ({ ...current, employeeBandId: event.target.value }));
+                    }}
+                    className="control-input"
+                  >
+                    <option value="">
+                      {revisionTarget.bandSnapshot
+                        ? `Keep stored snapshot: ${revisionTarget.bandSnapshot.code} - ${revisionTarget.bandSnapshot.name}`
+                        : 'No stored band snapshot'}
+                    </option>
+                    {employeeBands.map((band) => (
+                      <option key={band.id} value={band.id}>
+                        {band.code} - {band.name}
+                        {band.id === currentPayrollBand?.id ? ' (current employee band)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="space-y-1 rounded-[var(--radius-md)] bg-slate-50 px-3 py-2 text-xs leading-5 text-[color:var(--text-muted)]">
+                    <p>
+                      Stored on current salary:{' '}
+                      {revisionTarget.bandSnapshot
+                        ? `${revisionTarget.bandSnapshot.code} - ${revisionTarget.bandSnapshot.name}`
+                        : 'No snapshot stored'}
+                    </p>
+                    <p>
+                      Employee&apos;s current band:{' '}
+                      {currentPayrollBand
+                        ? `${currentPayrollBand.code} - ${currentPayrollBand.name}${
+                            currentPayrollBand.gradeName
+                              ? ` (${currentPayrollBand.gradeName})`
+                              : ''
+                          }`
+                        : 'Not assigned'}
+                    </p>
+                  </div>
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Monthly gross
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={revisionForm.monthlyGross}
+                    onChange={(event) => {
+                      setRevisionForm((current) => ({ ...current, monthlyGross: event.target.value }));
+                    }}
+                    className="control-input control-input-no-spin"
+                  />
+                </label>
+                <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                  Monthly CTC
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={revisionForm.monthlyCtc}
+                    onChange={(event) => {
+                      setRevisionForm((current) => ({ ...current, monthlyCtc: event.target.value }));
+                    }}
+                    className="control-input control-input-no-spin"
+                  />
+                </label>
+              </div>
+
+              {revisionRecurringComponents.length > 0 ? (
+                <div className="mt-6 rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] p-4">
+                  <p className="text-sm font-semibold text-slate-900">Recurring assignment values</p>
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">
+                    {revisionRecurringComponents.map((component) => (
+                      <label key={component.salaryComponent.id} className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        {component.salaryComponent.code} - {component.salaryComponent.name}
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={revisionForm.recurringInputValues[component.salaryComponent.id] ?? ''}
+                          onChange={(event) => {
+                            setRevisionForm((current) => ({
+                              ...current,
+                              recurringInputValues: {
+                                ...current.recurringInputValues,
+                                [component.salaryComponent.id]: event.target.value
+                              }
+                            }));
+                          }}
+                          className="control-input control-input-no-spin"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {revisionStructurePreviewRows.length > 0 ? (
+                <div className="mt-6 rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-white p-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-semibold text-slate-900">Selected components preview</p>
+                      <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                        Preview amounts use the revised gross and the recurring values entered above.
+                      </p>
+                    </div>
+                    <span className="status-pill-brand">
+                      {revisionStructurePreviewRows.length} selected
+                    </span>
+                  </div>
+
+                  <div className="table-shell mt-4 overflow-x-auto">
+                    <table className="min-w-full text-sm">
+                      <thead className="bg-slate-50 text-left text-slate-600">
+                        <tr>
+                          <th className="px-4 py-3 font-semibold">Order</th>
+                          <th className="px-4 py-3 font-semibold">Component</th>
+                          <th className="px-4 py-3 font-semibold">Mode</th>
+                          <th className="px-4 py-3 font-semibold">Structure value</th>
+                          <th className="px-4 py-3 font-semibold">Preview amount</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {revisionStructurePreviewRows.map(({ component, configuredValue, previewAmount }) => (
+                          <tr key={component.id} className="border-t border-[color:var(--border)]">
+                            <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                              {component.sortOrder}
+                            </td>
+                            <td className="px-4 py-4">
+                              <div className="font-medium text-slate-900">{component.salaryComponent.name}</div>
+                              <div className="text-xs uppercase tracking-[0.16em] text-[color:var(--text-soft)]">
+                                {component.salaryComponent.code}
+                              </div>
+                            </td>
+                            <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                              {component.salaryComponent.calculationMode}
+                              {component.salaryComponent.calculationMode === 'input_based' &&
+                              component.salaryComponent.inputBehavior
+                                ? ` / ${component.salaryComponent.inputBehavior}`
+                                : ''}
+                            </td>
+                            <td className="px-4 py-4 text-[color:var(--text-muted)]">
+                              {component.valueMode === 'percent'
+                                ? `${configuredValue.toFixed(2)}%`
+                                : configuredValue.toFixed(2)}
+                            </td>
+                            <td className="px-4 py-4 font-semibold text-slate-900">
+                              {previewAmount.toFixed(2)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="mt-4 grid gap-3 md:grid-cols-3">
+                    <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                      <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Revised gross</p>
+                      <p className="mt-2 text-sm font-semibold text-slate-900">
+                        {revisionPreviewSalaryAmount > 0
+                          ? revisionPreviewSalaryAmount.toFixed(2)
+                          : 'Not set'}
+                      </p>
+                    </div>
+                    <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                      <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Preview total</p>
+                      <p className="mt-2 text-sm font-semibold text-slate-900">
+                        {revisionPreviewTotal.toFixed(2)}
+                      </p>
+                    </div>
+                    <div className="rounded-[1.25rem] border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
+                      <p className="text-xs uppercase tracking-[0.18em] text-[color:var(--text-soft)]">Difference</p>
+                      <p className="mt-2 text-sm font-semibold text-slate-900">
+                        {revisionPreviewDifference.toFixed(2)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="mt-6 rounded-[var(--radius-lg)] border border-dashed border-[color:var(--border)] bg-slate-50/60 p-4 text-sm text-[color:var(--text-muted)]">
+                  Select a salary structure to preview its components.
+                </div>
+              )}
+
+              <div className="mt-6 rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-slate-50/60 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold text-slate-900">Revised salary slip preview</p>
+                    <p className="mt-1 text-sm text-[color:var(--text-muted)]">
+                      Review an estimated payslip using the revised assignment values.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowRevisionPayslipPreview((current) => !current);
+                    }}
+                    disabled={!revisionStructure || !revisionForm.monthlyGross || !payslipProfile}
+                    className="btn-secondary disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {showRevisionPayslipPreview ? 'Hide salary slip' : 'Preview salary slip'}
+                  </button>
+                </div>
+
+                {showRevisionPayslipPreview ? (
+                  payslipProfile ? (
+                    <div className="mt-4 border-t border-[color:var(--border)] pt-4">
+                      <div className="mb-4 rounded-[var(--radius-lg)] border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                        Estimated preview only. Final payroll processing may change the amounts based on attendance, leave, tax, and other payroll calculations.
+                      </div>
+                      <GeneratedPayslipDocument
+                        profile={payslipProfile}
+                        periodLabel={`Draft revision - ${revisionStructure?.name ?? 'Salary assignment'}`}
+                        payMonth={revisionDraftPayMonth}
+                        payYear={revisionDraftPayYear}
+                        lines={revisionDraftPayslipLines}
+                        grossEarnings={revisionDraftGrossEarnings}
+                        totalDeductions={revisionDraftTotalDeductions}
+                        netPay={revisionDraftNetPay}
+                        attendance={null}
+                      />
+                    </div>
+                  ) : (
+                    <p className="mt-4 text-sm text-[color:var(--text-muted)]">
+                      Employee payroll profile information is unavailable for preview.
+                    </p>
+                  )
+                ) : null}
+              </div>
+
+              <div className="mt-6 rounded-[var(--radius-lg)] border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950">
+                <p className="font-semibold">Revision summary</p>
+                <p className="mt-2">
+                  The current salary will end in {revisionEndMonth || 'the selected month'}, and the new salary will begin on {revisionEffectiveFrom || 'the first day of the following month'}.
+                </p>
+                <p className="mt-1">
+                  New gross: {revisionForm.monthlyGross || 'Not set'} · New CTC: {revisionForm.monthlyCtc || 'Not set'}
+                </p>
+              </div>
+
+              <div className="mt-6 flex flex-wrap justify-end gap-3">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={saving}
+                  onClick={() => {
+                    setRevisionTarget(null);
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary disabled:cursor-not-allowed disabled:opacity-60"
+                  disabled={
+                    saving ||
+                    !revisionEndMonth ||
+                    !revisionEffectiveFrom ||
+                    !revisionForm.salaryStructureId ||
+                    !revisionForm.monthlyGross
+                  }
+                  onClick={() => {
+                    onReviseAssignment(revisionTarget, {
+                      effectiveEndMonth: revisionEndMonth,
+                      salaryStructureId: revisionForm.salaryStructureId,
+                      employeeBandId: revisionForm.employeeBandId || null,
+                      monthlyGross: Number(revisionForm.monthlyGross),
+                      monthlyCtc: revisionForm.monthlyCtc ? Number(revisionForm.monthlyCtc) : null,
+                      recurringInputValues: revisionRecurringComponents.map((component) => ({
+                        salaryComponentId: component.salaryComponent.id,
+                        amount: Number(revisionForm.recurringInputValues[component.salaryComponent.id] ?? 0)
+                      }))
+                    });
+                    setRevisionTarget(null);
+                  }}
+                >
+                  {saving ? 'Saving revision...' : 'Confirm Salary Revision'}
+                </button>
               </div>
             </aside>
           </>

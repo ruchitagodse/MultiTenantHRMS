@@ -29,6 +29,56 @@ type PayslipCompanySnapshot = {
   officeAddressLines: string[];
 };
 
+type SalaryAssignmentBandSnapshot = {
+  id: string;
+  code: string;
+  name: string;
+  gradeCode: string | null;
+  gradeName: string | null;
+  minSalary: number | null;
+  maxSalary: number | null;
+};
+
+const buildSalaryAssignmentBandSnapshot = (band: {
+  id: string;
+  code: string;
+  name: string;
+  gradeCode: string | null;
+  gradeName: string | null;
+  minSalary: Prisma.Decimal | null;
+  maxSalary: Prisma.Decimal | null;
+} | null): SalaryAssignmentBandSnapshot | null =>
+  band
+    ? {
+        id: band.id,
+        code: band.code,
+        name: band.name,
+        gradeCode: band.gradeCode,
+        gradeName: band.gradeName,
+        minSalary: band.minSalary?.toNumber() ?? null,
+        maxSalary: band.maxSalary?.toNumber() ?? null
+      }
+    : null;
+
+const toNullableJsonInput = (value: Prisma.JsonValue | Prisma.InputJsonValue | null) =>
+  value == null ? Prisma.DbNull : (value as Prisma.InputJsonValue);
+
+const lockEmployeeSalaryAssignments = async (
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  employeeId: string
+) => {
+  const lockKey = `${tenantId}:${employeeId}`;
+
+  await tx.$queryRaw<Array<{ locked: number }>>`
+    WITH employee_salary_lock AS MATERIALIZED (
+      SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0::bigint))
+    )
+    SELECT 1::int AS locked
+    FROM employee_salary_lock
+  `;
+};
+
 const buildPayslipCompanySnapshot = (settings: {
   legalCompanyName?: string | null;
   brandingName?: string | null;
@@ -185,6 +235,17 @@ const employeePayslipProfileSelect = Prisma.validator<Prisma.EmployeeSelect>()({
       bankName: true,
       bankAccountNumber: true
     }
+  },
+  employeeBandRecord: {
+    select: {
+      id: true,
+      code: true,
+      name: true,
+      gradeCode: true,
+      gradeName: true,
+      minSalary: true,
+      maxSalary: true
+    }
   }
 });
 
@@ -260,6 +321,17 @@ const assignEmployeeSalaryStructureSchema = z.object({
   monthlyGross: z.coerce.number().positive(),
   monthlyCtc: z.coerce.number().positive().optional().nullable(),
   isActive: z.boolean().default(true),
+  recurringInputValues: assignEmployeeSalaryRecurringValuesSchema
+});
+
+const reviseEmployeeSalaryAssignmentSchema = z.object({
+  tenantId: z.string().min(1),
+  assignmentId: z.string().min(1),
+  effectiveEndMonth: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
+  salaryStructureId: z.string().min(1),
+  employeeBandId: z.string().min(1).optional().nullable(),
+  monthlyGross: z.coerce.number().positive(),
+  monthlyCtc: z.coerce.number().positive().optional().nullable(),
   recurringInputValues: assignEmployeeSalaryRecurringValuesSchema
 });
 
@@ -399,6 +471,8 @@ const formatAssignment = (assignment: {
   monthlyGross: Prisma.Decimal;
   monthlyCtc: Prisma.Decimal | null;
   isActive: boolean;
+  supersedesAssignmentId: string | null;
+  bandSnapshotJson: Prisma.JsonValue | null;
   createdAt: Date;
   updatedAt: Date;
   salaryStructure?: {
@@ -444,6 +518,8 @@ const formatAssignment = (assignment: {
   monthlyGross: toNumber(assignment.monthlyGross),
   monthlyCtc: assignment.monthlyCtc ? toNumber(assignment.monthlyCtc) : null,
   isActive: assignment.isActive,
+  supersedesAssignmentId: assignment.supersedesAssignmentId,
+  bandSnapshot: assignment.bandSnapshotJson as SalaryAssignmentBandSnapshot | null,
   createdAt: assignment.createdAt.toISOString(),
   updatedAt: assignment.updatedAt.toISOString(),
   salaryStructure:
@@ -667,6 +743,26 @@ const getMonthDateRange = (year: number, month: number) => {
   const startDate = new Date(Date.UTC(year, month - 1, 1));
   const endDate = new Date(Date.UTC(year, month, 0));
   return { startDate, endDate };
+};
+
+const getSalaryRevisionDates = (effectiveEndMonth: string) => {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(effectiveEndMonth);
+
+  if (!match) {
+    throw new ValidationError('Effective ending month must use YYYY-MM format');
+  }
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+
+  if (year < 2000 || year > 2100) {
+    throw new ValidationError('Effective ending month must be between 2000 and 2100');
+  }
+
+  return {
+    previousEffectiveTo: new Date(Date.UTC(year, month, 0)),
+    newEffectiveFrom: new Date(Date.UTC(year, month, 1))
+  };
 };
 
 const getPayrollPeriodForMonth = async (tenantId: string, periodYear: number, periodMonth: number) =>
@@ -1769,7 +1865,7 @@ export const listEmployeeSalaryAssignments = async (
     throw new NotFoundError('Employee', employeeId);
   }
 
-  const [assignments, structures, legacyPayslips, generatedPayslips, tenantSettings] = await Promise.all([
+  const [assignments, structures, employeeBands, legacyPayslips, generatedPayslips, tenantSettings] = await Promise.all([
     prisma.employeeSalaryAssignment.findMany({
       where: {
         tenantId,
@@ -1799,6 +1895,22 @@ export const listEmployeeSalaryAssignments = async (
       }
     }),
     listSalaryStructures(tenantId, session),
+    prisma.employeeBand.findMany({
+      where: {
+        tenantId,
+        status: 'active'
+      },
+      select: {
+        id: true,
+        code: true,
+        name: true,
+        gradeCode: true,
+        gradeName: true,
+        minSalary: true,
+        maxSalary: true
+      },
+      orderBy: [{ code: 'asc' }, { name: 'asc' }]
+    }),
     prisma.employeePayslip.findMany({
       where: {
         tenantId,
@@ -1901,6 +2013,8 @@ export const listEmployeeSalaryAssignments = async (
     },
     assignments: assignments.map(formatAssignment),
     salaryStructures: structures,
+    employeeBands: employeeBands.map((band) => buildSalaryAssignmentBandSnapshot(band)),
+    currentEmployeeBand: buildSalaryAssignmentBandSnapshot(employee.employeeBandRecord),
     legacyPayslips: legacyPayslips.map((payslip) => ({
       id: payslip.id,
       payMonth: payslip.payMonth,
@@ -2075,14 +2189,25 @@ export const assignEmployeeSalaryStructure = async (
     throw new ValidationError('Effective to must be on or after effective from');
   }
 
-  const [employee, structure, overlapping] = await Promise.all([
+  const [employee, structure] = await Promise.all([
     prisma.employee.findFirst({
       where: {
         id: parsed.employeeId,
         tenantId: parsed.tenantId
       },
       select: {
-        id: true
+        id: true,
+        employeeBandRecord: {
+          select: {
+            id: true,
+            code: true,
+            name: true,
+            gradeCode: true,
+            gradeName: true,
+            minSalary: true,
+            maxSalary: true
+          }
+        }
       }
     }),
     prisma.salaryStructure.findFirst({
@@ -2100,26 +2225,6 @@ export const assignEmployeeSalaryStructure = async (
           }
         }
       }
-    }),
-    prisma.employeeSalaryAssignment.findFirst({
-      where: {
-        tenantId: parsed.tenantId,
-        employeeId: parsed.employeeId,
-        isActive: true,
-        effectiveFrom: {
-          lte: effectiveTo ?? new Date('2100-12-31T00:00:00.000Z')
-        },
-        OR: [
-          {
-            effectiveTo: null
-          },
-          {
-            effectiveTo: {
-              gte: effectiveFrom
-            }
-          }
-        ]
-      }
     })
   ]);
 
@@ -2129,10 +2234,6 @@ export const assignEmployeeSalaryStructure = async (
 
   if (!structure) {
     throw new NotFoundError('Salary structure', parsed.salaryStructureId);
-  }
-
-  if (overlapping) {
-    throw new ConflictError('Employee already has an overlapping salary assignment');
   }
 
   const recurringValuesInput = parsed.recurringInputValues;
@@ -2171,6 +2272,36 @@ export const assignEmployeeSalaryStructure = async (
   });
 
   const assignment = await prisma.$transaction(async (tx) => {
+    await lockEmployeeSalaryAssignments(tx, parsed.tenantId, parsed.employeeId);
+
+    const overlapping = await tx.employeeSalaryAssignment.findFirst({
+      where: {
+        tenantId: parsed.tenantId,
+        employeeId: parsed.employeeId,
+        isActive: true,
+        effectiveFrom: {
+          lte: effectiveTo ?? new Date('2100-12-31T00:00:00.000Z')
+        },
+        OR: [
+          {
+            effectiveTo: null
+          },
+          {
+            effectiveTo: {
+              gte: effectiveFrom
+            }
+          }
+        ]
+      },
+      select: {
+        id: true
+      }
+    });
+
+    if (overlapping) {
+      throw new ConflictError('Employee already has an overlapping salary assignment');
+    }
+
     const created = await tx.employeeSalaryAssignment.create({
       data: {
         tenantId: parsed.tenantId,
@@ -2180,7 +2311,10 @@ export const assignEmployeeSalaryStructure = async (
         effectiveTo,
         monthlyGross: decimal(parsed.monthlyGross),
         monthlyCtc: parsed.monthlyCtc == null ? null : decimal(parsed.monthlyCtc),
-        isActive: parsed.isActive
+        isActive: parsed.isActive,
+        bandSnapshotJson: toNullableJsonInput(
+          buildSalaryAssignmentBandSnapshot(employee.employeeBandRecord)
+        )
       },
       include: {
         salaryStructure: {
@@ -2244,6 +2378,252 @@ export const assignEmployeeSalaryStructure = async (
   return formatAssignment(assignment);
 };
 
+export const reviseEmployeeSalaryAssignment = async (
+  input: z.input<typeof reviseEmployeeSalaryAssignmentSchema>,
+  session: TenantScopedSession
+) => {
+  const parsed = reviseEmployeeSalaryAssignmentSchema.parse(input);
+  ensureTenantScope(parsed.tenantId, session);
+  const { previousEffectiveTo, newEffectiveFrom } = getSalaryRevisionDates(parsed.effectiveEndMonth);
+
+  const revisedAssignment = await prisma.$transaction(
+    async (tx) => {
+      const target = await tx.employeeSalaryAssignment.findFirst({
+        where: {
+          id: parsed.assignmentId,
+          tenantId: parsed.tenantId
+        },
+        select: {
+          employeeId: true
+        }
+      });
+
+      if (!target) {
+        throw new NotFoundError('Salary assignment', parsed.assignmentId);
+      }
+
+      await lockEmployeeSalaryAssignments(tx, parsed.tenantId, target.employeeId);
+
+      const existing = await tx.employeeSalaryAssignment.findFirst({
+        where: {
+          id: parsed.assignmentId,
+          tenantId: parsed.tenantId
+        },
+        include: {
+          recurringInputValues: true,
+          successorAssignment: {
+            select: {
+              id: true
+            }
+          }
+        }
+      });
+
+      if (!existing) {
+        throw new NotFoundError('Salary assignment', parsed.assignmentId);
+      }
+
+      if (!existing.isActive || existing.effectiveTo !== null) {
+        throw new ConflictError('Only the current open-ended salary assignment can be revised');
+      }
+
+      if (existing.successorAssignment) {
+        throw new ConflictError('This salary assignment has already been revised');
+      }
+
+      if (previousEffectiveTo < existing.effectiveFrom) {
+        throw new ValidationError('Effective ending month cannot be before the current assignment starts');
+      }
+
+      const [structure, selectedBand, overlappingAssignment] = await Promise.all([
+        tx.salaryStructure.findFirst({
+          where: {
+            id: parsed.salaryStructureId,
+            tenantId: parsed.tenantId
+          },
+          include: {
+            components: {
+              include: {
+                salaryComponent: true
+              },
+              orderBy: {
+                sortOrder: 'asc'
+              }
+            }
+          }
+        }),
+        parsed.employeeBandId
+          ? tx.employeeBand.findFirst({
+              where: {
+                id: parsed.employeeBandId,
+                tenantId: parsed.tenantId,
+                status: 'active'
+              },
+              select: {
+                id: true,
+                code: true,
+                name: true,
+                gradeCode: true,
+                gradeName: true,
+                minSalary: true,
+                maxSalary: true
+              }
+            })
+          : Promise.resolve(null),
+        tx.employeeSalaryAssignment.findFirst({
+          where: {
+            tenantId: parsed.tenantId,
+            employeeId: existing.employeeId,
+            id: {
+              not: existing.id
+            },
+            isActive: true,
+            OR: [
+              {
+                effectiveTo: null
+              },
+              {
+                effectiveTo: {
+                  gte: newEffectiveFrom
+                }
+              }
+            ]
+          },
+          select: {
+            id: true
+          }
+        })
+      ]);
+
+      if (!structure) {
+        throw new NotFoundError('Salary structure', parsed.salaryStructureId);
+      }
+
+      if (parsed.employeeBandId && !selectedBand) {
+        throw new NotFoundError('Employee band', parsed.employeeBandId);
+      }
+
+      if (overlappingAssignment) {
+        throw new ConflictError('Employee already has a salary assignment in or after the selected revision month');
+      }
+
+      const recurringComponents = getStructureRecurringComponents(structure);
+      const recurringInputValuesById = new Map<string, (typeof parsed.recurringInputValues)[number]>();
+
+      parsed.recurringInputValues.forEach((value) => {
+        if (recurringInputValuesById.has(value.salaryComponentId)) {
+          throw new ValidationError('Duplicate recurring salary component values were provided');
+        }
+
+        recurringInputValuesById.set(value.salaryComponentId, value);
+      });
+
+      for (const value of parsed.recurringInputValues) {
+        const component = structure.components.find(
+          (item) => item.salaryComponent.id === value.salaryComponentId
+        );
+
+        if (!component) {
+          throw new ValidationError('One or more recurring salary components are not present in the selected structure');
+        }
+
+        if (
+          component.salaryComponent.calculationMode !== 'input_based' ||
+          component.salaryComponent.inputBehavior !== 'employee_recurring'
+        ) {
+          throw new ValidationError('Recurring salary values can only be saved for employee recurring input components');
+        }
+      }
+
+      const recurringInputValues = recurringComponents.map((component) => {
+        const inputValue = recurringInputValuesById.get(component.salaryComponent.id);
+        const amount = inputValue ? decimal(Math.abs(inputValue.amount)) : zero();
+
+        return {
+          salaryComponentId: component.salaryComponent.id,
+          amount:
+            component.salaryComponent.componentType === 'deduction'
+              ? amount.neg()
+              : amount
+        };
+      });
+
+      await tx.employeeSalaryAssignment.update({
+        where: {
+          id: existing.id
+        },
+        data: {
+          effectiveTo: previousEffectiveTo
+        }
+      });
+
+      const created = await tx.employeeSalaryAssignment.create({
+        data: {
+          tenantId: parsed.tenantId,
+          employeeId: existing.employeeId,
+          salaryStructureId: parsed.salaryStructureId,
+          effectiveFrom: newEffectiveFrom,
+          effectiveTo: null,
+          monthlyGross: decimal(parsed.monthlyGross),
+          monthlyCtc: parsed.monthlyCtc == null ? null : decimal(parsed.monthlyCtc),
+          isActive: true,
+          supersedesAssignmentId: existing.id,
+          bandSnapshotJson: toNullableJsonInput(
+            selectedBand
+              ? buildSalaryAssignmentBandSnapshot(selectedBand)
+              : existing.bandSnapshotJson
+          )
+        }
+      });
+
+      if (recurringInputValues.length > 0) {
+        await tx.employeeSalaryAssignmentRecurringValue.createMany({
+          data: recurringInputValues.map((value) => ({
+            employeeSalaryAssignmentId: created.id,
+            salaryComponentId: value.salaryComponentId,
+            amount: value.amount
+          }))
+        });
+      }
+
+      return tx.employeeSalaryAssignment.findUniqueOrThrow({
+        where: {
+          id: created.id
+        },
+        include: {
+          salaryStructure: {
+            include: {
+              components: {
+                include: {
+                  salaryComponent: true
+                },
+                orderBy: {
+                  sortOrder: 'asc'
+                }
+              }
+            }
+          },
+          recurringInputValues: {
+            orderBy: {
+              salaryComponentId: 'asc'
+            }
+          }
+        }
+      });
+    }
+  );
+
+  logAuditEvent('salary assignment revised', {
+    tenantId: parsed.tenantId,
+    employeeId: revisedAssignment.employeeId,
+    assignmentId: revisedAssignment.id,
+    supersedesAssignmentId: revisedAssignment.supersedesAssignmentId,
+    membershipId: session.membershipId
+  });
+
+  return formatAssignment(revisedAssignment);
+};
+
 const updateEmployeeSalaryStructureSchema = assignEmployeeSalaryStructureSchema
   .omit({
     employeeId: true
@@ -2283,12 +2663,21 @@ export const updateEmployeeSalaryAssignment = async (
             }
           }
         }
+      },
+      successorAssignment: {
+        select: {
+          id: true
+        }
       }
     }
   });
 
   if (!existing) {
     throw new NotFoundError('Salary assignment', parsed.assignmentId);
+  }
+
+  if (existing.effectiveTo !== null || existing.successorAssignment) {
+    throw new ConflictError('Historical salary assignments cannot be edited');
   }
 
   const [employee, structure, overlapping] = await Promise.all([
@@ -2393,6 +2782,61 @@ export const updateEmployeeSalaryAssignment = async (
   });
 
   const assignment = await prisma.$transaction(async (tx) => {
+    await lockEmployeeSalaryAssignments(tx, parsed.tenantId, existing.employeeId);
+
+    const current = await tx.employeeSalaryAssignment.findFirst({
+      where: {
+        id: existing.id,
+        tenantId: parsed.tenantId
+      },
+      include: {
+        successorAssignment: {
+          select: {
+            id: true
+          }
+        }
+      }
+    });
+
+    if (!current) {
+      throw new NotFoundError('Salary assignment', existing.id);
+    }
+
+    if (current.effectiveTo !== null || current.successorAssignment) {
+      throw new ConflictError('Historical salary assignments cannot be edited');
+    }
+
+    const currentOverlap = await tx.employeeSalaryAssignment.findFirst({
+      where: {
+        tenantId: parsed.tenantId,
+        employeeId: existing.employeeId,
+        id: {
+          not: existing.id
+        },
+        isActive: true,
+        effectiveFrom: {
+          lte: effectiveTo ?? new Date('2100-12-31T00:00:00.000Z')
+        },
+        OR: [
+          {
+            effectiveTo: null
+          },
+          {
+            effectiveTo: {
+              gte: effectiveFrom
+            }
+          }
+        ]
+      },
+      select: {
+        id: true
+      }
+    });
+
+    if (currentOverlap) {
+      throw new ConflictError('Employee already has an overlapping salary assignment');
+    }
+
     await tx.employeeSalaryAssignment.update({
       where: {
         id: existing.id
@@ -2477,12 +2921,25 @@ export const deleteEmployeeSalaryAssignment = async (
           id: true,
           name: true
         }
+      },
+      successorAssignment: {
+        select: {
+          id: true
+        }
       }
     }
   });
 
   if (!assignment) {
     throw new NotFoundError('Salary assignment', assignmentId);
+  }
+
+  if (
+    assignment.effectiveTo !== null ||
+    assignment.supersedesAssignmentId !== null ||
+    assignment.successorAssignment
+  ) {
+    throw new ConflictError('Salary revision history cannot be deleted');
   }
 
   await prisma.employeeSalaryAssignment.delete({
@@ -3848,6 +4305,7 @@ export const listPayrollPayslipsForEmployee = async (
 export const payrollManagementUtils = {
   normalizeCode,
   getMonthDateRange,
+  getSalaryRevisionDates,
   getDayOverlapCount,
   calculateFrozenAttendanceSummary,
   buildFrozenAttendanceSummaryFromReport,
