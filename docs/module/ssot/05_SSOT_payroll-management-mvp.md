@@ -1,5 +1,5 @@
 # SSOT - payroll-management MVP Module
-## Status: Implemented; durable audit integration pending
+## Status: Implemented, including salary revision lineage and history UI; durable audit integration pending
 
 **Module:** `payroll-management`  
 **Project:** UJustGrow  
@@ -123,8 +123,8 @@ Minimum `employee_salary_assignments` fields:
 - `monthly_ctc` (optional)
 - `monthly_gross`
 - `is_active`
-- `supersedes_assignment_id` (optional; required for salary revision rows)
-- `band_snapshot_json` (optional immutable band reference snapshot)
+- `supersedes_assignment_id` (optional; required for salary revision rows, unique, self-references the immediately previous assignment, and uses `ON DELETE RESTRICT`)
+- `band_snapshot_json` (optional immutable display snapshot containing the selected band id, code, name, grade, and salary range; intentionally not a live foreign key)
 - `created_at`
 - `updated_at`
 
@@ -297,7 +297,10 @@ Use employee detail pages for employee-specific payroll administration, not tena
 
 Employee detail should own:
 - employee salary assignment
-- salary structure history for the employee
+- salary structure and salary revision history for the employee
+- the `Revise Salary` action for the current open-ended assignment; this action remains available without enabling general tab edit mode
+- a salary revision side drawer with current-assignment context, ending-month selection, calculated next-month effective date, salary structure selection, stored/current band context, gross/CTC and recurring values, component preview, estimated payslip preview, and final revision summary
+- a compact accordion history in which each row shows the structure, effective range, and gross amount before expansion, with CTC, frozen band snapshot, recurring values, and permitted actions inside the expanded content
 - employee payroll snapshot/history summary if approved in UI
 
 Recommended route direction in MVP:
@@ -325,6 +328,9 @@ Recommended route direction in MVP:
 - assignments that have ended or participate in a revision chain are immutable history and cannot be edited or deleted through the payroll assignment APIs
 - active salary-assignment date ranges for the same employee must never overlap; assignment mutations serialize per tenant and employee with a PostgreSQL transaction advisory lock and repeat the overlap check inside that transaction
 - salary revisions may retain a frozen band snapshot for historical display, but employee bands remain a separate reference module and do not become payroll calculation authority
+- an initial assignment snapshots the employee's current band when available; a revision snapshots an explicitly selected active band, or inherits the previous assignment's stored snapshot when no new band is selected
+- band edits made later in the employee-band module must not rewrite historical salary-assignment snapshots
+- payroll processing resolves the single active salary assignment effective on the payroll period end date; salary revisions do not create mid-month payroll segments because revisions are restricted to month boundaries
 - payroll periods must be uniquely identifiable by tenant + month + year
 - a finalized payroll period must be treated as locked in MVP
 - source changes after finalization must not silently mutate finalized payroll results
@@ -344,7 +350,36 @@ Recommended route direction in MVP:
 - mid-month joining proration must use a separate joining adjustment / salary-eligible-day value so removing pre-joining dates from LOP cannot result in a full-month salary
 - employees whose join date is on or before the payroll-period start continue through the existing full-month attendance and LOP calculation without a joining adjustment
 
-### 5A. Salary-component proration methods
+### 5A. Salary-assignment revision and history contract
+
+The salary revision workflow is separate from direct editing of an unrevised current assignment.
+
+Required revision behavior:
+
+- only the current active, open-ended assignment may be revised
+- an assignment that already has a successor may not be revised again
+- the client submits `effectiveEndMonth` in `YYYY-MM` form rather than a free-form end date
+- the service converts the selected month into the previous row's last calendar day and the new row's first calendar day; for example, selecting June 2026 produces `2026-06-30` and `2026-07-01`
+- the previous assignment is updated in place only to set `effective_to`; its structure, amounts, recurring values, and stored band snapshot remain preserved
+- the new assignment stores the selected structure, new gross/CTC, a new set of recurring assignment values, the band snapshot, and `supersedes_assignment_id`
+- revision creation and previous-row closure occur in one database transaction
+- creation, update, and revision operations acquire the same tenant-and-employee PostgreSQL transaction advisory lock before checking overlaps, preventing concurrent requests from both passing a stale overlap check
+- the overlap rule uses inclusive ranges: another active row overlaps when its start is on or before the candidate end and it has no end or ends on or after the candidate start
+- the advisory lock and transactional overlap query are the database-backed concurrency boundary; the schema does not currently use a PostgreSQL exclusion constraint
+- revision reason, a dedicated revision-created-by column, band foreign-key linkage, cancellation state, and a separate superseded status are not part of this contract; lineage and effective dates represent revision history, while the normal application audit event records the acting membership
+
+The `POST /api/tenant/payroll/salary-assignments/[assignmentId]/revise` request contains:
+
+- `effectiveEndMonth`
+- `salaryStructureId`
+- optional `employeeBandId`
+- `monthlyGross`
+- optional `monthlyCtc`
+- `recurringInputValues`
+
+The employee payroll response must expose each assignment's `supersedesAssignmentId` and `bandSnapshot`, plus the active employee-band choices and the employee's current band for clear UI comparison.
+
+### 5B. Salary-component proration methods
 
 For each earning component with `is_proratable = true`, payroll calculates the LOP reduction using the component's configured method:
 
@@ -371,7 +406,7 @@ The payroll input snapshot must retain, at minimum:
 
 When a tenant has not configured a method for an existing proratable component, migration must assign `working_days` to preserve current results. New components should default to `working_days`, while the UI must make the method visible and editable.
 
-### 5B. Mid-month joining employment window
+### 5C. Mid-month joining employment window
 
 This rule applies only when an employee's join date falls after the payroll-period start and on or before the payroll-period end. It does not change the existing calculation for employees who were already in service at the start of the period.
 
@@ -417,7 +452,7 @@ Acceptance examples for `fixed_30_days`:
 
 The mid-month joining rule does not change exit-date handling. Any change to exit proration requires a separately approved policy update.
 
-### 5C. Configuration and calculation plan
+### 5D. Configuration and calculation plan
 
 Implementation sequence:
 
@@ -449,6 +484,8 @@ Audit events required for:
 - attendance freeze completed
 - input freeze completed
 - salary structure assigned to employee
+- salary assignment revised, including the new assignment id and the superseded assignment id
+- salary assignment updated or deleted where permitted
 - payroll run calculated
 - payroll run finalized
 - payslip published if publication is separate
@@ -458,6 +495,18 @@ Audit events required for:
 - duplicate payroll period is rejected
 - tenant admin can create salary components and structures
 - employee salary assignment resolves by effective date
+- initial salary assignments accept a valid non-month-boundary start date
+- a June revision closes the previous assignment on June 30 and starts the successor on July 1
+- a revision preserves the previous row and links the new row through `supersedes_assignment_id`
+- a revision rejects an ended assignment, an assignment with an existing successor, an ending month before the assignment starts, and any competing assignment in or after the new effective month
+- concurrent salary-assignment mutations for the same tenant and employee serialize before the overlap check
+- overlapping inclusive date ranges are rejected for initial create and permitted direct-update flows
+- selecting a band stores an immutable JSON snapshot; omitting a new band on revision carries forward the previous snapshot
+- revised/historical rows cannot be edited or deleted, while an unrevised open assignment retains the permitted direct-edit/delete behavior
+- payroll for a month resolves the assignment effective on that period's end date and does not split a month into revision segments
+- `Revise Salary` remains usable outside general employee-tab edit mode
+- salary assignment history is collapsed by default and expands one assignment row at a time
+- the revision drawer derives and disables the new effective date, previews the selected components and estimated payslip, and identifies both the stored snapshot and current employee band
 - payroll input capture stores variable inputs correctly
 - payroll run calculates fixed + variable + LOP-adjusted results correctly
 - each proration method calculates the expected divisor for 28/29/30/31-day months
@@ -483,6 +532,8 @@ This MVP SSOT is the implementation source of truth for the first production pay
 - keep salary components configurable from day one
 - keep proration method configuration at salary-component level; do not introduce a single tenant-wide divisor that overrides component settings in MVP
 - use effective-dated salary assignments so historical payroll remains reproducible
+- keep employee-band history as assignment-owned JSON snapshots rather than live band relations so later band-master edits cannot rewrite salary history
+- apply the salary-assignment schema additions through the repository's current `prisma db push` deployment workflow; this feature does not introduce a migration directory
 - treat India statutory support in MVP as architecture-ready but intentionally limited
 - use the continuation document `05_SSOT_payroll-management-continuation.md` for features beyond MVP
 - follow the UI placement contract in `4A. UI Surface Placement` so payroll setup does not get mixed with payroll operations or ESS

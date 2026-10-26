@@ -115,7 +115,7 @@ Recommended route direction in continuation:
 Employee detail pages should own employee-specific payroll administration and history.
 
 Continuation employee-detail surfaces should own:
-- employee salary revision history
+- extensions to the MVP employee salary revision history only when separately approved; the base revision lineage, drawer, and accordion history already belong to the MVP employee payroll tab
 - employee tax setup summary if admin-managed
 - employee reimbursement/payroll input view if scoped per employee
 - employee final-settlement summary/details

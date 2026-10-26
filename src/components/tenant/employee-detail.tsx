@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import Link from 'next/link';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { EmployeeAssetsTab } from '@/components/tenant/employee-assets-tab';
 import { ExitSettlementWorkspace } from '@/components/tenant/exit-settlement-workspace';
 import { ExitDocumentsWorkspace } from '@/components/tenant/exit-documents-workspace';
@@ -6721,6 +6721,7 @@ function PayrollTab({
   const selectedStructurePreviewDifference = previewSalaryAmount - selectedStructurePreviewTotal;
   const [showDraftPayslipPreview, setShowDraftPayslipPreview] = useState(false);
   const [isDrawerExpanded, setIsDrawerExpanded] = useState(false);
+  const [expandedSalaryAssignmentId, setExpandedSalaryAssignmentId] = useState<string | null>(null);
   const [revisionTarget, setRevisionTarget] = useState<PayrollAssignment | null>(null);
   const [isRevisionDrawerExpanded, setIsRevisionDrawerExpanded] = useState(false);
   const [showRevisionPayslipPreview, setShowRevisionPayslipPreview] = useState(false);
@@ -6903,25 +6904,47 @@ function PayrollTab({
                     </p>
                   ) : (
                     <div className="space-y-3">
-                      {assignments.map((assignment) => (
-                        <div
-                          key={assignment.id}
-                          className="rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4"
-                        >
-                          <div className="flex flex-wrap items-start justify-between gap-3">
-                            <div>
-                              <p className="font-semibold text-slate-900">
-                                {assignment.salaryStructure?.name ?? 'Unknown structure'}
-                              </p>
-                              <p className="text-sm text-[color:var(--text-muted)]">
-                                {assignment.effectiveFrom}
-                                {assignment.effectiveTo ? ` to ${assignment.effectiveTo}` : ' onward'}
-                              </p>
-                            </div>
-                            <span className="status-pill-brand">
-                              Gross {assignment.monthlyGross.toFixed(2)}
-                            </span>
-                          </div>
+                      {assignments.map((assignment) => {
+                        const isExpanded = expandedSalaryAssignmentId === assignment.id;
+
+                        return (
+                          <div
+                            key={assignment.id}
+                            className="overflow-hidden rounded-[var(--radius-lg)] border border-[color:var(--border)]"
+                          >
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              className="flex w-full items-center justify-between gap-3 p-4 text-left hover:bg-slate-50"
+                              onClick={() => {
+                                setExpandedSalaryAssignmentId((current) =>
+                                  current === assignment.id ? null : assignment.id
+                                );
+                              }}
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate font-semibold text-slate-900">
+                                  {assignment.salaryStructure?.name ?? 'Unknown structure'}
+                                </p>
+                                <p className="text-sm text-[color:var(--text-muted)]">
+                                  {assignment.effectiveFrom}
+                                  {assignment.effectiveTo ? ` to ${assignment.effectiveTo}` : ' onward'}
+                                </p>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-3">
+                                <span className="status-pill-brand">
+                                  Gross {assignment.monthlyGross.toFixed(2)}
+                                </span>
+                                <ChevronDown
+                                  aria-hidden="true"
+                                  className={`h-4 w-4 text-slate-500 transition-transform ${
+                                    isExpanded ? 'rotate-180' : ''
+                                  }`}
+                                />
+                              </div>
+                            </button>
+                            {isExpanded ? (
+                              <div className="border-t border-[color:var(--border)] p-4">
                           <div className="mt-2 text-sm text-[color:var(--text-muted)]">
                             CTC: {assignment.monthlyCtc?.toFixed(2) ?? 'Not set'}
                           </div>
@@ -7046,8 +7069,11 @@ function PayrollTab({
                               ) : null}
                             </div>
                           ) : null}
-                        </div>
-                      ))}
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

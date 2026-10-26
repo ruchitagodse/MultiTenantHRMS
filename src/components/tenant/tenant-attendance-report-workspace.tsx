@@ -253,7 +253,7 @@ export function TenantAttendanceReportWorkspace({
   const [readOnlyTooltipCell, setReadOnlyTooltipCell] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pendingAction, setPendingAction] = useState<'approve-payroll' | null>(null);
+  const [pendingAction, setPendingAction] = useState<'approve-payroll' | 'absent-blocked' | null>(null);
   const [displayOptions, setDisplayOptions] = useState<Record<ReportDisplayOption, boolean>>({
     attendance: true,
     login: false,
@@ -270,6 +270,8 @@ export function TenantAttendanceReportWorkspace({
   const isAttendanceReadOnly = payrollFreeze != null && payrollFreeze.status !== 'open';
   const payrollMonthHref = payrollFreeze ? `/app/payroll/periods/${payrollFreeze.payrollPeriodId}` : payrollPeriodsHref;
   const reportRows: Array<AttendanceReportRow> = data.rows;
+  const rowsWithAbsence = reportRows.filter((row) => row.summary.absent > 0);
+  const totalAbsentDays = rowsWithAbsence.reduce((total, row) => total + row.summary.absent, 0);
 
   const selectedDisplayOptions = useMemo(
     () => displayOptionMeta.filter((option) => displayOptions[option.key]),
@@ -357,7 +359,18 @@ export function TenantAttendanceReportWorkspace({
     });
   };
 
+  const openApproveForPayroll = () => {
+    setStatusMessage(null);
+    setError(null);
+    setPendingAction(rowsWithAbsence.length > 0 ? 'absent-blocked' : 'approve-payroll');
+  };
+
   const approveForPayroll = () => {
+    if (rowsWithAbsence.length > 0) {
+      setPendingAction('absent-blocked');
+      return;
+    }
+
     setStatusMessage(null);
     setError(null);
 
@@ -576,9 +589,7 @@ export function TenantAttendanceReportWorkspace({
                     type="button"
                     className="btn-primary"
                     disabled={pending}
-                    onClick={() => {
-                      setPendingAction('approve-payroll');
-                    }}
+                    onClick={openApproveForPayroll}
                   >
                     Approve for payroll
                   </button>
@@ -1009,6 +1020,49 @@ export function TenantAttendanceReportWorkspace({
           confirmButtonClassName="btn-primary"
           pending={pending}
           onConfirm={approveForPayroll}
+          onCancel={() => {
+            setPendingAction(null);
+          }}
+        />
+      ) : null}
+      {pendingAction === 'absent-blocked' ? (
+        <ConfirmModal
+          open
+          title="Attendance cannot be approved"
+          message={
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3">
+                <p className="text-sm font-semibold text-rose-900">
+                  {formatNumber(totalAbsentDays)} absent day{totalAbsentDays === 1 ? '' : 's'} found across{' '}
+                  {rowsWithAbsence.length} employee{rowsWithAbsence.length === 1 ? '' : 's'}.
+                </p>
+                <p className="mt-1 text-sm text-rose-800">
+                  Resolve all absent attendance records before approving this month for payroll.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {rowsWithAbsence.slice(0, 8).map((row) => (
+                  <span
+                    key={row.employeeId}
+                    className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700"
+                  >
+                    {getRowDisplayName(row)}: {formatNumber(row.summary.absent)}
+                  </span>
+                ))}
+                {rowsWithAbsence.length > 8 ? (
+                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
+                    +{rowsWithAbsence.length - 8} more
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          }
+          confirmLabel="Close"
+          hideCancelButton
+          confirmButtonClassName="btn-secondary"
+          onConfirm={() => {
+            setPendingAction(null);
+          }}
           onCancel={() => {
             setPendingAction(null);
           }}
