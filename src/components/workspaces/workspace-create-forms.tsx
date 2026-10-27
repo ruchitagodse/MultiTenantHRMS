@@ -7,6 +7,7 @@ import { FormattedDateInput } from '@/components/shared/formatted-date-input';
 import { useState, useEffect, useRef, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { CheckboxDropdown } from '@/components/shared/checkbox-dropdown';
 import { FormLabel, PageHeader } from '@/components/ui/workspace-primitives';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 
@@ -64,6 +65,7 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
   const [maxUnlockedStage, setMaxUnlockedStage] = useState(1);
   const [loadedManagers, setLoadedManagers] = useState<Option[]>(managers);
   const [managerVal, setManagerVal] = useState('');
+  const [projectMemberEmployeeIds, setProjectMemberEmployeeIds] = useState<string[]>([]);
   const [currentEmployeeId, setCurrentEmployeeId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
@@ -230,7 +232,7 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
     if (managerRequired || finalManagerId) {
       payload.managerEmployeeId = finalManagerId || null;
     }
-    payload.projectMemberEmployeeIds = form.getAll('projectMemberEmployeeIds');
+    payload.projectMemberEmployeeIds = projectMemberEmployeeIds;
     try {
       const row = await send(`${apiBase}/projects`, payload);
       setDirty(false);
@@ -627,8 +629,24 @@ export function CreateProjectForm({ apiBase, returnBase, clients, managers, mana
                 <div className="mt-6">
                   <FormLabel>Project members</FormLabel>
                   <p className="mt-1 text-xs text-slate-500">Selected employees are added to this project. Their active line-manager chain is added automatically.</p>
-                  <div className="mt-3 grid gap-2 sm:grid-cols-2">
-                    {projectMemberCandidates.map((item) => <label key={item.id} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm"><input type="checkbox" name="projectMemberEmployeeIds" value={item.id} />{item.label}</label>)}
+                  <div className="mt-3">
+                    <CheckboxDropdown
+                      label="Project members"
+                      placeholder="Select project members"
+                      selectedValues={projectMemberEmployeeIds}
+                      onChange={(employeeIds) => {
+                        setProjectMemberEmployeeIds(employeeIds);
+                        setDirty(true);
+                      }}
+                      options={projectMemberCandidates.map((item) => ({ value: item.id, label: item.label }))}
+                      clearable
+                      disabled={maxUnlockedStage < 3 || pending}
+                    />
+                    <p className="mt-2 text-xs text-slate-500">
+                      {projectMemberEmployeeIds.length === 0
+                        ? 'No additional members selected.'
+                        : `${projectMemberEmployeeIds.length} member${projectMemberEmployeeIds.length === 1 ? '' : 's'} selected.`}
+                    </p>
                   </div>
                 </div>
               </div>

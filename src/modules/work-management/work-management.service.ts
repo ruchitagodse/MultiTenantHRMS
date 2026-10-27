@@ -927,6 +927,13 @@ const listVisibleCategories = async (ctx: WorkContext, actorEmployee: ActorEmplo
   );
 };
 
+const mergeManagerTeamProjectIds = (
+  visibleProjectIds: Array<string | null | undefined>,
+  reporteeProjectIds: Array<string | null | undefined>
+) => Array.from(new Set(
+  [...visibleProjectIds, ...reporteeProjectIds].filter((projectId): projectId is string => Boolean(projectId))
+));
+
 const buildTaskWhere = (
   tenantId: string,
   actorEmployee: ActorEmployee,
@@ -2075,7 +2082,11 @@ export const getWorkManagementTeamData = async (ctx: WorkContext, input: unknown
     throw new ForbiddenError('Reporting manager access is required for the team view');
   }
 
-  const [categories, teamTasks, bucketTasks] = await Promise.all([
+  const activeDirectReportIds = actorEmployee.directReports
+    .filter((employee) => Boolean(employee.membershipId) && isActiveEmploymentStatus(employee.employmentStatus))
+    .map((employee) => employee.id);
+
+  const [categories, teamTasks, bucketTasks, reporteeProjects] = await Promise.all([
     listVisibleCategories(ctx, actorEmployee),
     listTasksInternal(ctx, actorEmployee, {
       view: 'team',
@@ -2090,11 +2101,38 @@ export const getWorkManagementTeamData = async (ctx: WorkContext, input: unknown
       dueState: 'all',
       includeArchived: false,
       activeFirst: true
-    }, timeZone)
+    }, timeZone),
+    activeDirectReportIds.length > 0
+      ? prisma.workspaceProject.findMany({
+          where: {
+            tenantId: ctx.tenantId,
+            archivedAt: null,
+            OR: [
+              {
+                members: {
+                  some: {
+                    employeeId: { in: activeDirectReportIds },
+                    removedAt: null
+                  }
+                }
+              },
+              {
+                workTasks: {
+                  some: {
+                    archivedAt: null,
+                    OR: [
+                      { assigneeEmployeeId: { in: activeDirectReportIds } },
+                      { timeLogs: { some: { employeeId: { in: activeDirectReportIds } } } }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          select: { id: true }
+        })
+      : []
   ]);
-  const activeDirectReportIds = actorEmployee.directReports
-    .filter((employee) => Boolean(employee.membershipId) && isActiveEmploymentStatus(employee.employmentStatus))
-    .map((employee) => employee.id);
   const requestedTimeLogEmployeeIds = parsedInput.timeLogEmployeeIds.length > 0
     ? parsedInput.timeLogEmployeeIds.filter((employeeId) => activeDirectReportIds.includes(employeeId))
     : activeDirectReportIds;
@@ -2176,12 +2214,13 @@ export const getWorkManagementTeamData = async (ctx: WorkContext, input: unknown
     if (parsedInput.quickFilter === 'hold' && task.status !== WorkTaskStatus.on_hold) return false;
     return true;
   });
-  const projectIds = categories
-    .map((category) => category.workspaceProjectId)
-    .filter((projectId): projectId is string => Boolean(projectId));
+  const projectIds = mergeManagerTeamProjectIds(
+    categories.map((category) => category.workspaceProjectId),
+    reporteeProjects.map((project) => project.id)
+  );
   const workspaceProjects = projectIds.length
     ? await prisma.workspaceProject.findMany({
-        where: { tenantId: ctx.tenantId, id: { in: projectIds } },
+        where: { tenantId: ctx.tenantId, archivedAt: null, id: { in: projectIds } },
         select: {
           id: true,
           projectCode: true,
@@ -4116,6 +4155,7 @@ export const workManagementUtils = {
   computeTaskPermissions,
   canManagerShareCategory,
   resolveCategoryShareWithDirectReports,
+  mergeManagerTeamProjectIds,
   validateTaskDateRange,
   isTimeLogEditable
 };

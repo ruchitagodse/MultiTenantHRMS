@@ -39,7 +39,7 @@ ESS (`/ess/workspaces`) is operational:
 - reassigning an existing task remains limited to the project manager, tenant admin, or the active line manager of the current assignee
 - when a member is added to a project, the system also adds that active employee's active line-manager chain as project members, continuing upward until no line manager remains; automatically added managers are not default task members
 - a project manager may grant an active project member category-management permission; that delegated member may create, edit, archive, and copy categories for the project, but cannot mutate the project or its membership unless they are also the project manager
-- project-creation member checkboxes add selected active employees to the project; they do not configure default task assignees
+- the project-creation member field is a checkbox multi-select dropdown; its selected active employees are added to the project and it does not configure default task assignees
 - in ESS project creation, the logged-in line manager is omitted from the project-member checkbox list because the selected project manager and each selected direct report bring their reporting chain into the project automatically
 - a project manager may configure one or more active project members as default task members later; when a new task has no explicit assignee, the earliest configured default member with login access is assigned
 - ESS clients are read-only and visible only through accessible projects

@@ -253,7 +253,8 @@ export function TenantAttendanceReportWorkspace({
   const [readOnlyTooltipCell, setReadOnlyTooltipCell] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pendingAction, setPendingAction] = useState<'approve-payroll' | 'absent-blocked' | null>(null);
+  const [pendingAction, setPendingAction] = useState<'approve-payroll' | 'absence-warning' | null>(null);
+  const [absenceWarningText, setAbsenceWarningText] = useState('');
   const [displayOptions, setDisplayOptions] = useState<Record<ReportDisplayOption, boolean>>({
     attendance: true,
     login: false,
@@ -362,12 +363,14 @@ export function TenantAttendanceReportWorkspace({
   const openApproveForPayroll = () => {
     setStatusMessage(null);
     setError(null);
-    setPendingAction(rowsWithAbsence.length > 0 ? 'absent-blocked' : 'approve-payroll');
+    setAbsenceWarningText('');
+    setPendingAction(rowsWithAbsence.length > 0 ? 'absence-warning' : 'approve-payroll');
   };
 
-  const approveForPayroll = () => {
-    if (rowsWithAbsence.length > 0) {
-      setPendingAction('absent-blocked');
+  const approveForPayroll = (allowAbsenceOverride = false) => {
+    if (rowsWithAbsence.length > 0 && !allowAbsenceOverride) {
+      setAbsenceWarningText('');
+      setPendingAction('absence-warning');
       return;
     }
 
@@ -1025,10 +1028,10 @@ export function TenantAttendanceReportWorkspace({
           }}
         />
       ) : null}
-      {pendingAction === 'absent-blocked' ? (
+      {pendingAction === 'absence-warning' ? (
         <ConfirmModal
           open
-          title="Attendance cannot be approved"
+          title="Attendance contains absences"
           message={
             <div className="space-y-4">
               <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3">
@@ -1037,7 +1040,18 @@ export function TenantAttendanceReportWorkspace({
                   {rowsWithAbsence.length} employee{rowsWithAbsence.length === 1 ? '' : 's'}.
                 </p>
                 <p className="mt-1 text-sm text-rose-800">
-                  Resolve all absent attendance records before approving this month for payroll.
+                  Continuing will approve this attendance summary for payroll with the absences shown below.
+                </p>
+              </div>
+              <div className="rounded-2xl border-2 border-rose-300 bg-rose-50 px-4 py-4 text-rose-900">
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-rose-700">
+                  Payroll calculation impact
+                </p>
+                <p className="mt-2 text-base font-bold">
+                  {formatNumber(totalAbsentDays)} absent day{totalAbsentDays === 1 ? '' : 's'} will be excluded from payable attendance.
+                </p>
+                <p className="mt-1 text-sm leading-6 text-rose-800">
+                  These days are passed to payroll as loss of pay (LOP) and may reduce earnings according to the employee&apos;s salary-structure proration method.
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -1055,15 +1069,36 @@ export function TenantAttendanceReportWorkspace({
                   </span>
                 ) : null}
               </div>
+              <label className="block space-y-2 text-sm font-medium text-slate-800">
+                <span>
+                  Type <span className="font-bold">WARNING</span> to continue
+                </span>
+                <input
+                  type="text"
+                  value={absenceWarningText}
+                  onChange={(event) => {
+                    setAbsenceWarningText(event.target.value);
+                  }}
+                  autoComplete="off"
+                  spellCheck={false}
+                  className="control-input w-full"
+                  placeholder="WARNING"
+                  aria-label="Type WARNING to continue with attendance approval"
+                />
+              </label>
             </div>
           }
-          confirmLabel="Close"
-          hideCancelButton
-          confirmButtonClassName="btn-secondary"
+          confirmLabel={pending ? 'Processing...' : 'Continue with absences'}
+          confirmButtonClassName="btn-primary"
+          confirmDisabled={absenceWarningText !== 'WARNING'}
+          pending={pending}
           onConfirm={() => {
-            setPendingAction(null);
+            if (absenceWarningText === 'WARNING') {
+              approveForPayroll(true);
+            }
           }}
           onCancel={() => {
+            setAbsenceWarningText('');
             setPendingAction(null);
           }}
         />

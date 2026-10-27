@@ -12,6 +12,7 @@ type ConfirmModalProps = {
   cancelLabel?: string;
   hideCancelButton?: boolean;
   confirmButtonClassName?: string;
+  confirmDisabled?: boolean;
   pending?: boolean;
   closeOnEsc?: boolean;
   onConfirm: () => void;
@@ -27,6 +28,7 @@ export function ConfirmModal({
   cancelLabel = 'Cancel',
   hideCancelButton = false,
   confirmButtonClassName = 'btn-primary',
+  confirmDisabled = false,
   pending = false,
   closeOnEsc = true,
   onConfirm,
@@ -106,7 +108,7 @@ export function ConfirmModal({
               ref={hideCancelButton ? confirmButtonRef : undefined}
               type="button"
               onClick={onConfirm}
-              disabled={pending}
+              disabled={pending || confirmDisabled}
               className={confirmButtonClassName}
             >
               {confirmLabel}

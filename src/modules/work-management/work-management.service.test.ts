@@ -64,6 +64,13 @@ describe('workManagementUtils', () => {
     expect(workManagementUtils.resolveCategoryShareWithDirectReports(undefined, 0, true)).toBe(true);
   });
 
+  it('includes reportee projects outside the manager project scope', () => {
+    expect(workManagementUtils.mergeManagerTeamProjectIds(
+      ['manager-project', null],
+      ['reportee-project', 'manager-project', undefined]
+    )).toEqual(['manager-project', 'reportee-project']);
+  });
+
   it('requires the planned start date to be on or before the end date', () => {
     expect(() => workManagementUtils.validateTaskDateRange(new Date('2026-07-02'), new Date('2026-07-01'))).toThrow(
       'Start date cannot be after end date'
