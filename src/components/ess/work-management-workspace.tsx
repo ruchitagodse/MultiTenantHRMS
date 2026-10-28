@@ -27,7 +27,7 @@ import type { TaskListItemTask } from '@/components/ess/work-management/task-lis
 import { TaskFocusPanel } from '@/components/ess/work-management/task-focus-panel';
 import { useWorkspaceLoader } from '@/components/ess/work-management/use-workspace-loader';
 import { useWorkManagementController } from '@/components/ess/work-management/use-work-management-controller';
-import { useWorkManagementDerivedState, useWorkManagementReviewFilters, useWorkManagementTaskFilters } from '@/components/ess/work-management/use-work-management-derived-state';
+import { getMyTodoRemainingCount, useWorkManagementDerivedState, useWorkManagementReviewFilters, useWorkManagementTaskFilters } from '@/components/ess/work-management/use-work-management-derived-state';
 import { useWorkManagementMutations } from '@/components/ess/work-management/use-work-management-mutations';
 import { requestJson } from '@/components/ess/work-management/work-management.api';
 const ReviewSubmissionModal = dynamic(() => import('@/components/ess/work-management/review-submission-modal').then((module) => module.ReviewSubmissionModal), { ssr: false });
@@ -980,7 +980,19 @@ export function WorkManagementWorkspace({ initialData }: WorkManagementWorkspace
         : activeView === 'my'
           ? myTasks.length
           : 0;
-  const remainingTaskCount = Math.max(0, taskLoadTotal - loadedTaskCount);
+  const isDefaultMyTodoView = activeView === 'my'
+    && !selectedKpi
+    && statusFilter.length === 0
+    && projectFilter.length === 0
+    && categoryFilter.length === 0
+    && !search.trim()
+    && !workDate
+    && !startFrom
+    && !dueTo
+    && priorityFilterPill === 'all';
+  const remainingTaskCount = isDefaultMyTodoView
+    ? getMyTodoRemainingCount(myTasks, taskStats.activeWork + taskStats.holdTasks + taskStats.reviewPending)
+    : Math.max(0, taskLoadTotal - loadedTaskCount);
 
   // Auto-select on load is disabled to show a friendly placeholder instruction screen.
 
