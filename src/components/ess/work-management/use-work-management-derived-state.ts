@@ -21,6 +21,14 @@ type TaskLike = {
   createdAt: string;
 };
 
+export const isMyTodoTask = (task: Pick<TaskLike, 'status'>) =>
+  task.status !== 'completed' && task.status !== 'cancelled';
+
+export const getMyTodoRemainingCount = <TTask extends Pick<TaskLike, 'status'>>(
+  tasks: TTask[],
+  totalMyTodoTasks: number
+) => Math.max(0, totalMyTodoTasks - tasks.filter(isMyTodoTask).length);
+
 type CategoryLike = {
   id: string;
   name: string;
