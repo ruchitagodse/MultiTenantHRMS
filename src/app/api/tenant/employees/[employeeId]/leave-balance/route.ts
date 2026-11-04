@@ -120,6 +120,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         new Date(),
         policy
       );
+    }, {
+      timeout: 20000
     });
 
     return NextResponse.json({ ok: true });

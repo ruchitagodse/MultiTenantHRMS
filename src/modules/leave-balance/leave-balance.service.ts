@@ -1047,22 +1047,19 @@ export const setEmployeeOpeningBalance = async (
   });
 
   if (!existingOpeningBalance) {
-    if (normalizedOpeningBalance > 0) {
-      await tx.leaveBalanceLedger.create({
-        data: {
-          tenantId: input.tenantId,
-          employeeId: input.employeeId,
-          bucketId,
-          leaveYear,
-          entryType: LeaveAccountingEntryType.opening_balance,
-          amount: normalizedOpeningBalance,
-          paidDays: normalizedOpeningBalance,
-          lopDays: 0,
-          reason: input.reason ?? 'Manual opening balance import'
-        }
-      });
-    }
-
+    await tx.leaveBalanceLedger.create({
+      data: {
+        tenantId: input.tenantId,
+        employeeId: input.employeeId,
+        bucketId,
+        leaveYear,
+        entryType: LeaveAccountingEntryType.opening_balance,
+        amount: normalizedOpeningBalance,
+        paidDays: normalizedOpeningBalance,
+        lopDays: 0,
+        reason: input.reason ?? 'Manual opening balance import'
+      }
+    });
     return;
   }
 
