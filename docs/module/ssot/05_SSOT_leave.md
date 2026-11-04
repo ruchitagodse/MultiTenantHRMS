@@ -59,8 +59,10 @@ It does not own:
 - ESS users must still be blocked from submitting backdated leave
 - pending or approved requests may be cancelled by the employee, an authorized manager, or HR/admin according to cancellation authority rules
 - employees may cancel their own pending or approved leave only before the leave start date
-- an authorized direct manager or HR/admin may cancel pending or approved leave from the leave start date through seven calendar days after the start date, inclusive
+- an authorized direct manager may cancel pending or approved leave from the leave start date through seven calendar days after the start date, inclusive
+- HR/admin may cancel pending backdated leave created on behalf of an employee from the tenant-admin creation/applied date through seven calendar days after that date, inclusive; approved backdated leave uses its final approval/completion date; non-backdated HR/admin cancellation uses the leave start date
 - cancelling an approved request releases its balance movement through the leave ledger
+- HR/admin cancellation is not blocked by existing attendance sessions; attendance records remain unchanged and downstream accounting may treat the cancelled leave as LOP
 - cancellation status transition and accounting release must be atomic and idempotent so concurrent cancellation attempts cannot release the same balance twice
 
 ## 3. Data Ownership
@@ -246,6 +248,7 @@ Implemented tenant-admin leave ledger surfaces:
 - leave notification delivery channels are resolved through `notification-preferences` category `leave_management`
 - leave channel configuration can enable or disable optional email-capable delivery while respecting mandatory in-app rules declared in notifications contracts
 - opening balance may be entered manually by tenant admin on the employee leave ledger view for go-live or migration scenarios
+- a zero opening balance is a valid initialized balance and must still create an auditable opening-balance ledger entry
 - when opening balance is set or adjusted, the system must write an auditable ledger entry rather than overwriting derived balance values directly
 - leave year totals must be derived from the ledger and snapshot, not from request rows alone
 - current-year balance calculation must treat carry-forward as the previous policy year's remaining balance and then apply only the current policy year's accrual, taken, pending reserved, released, and corrections
@@ -278,7 +281,9 @@ Implemented tenant-admin leave ledger surfaces:
 - declining already reviewed request -> conflict
 - cancelling a request that is not pending or approved -> conflict
 - employee cancellation on or after the leave start date -> conflict
-- manager or HR/admin cancellation before the leave start date or more than seven calendar days after it -> conflict
+- manager cancellation before the leave start date or more than seven calendar days after it -> conflict
+- HR/admin cancellation of non-backdated leave before the leave start date or more than seven calendar days after it -> conflict
+- HR/admin cancellation of pending backdated tenant-admin leave before the creation/applied date, or approved backdated tenant-admin leave before final approval/completion, or more than seven calendar days after the applicable anchor -> conflict
 - cancelling started leave by an unauthorized actor -> conflict/forbidden
 
 ## 7. Audit Requirements
@@ -313,7 +318,8 @@ The current implementation emits leave audit events through application logging.
 - current-year leave import rejects past-year rows
 - cancelled leave releases the associated balance movement and remains visible in request history
 - employee cancellation is allowed before the leave start date and blocked on the start date
-- authorized manager and HR/admin cancellation is allowed from the leave start date through start date plus seven calendar days, inclusive
+- authorized manager cancellation is allowed from the leave start date through start date plus seven calendar days, inclusive
+- HR/admin cancellation of pending backdated tenant-admin leave is allowed from its creation/applied date through seven calendar days after that date, inclusive; approved backdated leave uses final approval/completion as the anchor
 - concurrent cancellation attempts create at most one cancellation transition and one set of release-ledger movements
 
 ## 9. SSOT Rule

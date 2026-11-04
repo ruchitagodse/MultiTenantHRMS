@@ -5556,8 +5556,6 @@ function LeaveTab({
   }, [data]);
 
   const bucketOptions = data?.bucketBalances ?? [];
-  const hasStartingBalance =
-    data?.ledgerEntries.some((entry) => entry.entryType === 'opening_balance') ?? false;
 
   return (
     <SectionCard
@@ -5631,8 +5629,7 @@ function LeaveTab({
         </p>
       ) : (
         <div className="space-y-6">
-          {!hasStartingBalance ? (
-            <div className="relative">
+          <div className="relative">
               {renderReadOnlyOverlay(isEditing, saving)}
               <div
                 className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
@@ -5717,11 +5714,9 @@ function LeaveTab({
                   </p>
                 </div>
               </div>
-            </div>
-          ) : null}
+          </div>
 
-          {hasStartingBalance ? (
-            <div className="relative">
+          <div className="relative">
               {renderReadOnlyOverlay(isEditing, saving)}
               <div
                 className={`rounded-[var(--radius-lg)] border border-[color:var(--border)] p-4 ${getSectionInteractionClass(
@@ -5821,8 +5816,7 @@ function LeaveTab({
                   </p>
                 </div>
               </div>
-            </div>
-          ) : null}
+          </div>
 
           <div className="rounded-[var(--radius-lg)] border border-[color:var(--border)] bg-slate-50/60 p-4">
             <div className="grid gap-3 md:grid-cols-3">
