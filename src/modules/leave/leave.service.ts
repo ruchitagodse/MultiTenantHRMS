@@ -394,6 +394,12 @@ const canCancelLeaveRequestForSource = (
   request: {
     status: LeaveRequestStatus;
     startDate: Date;
+    createdAt?: Date;
+    reviewedAt?: Date | null;
+    isBackdated?: boolean;
+    createdByMembership?: {
+      role: string;
+    } | null;
   },
   cancelSource: LeaveCancellationSource,
   referenceNow: Date = new Date(),
@@ -410,9 +416,16 @@ const canCancelLeaveRequestForSource = (
     return todayKey < startDateKey;
   }
 
-  const graceEndKey = addDaysToDateKey(startDateKey, 7);
+  const cancellationAnchorKey =
+    cancelSource === LeaveCancellationSource.hr_admin &&
+    request.isBackdated &&
+    request.createdByMembership?.role === 'tenant_admin' &&
+    (request.reviewedAt || request.createdAt)
+      ? getDateKeyInTimezone(request.reviewedAt ?? request.createdAt!, timeZone)
+      : startDateKey;
+  const graceEndKey = addDaysToDateKey(cancellationAnchorKey, 7);
 
-  return todayKey >= startDateKey && todayKey <= graceEndKey;
+  return todayKey >= cancellationAnchorKey && todayKey <= graceEndKey;
 };
 
 const normalizeBusinessDateInput = (value: string) => {
@@ -2979,7 +2992,7 @@ export const cancelLeaveRequest = async (
     );
   }
 
-  if (isStarted) {
+  if (isStarted && cancelSource !== LeaveCancellationSource.hr_admin) {
     const overlappingAttendance = await prisma.attendanceDay.findFirst({
       where: {
         tenantId: parsedInput.tenantId,
@@ -3075,6 +3088,8 @@ export const cancelLeaveRequest = async (
     }
 
     return nextRequest;
+  }, {
+    timeout: 20000
   });
 
   logAuditEvent('Leave request cancelled', {

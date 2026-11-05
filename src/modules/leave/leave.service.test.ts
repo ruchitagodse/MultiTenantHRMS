@@ -95,6 +95,38 @@ describe('leaveUtils.canCancelLeaveRequestForSource', () => {
     }
   });
 
+  it('anchors HR cancellation of a backdated tenant-admin entry to its creation date', () => {
+    const backdatedHrRequest = {
+      ...request,
+      isBackdated: true,
+      createdAt: new Date('2026-08-15T00:00:00.000Z'),
+      reviewedAt: new Date('2026-08-20T00:00:00.000Z'),
+      createdByMembership: { role: 'tenant_admin' }
+    };
+
+    expect(
+      leaveUtils.canCancelLeaveRequestForSource(
+        backdatedHrRequest,
+        LeaveCancellationSource.hr_admin,
+        new Date('2026-08-20T12:00:00.000Z')
+      )
+    ).toBe(true);
+    expect(
+      leaveUtils.canCancelLeaveRequestForSource(
+        backdatedHrRequest,
+        LeaveCancellationSource.hr_admin,
+        new Date('2026-08-27T23:59:59.999Z')
+      )
+    ).toBe(true);
+    expect(
+      leaveUtils.canCancelLeaveRequestForSource(
+        backdatedHrRequest,
+        LeaveCancellationSource.hr_admin,
+        new Date('2026-08-28T00:00:00.000Z')
+      )
+    ).toBe(false);
+  });
+
   it('does not allow declined requests to be cancelled', () => {
     expect(
       leaveUtils.canCancelLeaveRequestForSource(

@@ -29,6 +29,7 @@ type LeaveRequest = {
   isBackdated: boolean;
   status: 'pending' | 'approved' | 'declined' | 'cancelled';
   reviewReason: string | null;
+  reviewedAt: string | null;
   createdAt: string;
   createdByMembership?: {
     role: string;
@@ -249,12 +250,18 @@ const getWeekdayLabel = (dateKey: string) =>
     new Date(`${dateKey}T00:00:00.000Z`)
   );
 
+const getCancellationAnchorDateKey = (request: LeaveRequest) =>
+  request.isBackdated && request.createdByMembership?.role === 'tenant_admin'
+    ? (request.reviewedAt ?? request.createdAt).slice(0, 10)
+    : request.startDateKey;
+
 const canCancelLeaveRequest = (request: LeaveRequest, todayDateKey: string) => {
-  const graceEndKey = addDaysToDateKey(request.startDateKey, 7);
+  const cancellationAnchorKey = getCancellationAnchorDateKey(request);
+  const graceEndKey = addDaysToDateKey(cancellationAnchorKey, 7);
 
   return (
     (request.status === 'pending' || request.status === 'approved') &&
-    todayDateKey >= request.startDateKey &&
+    todayDateKey >= cancellationAnchorKey &&
     todayDateKey <= graceEndKey
   );
 };
@@ -1763,8 +1770,8 @@ export function LeaveManager({
                         </div>
                       ) : (
                         <p className="mt-4 text-sm text-[color:var(--text-muted)]">
-                          This leave can be cancelled from {selectedRequest.startDateKey} through
-                          {` ${addDaysToDateKey(selectedRequest.startDateKey, 7)}`}. After that,
+                          This leave can be cancelled from {getCancellationAnchorDateKey(selectedRequest)} through
+                          {` ${addDaysToDateKey(getCancellationAnchorDateKey(selectedRequest), 7)}`}. After that,
                           cancellation is no longer available from this screen.
                         </p>
                       )
