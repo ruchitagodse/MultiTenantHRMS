@@ -45,7 +45,7 @@ Tenant/admin side behavior:
 - HR can view allocation history per employee and per asset
 - HR can view current holder snapshot in asset master when an asset is allocated
 - HR can open per-asset allocation history from asset-master list context
-- HR can filter by status and paginate asset inventory from tenant side
+- HR can filter by asset category and status, and paginate asset inventory from tenant side
 - HR can use live search in asset master (type-to-filter without mandatory apply click for search text)
 - HR can manage common spaces from a dedicated drawer (list existing, create new, archive with warning)
 - HR asset create/edit drawer enforces required assignment flow (`Individual` or `Common space`)
@@ -222,6 +222,7 @@ Required UI surfaces:
   - row actions
 - asset-master must provide:
   - status filter
+  - asset-category filter sourced from the tenant asset category master
   - live search (type-to-filter; no required apply click for search text)
   - paginated navigation for larger datasets
 - combined asset search and employee-name filters must be applied together rather than one overwriting the other
