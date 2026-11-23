@@ -1,5 +1,6 @@
 import { EmailTemplateCategory, EmailTemplateVariant } from '@prisma/client';
 import { resolveEmailTemplate } from '@/modules/email-templates';
+import { normalizeLegacyLopTableTemplate } from '@/modules/email-templates/lop-template';
 import { getEnv } from '@/shared/config/env';
 import { logger } from '@/shared/logging/logger';
 
@@ -99,7 +100,9 @@ export const sendEmailJsTemplate = async (input: {
 export const sendConfiguredEmail = async (input: SendTemplateEmailInput) => {
   const template = await resolveEmailTemplate(input.tenantId, input.category, input.variant ?? null);
   const subjectTemplate = template?.subject ?? input.subjectFallback;
-  const bodyTemplate = template?.bodyHtml ?? input.bodyFallbackHtml;
+  const bodyTemplate = normalizeLegacyLopTableTemplate(
+    template?.bodyHtml ?? input.bodyFallbackHtml
+  );
   const bodySource = input.bodyPlainText ?? '';
 
   const values: Record<string, string> = {
