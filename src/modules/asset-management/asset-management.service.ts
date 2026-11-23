@@ -2356,6 +2356,7 @@ export const listAssets = async (tenantId: string, session: TenantScopedSession)
 type ListAssetsFilter = {
   status?: 'all' | z.infer<typeof assetStatusSchema>;
   holder?: 'all' | 'employee' | 'space' | 'unallocated';
+  assetCategoryId?: string;
   vendorId?: string;
   search?: string;
   employeeName?: string;
@@ -2451,6 +2452,7 @@ export const listAssetsWithFilter = async (
 
   const status = filter.status ?? 'all';
   const holder = filter.holder ?? 'all';
+  const assetCategoryId = normalizeValue(filter.assetCategoryId);
   const vendorId = normalizeValue(filter.vendorId);
   const searchTerm = normalizeValue(filter.search);
   const employeeName = normalizeValue(filter.employeeName);
@@ -2467,13 +2469,14 @@ export const listAssetsWithFilter = async (
       : sortBy === 'status'
         ? [{ status: sortDirection }, { updatedAt: 'desc' as const }]
         : [{ updatedAt: sortDirection }];
-  let where: Prisma.AssetWhereInput =
+  const where: Prisma.AssetWhereInput =
     status === 'all'
         ? {
             tenantId,
             ...assignableToEmployeeWhere,
             ...resolveHolderWhere(holder),
             ...commercialFlagsWhere,
+            ...(assetCategoryId ? { assetCategoryId } : {}),
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -2518,6 +2521,7 @@ export const listAssetsWithFilter = async (
             ...assignableToEmployeeWhere,
             ...resolveHolderWhere(holder),
             ...commercialFlagsWhere,
+            ...(assetCategoryId ? { assetCategoryId } : {}),
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -2562,6 +2566,7 @@ export const listAssetsWithFilter = async (
             ...assignableToEmployeeWhere,
             ...resolveHolderWhere(holder),
             ...commercialFlagsWhere,
+            ...(assetCategoryId ? { assetCategoryId } : {}),
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -2679,6 +2684,7 @@ export const listAssetsPage = async (
 
   const status = filter.status ?? 'all';
   const holder = filter.holder ?? 'all';
+  const assetCategoryId = normalizeValue(filter.assetCategoryId);
   const vendorId = normalizeValue(filter.vendorId);
   const searchTerm = normalizeValue(filter.search);
   const employeeName = normalizeValue(filter.employeeName);
@@ -2697,6 +2703,7 @@ export const listAssetsPage = async (
             tenantId,
             ...resolveHolderWhere(holder),
             ...commercialFlagsWhere,
+            ...(assetCategoryId ? { assetCategoryId } : {}),
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -2735,6 +2742,7 @@ export const listAssetsPage = async (
             archivedAt: { not: null as Date | null },
             ...resolveHolderWhere(holder),
             ...commercialFlagsWhere,
+            ...(assetCategoryId ? { assetCategoryId } : {}),
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
@@ -2773,6 +2781,7 @@ export const listAssetsPage = async (
             status,
             ...resolveHolderWhere(holder),
             ...commercialFlagsWhere,
+            ...(assetCategoryId ? { assetCategoryId } : {}),
             ...(vendorId ? { vendorId } : {}),
             ...(searchTerm
               ? {
