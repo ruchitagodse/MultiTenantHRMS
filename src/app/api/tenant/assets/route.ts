@@ -146,6 +146,7 @@ export async function GET(request: NextRequest) {
     const sortByParam = request.nextUrl.searchParams.get('sortBy');
     const sortDirectionParam = request.nextUrl.searchParams.get('sortDirection');
     const holderParam = request.nextUrl.searchParams.get('holder');
+    const assetCategoryIdParam = request.nextUrl.searchParams.get('assetCategoryId');
     const vendorIdParam = request.nextUrl.searchParams.get('vendorId');
     const hasWarrantyParam = request.nextUrl.searchParams.get('hasWarranty');
     const hasRentalParam = request.nextUrl.searchParams.get('hasRental');
@@ -175,6 +176,12 @@ export async function GET(request: NextRequest) {
       typeof vendorIdParam === 'string' && vendorIdParam.trim().length > 0 && vendorIdParam !== 'all'
         ? vendorIdParam.trim()
         : undefined;
+    const assetCategoryId =
+      typeof assetCategoryIdParam === 'string' &&
+      assetCategoryIdParam.trim().length > 0 &&
+      assetCategoryIdParam !== 'all'
+        ? assetCategoryIdParam.trim()
+        : undefined;
     const hasWarranty =
       hasWarrantyParam === 'yes' || hasWarrantyParam === 'no' ? hasWarrantyParam : 'all';
     const hasRental =
@@ -185,6 +192,7 @@ export async function GET(request: NextRequest) {
     const { assets, pageInfo } = await listAssetsPage(tenant.tenantId, session, {
       status: statusFilter,
       holder,
+      assetCategoryId,
       vendorId,
       hasWarranty,
       hasRental,

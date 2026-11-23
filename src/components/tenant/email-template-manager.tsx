@@ -8,7 +8,8 @@ type TemplateCategory =
   | 'employee'
   | 'leave_management'
   | 'helpdesk'
-  | 'asset_management';
+  | 'asset_management'
+  | 'attendance';
 type TemplateVariant =
   | 'manager'
   | 'hr'
@@ -87,7 +88,8 @@ const categories: Array<{ key: TemplateCategory; label: string }> = [
   { key: 'employee', label: 'Employee' },
   { key: 'leave_management', label: 'Leave Management' },
   { key: 'helpdesk', label: 'Helpdesk' },
-  { key: 'asset_management', label: 'Asset Management' }
+  { key: 'asset_management', label: 'Asset Management' },
+  { key: 'attendance', label: 'Attendance / LOP' }
 ];
 
 const leaveTabs: Array<{ key: TemplateVariant; label: string }> = [
@@ -193,6 +195,13 @@ export function EmailTemplateManager({
       return (
         templates.find((template) => template.variant === activeLeaveTab) ??
         createEmptyTemplate(category, activeLeaveTab)
+      );
+    }
+
+    if (category === 'attendance') {
+      return (
+        templates.find((template) => template.variant === 'manager') ??
+        createEmptyTemplate(category, 'manager')
       );
     }
 
@@ -483,9 +492,18 @@ export function EmailTemplateManager({
           </div>
 
           <div className="mt-6 rounded-2xl border border-[color:var(--border)] bg-[color:var(--surface-muted)] p-4">
-            <p className="text-sm font-semibold text-slate-900">EmailJS Variables</p>
+            <p className="text-sm font-semibold text-slate-900">
+              {category === 'attendance' ? 'LOP report variables' : 'EmailJS Variables'}
+            </p>
             <p className="mt-2 text-sm text-[color:var(--text-muted)]">
-              {'{{subject}}'}, {'{{body}}'}, {'{{to_email}}'}, {'{{from_name}}'}, {'{{reply_email}}'}, {'{{bcc_email}}'}
+              {category === 'attendance'
+                ? [
+                    '{{manager_name}}', '{{month_year}}', '{{start_date}}', '{{end_date}}',
+                    '{{team_name}}', '{{total_count}}', '{{lop_employee_count}}',
+                    '{{total_lop_days}}', '{{employee_lop_table}}', '{{cut_off_date}}',
+                    '{{salary_month}}', '{{company_name}}', '{{hr_email}}'
+                  ].join(', ')
+                : ['{{subject}}', '{{body}}', '{{to_email}}', '{{from_name}}', '{{reply_email}}', '{{bcc_email}}'].join(', ')}
             </p>
           </div>
         </SectionCard>

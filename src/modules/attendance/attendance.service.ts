@@ -3627,7 +3627,7 @@ const getAttendanceDayReportCode = (input: {
 };
 
 export const getTenantAttendanceWorkspaceData = async (
-  session: TenantScopedSession,
+  session: Pick<TenantScopedSession, 'tenantId'>,
   filters?: {
     fromDate?: string;
     toDate?: string;
@@ -4721,7 +4721,7 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
 };
 
 export const getTenantMonthlyAttendanceReportData = async (
-  session: TenantScopedSession,
+  session: Pick<TenantScopedSession, 'tenantId'>,
   filters?: {
     month?: string;
     live?: boolean;

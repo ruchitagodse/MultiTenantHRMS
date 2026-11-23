@@ -430,6 +430,7 @@ type AssetTriStateFilter = 'all' | 'yes' | 'no';
 type AssetFilterState = {
   status: 'all' | AssetStatus;
   holder: 'all' | 'employee' | 'space' | 'unallocated';
+  assetCategoryId: string;
   vendorId: string;
   hasWarranty: AssetTriStateFilter;
   hasRental: AssetTriStateFilter;
@@ -443,6 +444,7 @@ type AssetFilterState = {
 const DEFAULT_ASSET_FILTERS: AssetFilterState = {
   status: 'all',
   holder: 'all',
+  assetCategoryId: 'all',
   vendorId: 'all',
   hasWarranty: 'all',
   hasRental: 'all',
@@ -456,6 +458,7 @@ const DEFAULT_ASSET_FILTERS: AssetFilterState = {
 const areAssetFiltersEqual = (left: AssetFilterState, right: AssetFilterState) =>
   left.status === right.status &&
   left.holder === right.holder &&
+  left.assetCategoryId === right.assetCategoryId &&
   left.vendorId === right.vendorId &&
   left.hasWarranty === right.hasWarranty &&
   left.hasRental === right.hasRental &&
@@ -1395,6 +1398,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     page?: number;
     status?: 'all' | AssetStatus;
     holder?: 'all' | 'employee' | 'space' | 'unallocated';
+    assetCategoryId?: string;
     vendorId?: string;
     hasWarranty?: AssetTriStateFilter;
     hasRental?: AssetTriStateFilter;
@@ -1409,6 +1413,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     const nextPage = overrides?.page ?? page;
     const nextStatus = overrides?.status ?? filters.status;
     const nextHolder = overrides?.holder ?? filters.holder;
+    const nextAssetCategoryId = overrides?.assetCategoryId ?? filters.assetCategoryId;
     const nextVendorId = overrides?.vendorId ?? filters.vendorId;
     const nextHasWarranty = overrides?.hasWarranty ?? filters.hasWarranty;
     const nextHasRental = overrides?.hasRental ?? filters.hasRental;
@@ -1425,6 +1430,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
         const query = new URLSearchParams({
           status: nextStatus,
           holder: nextHolder,
+          assetCategoryId: nextAssetCategoryId,
           vendorId: nextVendorId,
           hasWarranty: nextHasWarranty,
           hasRental: nextHasRental,
@@ -1465,6 +1471,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     deferredSearch,
     deferredEmployeeName,
     filters.holder,
+    filters.assetCategoryId,
     filters.hasAmc,
     filters.hasRental,
     filters.hasWarranty,
@@ -1627,6 +1634,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       page,
       status: filters.status,
       holder: filters.holder,
+      assetCategoryId: filters.assetCategoryId,
       vendorId: filters.vendorId,
       hasWarranty: filters.hasWarranty,
       hasRental: filters.hasRental,
@@ -1648,6 +1656,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
       page === 1 &&
       filters.status === 'all' &&
       filters.holder === 'all' &&
+      filters.assetCategoryId === 'all' &&
       filters.vendorId === 'all' &&
       filters.hasWarranty === 'all' &&
       filters.hasRental === 'all' &&
@@ -1667,6 +1676,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     deferredSearch,
     deferredEmployeeName,
     filters.holder,
+    filters.assetCategoryId,
     filters.hasAmc,
     filters.hasRental,
     filters.hasWarranty,
@@ -2498,6 +2508,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
     setFilters({
       status: draftFilters.status,
       holder: draftFilters.holder,
+      assetCategoryId: draftFilters.assetCategoryId,
       vendorId: draftFilters.vendorId,
       hasWarranty: draftFilters.hasWarranty,
       hasRental: draftFilters.hasRental,
@@ -2554,6 +2565,7 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
           const query = new URLSearchParams({
             status: filters.status,
             holder: filters.holder,
+            assetCategoryId: filters.assetCategoryId,
             vendorId: filters.vendorId,
             hasWarranty: filters.hasWarranty,
             hasRental: filters.hasRental,
@@ -2842,6 +2854,29 @@ export function AssetMasterManager({ initialResponse }: AssetMasterManagerProps)
                 className="control-input"
                 placeholder="Search by employee"
               />
+            </label>
+            <label className="space-y-1">
+              <FormLabel>Asset Category</FormLabel>
+              <select
+                value={draftFilters.assetCategoryId}
+                onChange={(event) => {
+                  const nextAssetCategoryId = event.target.value;
+                  setDraftFilters((current) => ({
+                    ...current,
+                    assetCategoryId: nextAssetCategoryId
+                  }));
+                }}
+                className="control-input"
+              >
+                <option value="all">All categories</option>
+                {assetCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.categoryName}
+                    {category.categoryCode ? ' (' + category.categoryCode + ')' : ''}
+                    {category.archivedAt || !category.isActive ? ' [Archived]' : ''}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="space-y-1">
               <FormLabel>Vendor</FormLabel>

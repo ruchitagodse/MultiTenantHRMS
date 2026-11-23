@@ -19,7 +19,7 @@ export default async function TenantSettingsTemplatesPage() {
     <TenantSettingsWorkspace
       currentKey="templates"
       title="Templates"
-      subtitle="Manage tenant email templates for onboarding, leave workflows, helpdesk, and asset lifecycle notifications."
+      subtitle="Manage tenant email templates for onboarding, leave workflows, attendance and LOP reports, helpdesk, and asset lifecycle notifications."
     >
       <EmailTemplateManager
         initialCategory={initialCategory}
