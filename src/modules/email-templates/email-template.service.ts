@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { PlatformAdminSession, TenantScopedSession } from '@/modules/auth-session/types';
 import { prisma } from '@/shared/db/prisma';
 import { ForbiddenError, NotFoundError, ValidationError } from '@/shared/errors';
+import { normalizeLegacyLopTableTemplate } from './lop-template';
 
 type TemplateContext = TenantScopedSession | PlatformAdminSession;
 
@@ -14,7 +15,8 @@ type TemplateCategoryKey =
   | 'employee'
   | 'leave_management'
   | 'helpdesk'
-  | 'asset_management';
+  | 'asset_management'
+  | 'attendance';
 type TemplateVariantKey =
   | 'manager'
   | 'hr'
@@ -40,7 +42,8 @@ const CATEGORY_VARIANTS: Record<TemplateCategoryKey, TemplateVariantKey[]> = {
     'ticket_priority_changed',
     'ticket_closed'
   ],
-  asset_management: ['allocated', 'replaced', 'returned']
+  asset_management: ['allocated', 'replaced', 'returned'],
+  attendance: ['manager']
 };
 
 const DEFAULT_TEMPLATE_SUBJECT: Record<TemplateCategoryKey, string> = {
@@ -48,7 +51,8 @@ const DEFAULT_TEMPLATE_SUBJECT: Record<TemplateCategoryKey, string> = {
   employee: 'Employee update',
   leave_management: 'Leave request update',
   helpdesk: 'Helpdesk ticket update',
-  asset_management: 'Asset lifecycle update'
+  asset_management: 'Asset lifecycle update',
+  attendance: 'LOP Report for {{month_year}} – {{team_name}}'
 };
 
 const DEFAULT_TEMPLATE_BODY: Record<TemplateCategoryKey, string> = {
@@ -58,15 +62,23 @@ const DEFAULT_TEMPLATE_BODY: Record<TemplateCategoryKey, string> = {
   leave_management: '<p>Hello,</p><p>{{body}}</p>',
   helpdesk: '<p>Hello {{recipient_name}},</p><p>{{body}}</p>',
   asset_management:
-    '<p>Hello {{employee_name}},</p><p>{{lifecycle_copy}}</p><p><strong>Asset:</strong> {{asset_name}} ({{asset_code}})</p><p><a href="{{action_url}}">View your assets</a></p>'
+    '<p>Hello {{employee_name}},</p><p>{{lifecycle_copy}}</p><p><strong>Asset:</strong> {{asset_name}} ({{asset_code}})</p><p><a href="{{action_url}}">View your assets</a></p>',
+  attendance:
+    '<p>Dear {{manager_name}},</p><p>Please find below the Loss of Pay (LOP) report for your team for the month of <strong>{{month_year}}</strong>.</p><h3>Summary</h3><table style="border-collapse:collapse;width:100%;"><thead><tr><th style="border:1px solid #cbd5e1;padding:8px;text-align:left;">Particulars</th><th style="border:1px solid #cbd5e1;padding:8px;text-align:left;">Details</th></tr></thead><tbody><tr><td style="border:1px solid #cbd5e1;padding:8px;">Reporting period</td><td style="border:1px solid #cbd5e1;padding:8px;">{{start_date}} to {{end_date}}</td></tr><tr><td style="border:1px solid #cbd5e1;padding:8px;">Team / Department</td><td style="border:1px solid #cbd5e1;padding:8px;">{{team_name}}</td></tr><tr><td style="border:1px solid #cbd5e1;padding:8px;">Total team members</td><td style="border:1px solid #cbd5e1;padding:8px;">{{total_count}}</td></tr><tr><td style="border:1px solid #cbd5e1;padding:8px;">Employees with LOP</td><td style="border:1px solid #cbd5e1;padding:8px;">{{lop_employee_count}}</td></tr><tr><td style="border:1px solid #cbd5e1;padding:8px;">Total LOP days</td><td style="border:1px solid #cbd5e1;padding:8px;">{{total_lop_days}}</td></tr></tbody></table><h3>Employee-wise LOP details</h3>{{employee_lop_table}}<h3>Action required</h3><p>If you find any discrepancy, such as approved leave not reflected, attendance regularization pending, or incorrect dates, please share the details with HR by <strong>{{cut_off_date}}</strong>. The LOP data will be locked for payroll processing after this date and the deductions will be applied in the {{salary_month}} salary.</p><p>Regards,<br />HR &amp; Payroll Team<br />{{company_name}}</p><p><em>This is a system-generated email. Please do not reply directly. For queries, contact {{hr_email}}.</em></p>'
 };
+
+export const getDefaultEmailTemplateContent = (category: TemplateCategoryKey) => ({
+  subject: DEFAULT_TEMPLATE_SUBJECT[category],
+  bodyHtml: DEFAULT_TEMPLATE_BODY[category]
+});
 
 const templateCategorySchema = z.enum([
   'tenant_onboarding',
   'employee',
   'leave_management',
   'helpdesk',
-  'asset_management'
+  'asset_management',
+  'attendance'
 ]);
 
 const templateVariantSchema = z.enum([
@@ -170,7 +182,7 @@ const normalizeTemplate = (template: {
   category: template.category,
   variant: template.variant,
   subject: template.subject,
-  bodyHtml: template.bodyHtml,
+  bodyHtml: normalizeLegacyLopTableTemplate(template.bodyHtml),
   isActive: template.isActive,
   updatedAt: template.updatedAt.toISOString()
 });

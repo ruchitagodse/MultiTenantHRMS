@@ -1,4 +1,5 @@
 export {
+  getDefaultEmailTemplateContent,
   listTenantEmailTemplates,
   resolveEmailTemplate,
   updateTenantEmailTemplate

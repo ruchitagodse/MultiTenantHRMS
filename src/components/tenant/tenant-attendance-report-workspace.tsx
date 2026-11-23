@@ -11,6 +11,7 @@ import {
   StatCard
 } from '@/components/ui/workspace-primitives';
 import type { getTenantMonthlyAttendanceReportData } from '@/modules/attendance';
+import { LopReportSendButton } from '@/components/tenant/lop-report-send-button';
 
 type TenantAttendanceReportWorkspaceProps = {
   data: Awaited<ReturnType<typeof getTenantMonthlyAttendanceReportData>>;
@@ -467,9 +468,12 @@ export function TenantAttendanceReportWorkspace({
         }
         actions={
           isAttendanceReadOnly ? (
-            <Link href={payrollPeriodsHref} className="btn-secondary no-underline">
-              Payroll months
-            </Link>
+            <div className="flex flex-wrap gap-3">
+              <LopReportSendButton month={data.filters.month} />
+              <Link href={payrollPeriodsHref} className="btn-secondary no-underline">
+                Payroll months
+              </Link>
+            </div>
           ) : (
             <div className="flex flex-wrap gap-3">
               <button
@@ -481,6 +485,7 @@ export function TenantAttendanceReportWorkspace({
               >
                 Export
               </button>
+              <LopReportSendButton month={data.filters.month} />
               <Link href={payrollPeriodsHref} className="btn-secondary no-underline">
                 Payroll months
               </Link>
