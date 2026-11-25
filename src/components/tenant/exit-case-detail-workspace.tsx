@@ -6,6 +6,7 @@ import { PageHeader, SectionCard } from "@/components/ui/workspace-primitives";
 import { formatDisplayDate, formatDisplayDateTime } from "@/shared/config/date-display";
 import { ExitDocumentsWorkspace } from "@/components/tenant/exit-documents-workspace";
 import { ExitSettlementWorkspace } from "@/components/tenant/exit-settlement-workspace";
+import { ExitHandoverWorkspace, type HandoverReadiness } from "@/components/tenant/exit-handover-workspace";
 import { exitReasonOptions, normalizeExitReason } from "@/modules/exit-cases/exit-reasons";
 
 type ExitCase = {
@@ -92,13 +93,23 @@ export function ExitCaseDetailWorkspace({
   const [note, setNote] = useState("");
   const [pendingAction, setPendingAction] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const [activeTab, setActiveTab] = useState<'details' | 'notes' | 'sop' | 'clearance' | 'settlement' | 'documents' | 'audit'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'details' | 'notes' | 'sop' | 'handover' | 'clearance' | 'settlement' | 'documents' | 'audit'>(initialTab);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditLoading, setAuditLoading] = useState(false);
+  const [handoverReadiness, setHandoverReadiness] = useState<HandoverReadiness>('pending');
+  useEffect(() => {
+    if (activeTab === 'handover') return;
+    let disposed = false;
+    request<{ complete: boolean; canCompleteExit: boolean }>(`/api/tenant/exit/cases/${exitCase.id}/handover`)
+      .then((result) => { if (!disposed) setHandoverReadiness(result.complete ? 'complete' : result.canCompleteExit ? 'exception' : 'pending'); })
+      .catch(() => { if (!disposed) setHandoverReadiness('pending'); });
+    return () => { disposed = true; };
+  }, [exitCase.id, activeTab]);
   const tabs = [
     { key: "details" as const, label: "Case details" },
     { key: "notes" as const, label: "Ownership and notes" },
     { key: "sop" as const, label: "SOP planning and communication" },
+    { key: "handover" as const, label: "Work handover" },
     { key: "clearance" as const, label: "Clearance" },
     { key: "settlement" as const, label: "Settlement" },
     { key: "documents" as const, label: "Documents" },
@@ -139,8 +150,8 @@ export function ExitCaseDetailWorkspace({
   const retentionCancellationBlocked = exitCase.retentionCancellation?.canCancel === false;
   const exitIsProceeding = effectiveRetentionOutcome === "declined" || effectiveRetentionOutcome === "not_applicable";
   const exitInterviewRequired = form.exitReason.trim().toLowerCase() === "resignation";
-  const workflowSteps = ['Exit details', 'Clearance', 'Settlement', 'Documents', 'Complete'];
-  const workflowStepIndex = exitCase.status === 'completed' ? 4 : exitCase.status === 'pending_documents' ? 3 : exitCase.status === 'pending_settlement' ? 2 : exitCase.status === 'pending_clearance' ? 1 : 0;
+  const workflowSteps = ['Exit details', 'Work handover', 'Clearance', 'Settlement', 'Documents', 'Complete'];
+  const workflowStepIndex = exitCase.status === 'completed' ? 5 : exitCase.status === 'pending_documents' ? 4 : exitCase.status === 'pending_settlement' ? 3 : exitCase.status === 'pending_clearance' ? 2 : exitCase.status === 'in_progress' ? (handoverReadiness === 'pending' ? 1 : 2) : 0;
   const update = () =>
     startTransition(async () => {
       setPendingAction('save_case');
@@ -285,7 +296,11 @@ export function ExitCaseDetailWorkspace({
       {notice ? <p className="feedback-success">{notice}</p> : null}
       {error ? <p className="feedback-error">{error}</p> : null}
 
-      {exitCase.status === 'cancelled' ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span className="font-semibold">Exit case cancelled.</span> The employee was retained and no further exit steps are required.</div> : <div className="rounded-xl border border-[color:var(--border)] bg-white p-4"><p className="text-sm font-semibold text-slate-900">Exit workflow</p><ol className="mt-3 grid gap-2 md:grid-cols-5">{workflowSteps.map((step, index) => <li key={step} className={`rounded-lg px-3 py-2 text-sm ${index < workflowStepIndex ? 'bg-emerald-50 font-medium text-emerald-800' : index === workflowStepIndex ? 'bg-blue-50 font-semibold text-blue-800 ring-1 ring-blue-200' : 'bg-slate-50 text-slate-500'}`}><span className="mr-1">{index < workflowStepIndex ? '✓' : `${index + 1}.`}</span>{step}</li>)}</ol></div>}
+      {exitCase.status === 'cancelled' ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><span className="font-semibold">Exit case cancelled.</span> The employee was retained and no further exit steps are required.</div> : <div className="rounded-xl border border-[color:var(--border)] bg-white p-4"><p className="text-sm font-semibold text-slate-900">Exit workflow</p><ol className="mt-3 grid gap-2 md:grid-cols-6">{workflowSteps.map((step, index) => {
+        const complete = step === 'Work handover' ? handoverReadiness === 'complete' : index < workflowStepIndex;
+        const exception = step === 'Work handover' && handoverReadiness === 'exception';
+        return <li key={step} className={`rounded-lg px-3 py-2 text-sm ${complete ? 'bg-emerald-50 font-medium text-emerald-800' : exception ? 'bg-amber-50 font-medium text-amber-800' : index === workflowStepIndex ? 'bg-blue-50 font-semibold text-blue-800 ring-1 ring-blue-200' : 'bg-slate-50 text-slate-500'}`}><span className="mr-1">{complete ? '✓' : `${index + 1}.`}</span>{step}{exception ? ' (exception)' : ''}</li>;
+      })}</ol></div>}
 
       <div className="surface-card p-2 rounded-xl flex flex-wrap gap-2 border border-[color:var(--border)]">
         {tabs.map((tab) => (
@@ -302,6 +317,7 @@ export function ExitCaseDetailWorkspace({
         ))}
       </div>
 
+      {activeTab === 'handover' && <ExitHandoverWorkspace exitCaseId={exitCase.id} onReadinessChange={setHandoverReadiness} />}
       {activeTab === "details" && (
         <SectionCard
           title="Case details"

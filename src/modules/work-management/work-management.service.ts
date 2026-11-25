@@ -1112,9 +1112,11 @@ const listTasksInternal = async (
   const tasks = await prisma.workTask.findMany({
     where: taskWhere,
     include: workTaskInclude,
-    orderBy: input.activeFirst
-      ? [{ status: 'asc' }, { dueDate: 'asc' }, { updatedAt: 'desc' }]
-      : [{ dueDate: 'asc' }, { updatedAt: 'desc' }],
+    orderBy: input.view === 'my'
+      ? [{ createdAt: 'desc' }, { id: 'desc' }]
+      : input.activeFirst
+        ? [{ status: 'asc' }, { dueDate: 'asc' }, { updatedAt: 'desc' }]
+        : [{ dueDate: 'asc' }, { updatedAt: 'desc' }],
     ...(pagination
       ? {
           skip: (pagination.page - 1) * pagination.pageSize,
@@ -1914,6 +1916,7 @@ export const getWorkManagementWorkspaceData = async (ctx: WorkContext, input: un
         id: true,
         projectCode: true,
         name: true,
+        managerEmployeeId: true,
         client: {
           select: {
             id: true,
@@ -2730,10 +2733,17 @@ const teamActivitySchema = z.object({
   projectIds: z.array(z.string().min(1)).default([])
 });
 
-export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, input: unknown) => {
-  assertTenantAdmin(ctx);
+export const getWorkManagementTenantTeamActivityData = async (
+  ctx: WorkContext,
+  input: unknown,
+  options: { selfOnly?: boolean } = {}
+) => {
+  if (!options.selfOnly) {
+    assertTenantAdmin(ctx);
+  }
   const parsedInput = teamActivitySchema.parse(input);
   const workLogRange = dateRangeForKey(parsedInput.workLogDate);
+  const actorEmployee = options.selfOnly ? await getActorEmployee(ctx) : null;
   const taskWhere: Prisma.WorkTaskWhereInput = {
     tenantId: ctx.tenantId,
     archivedAt: null,
@@ -2743,11 +2753,17 @@ export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, 
     ...(parsedInput.search
       ? { title: { contains: parsedInput.search, mode: 'insensitive' as const } }
       : {}),
-    OR: [
-      { completedAt: null },
-      { completedAt: { gte: workLogRange.gte } },
-      { timeLogs: { some: { logDate: workLogRange } } }
-    ]
+    OR: options.selfOnly && actorEmployee
+      ? [
+          { assigneeEmployeeId: actorEmployee.id, completedAt: null },
+          { assigneeEmployeeId: actorEmployee.id, completedAt: { gte: workLogRange.gte } },
+          { timeLogs: { some: { employeeId: actorEmployee.id, logDate: workLogRange } } }
+        ]
+      : [
+          { completedAt: null },
+          { completedAt: { gte: workLogRange.gte } },
+          { timeLogs: { some: { logDate: workLogRange } } }
+        ]
   };
 
   const [tasks, employees, workspaceProjects] = await Promise.all([
@@ -2756,7 +2772,10 @@ export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, 
       include: {
         ...workTaskInclude,
         timeLogs: {
-          where: { logDate: workLogRange },
+          where: {
+            logDate: workLogRange,
+            ...(actorEmployee ? { employeeId: actorEmployee.id } : {})
+          },
           select: { employeeId: true, minutesSpent: true, logDate: true }
         },
         reviews: {
@@ -2771,7 +2790,14 @@ export const getWorkManagementTenantTeamActivityData = async (ctx: WorkContext, 
       },
       orderBy: [{ dueDate: 'asc' }, { updatedAt: 'desc' }]
     }),
-    getTenantAssignableEmployees(ctx),
+    actorEmployee
+      ? Promise.resolve([{
+          id: actorEmployee.id,
+          membershipId: actorEmployee.membershipId ?? '',
+          displayName: actorEmployee.displayName,
+          email: actorEmployee.email
+        }])
+      : getTenantAssignableEmployees(ctx),
     prisma.workspaceProject.findMany({
       where: {
         tenantId: ctx.tenantId,
@@ -2876,18 +2902,25 @@ const teamActivitySummarySchema = z.object({
 export const getWorkManagementTenantTeamActivitySummaryData = async (
   ctx: WorkContext,
   input: unknown,
-  options: { allowReportingManagers?: boolean } = {}
+  options: { allowReportingManagers?: boolean; selfOnly?: boolean } = {}
 ) => {
-  if (!options.allowReportingManagers) assertTenantAdmin(ctx);
+  if (!options.allowReportingManagers && !options.selfOnly) assertTenantAdmin(ctx);
   const parsedInput = teamActivitySummarySchema.parse(input);
   const start = dateRangeForKey(parsedInput.workLogStartDate).gte;
   const end = dateRangeForKey(parsedInput.workLogEndDate).lt;
 
   const actorEmployee = ctx.role === 'tenant_admin' ? null : await getActorEmployee(ctx);
-  if (actorEmployee && actorEmployee.directReports.length === 0) {
+  if (!options.selfOnly && actorEmployee && actorEmployee.directReports.length === 0) {
     throw new ForbiddenError('Reporting manager access is required for the team view');
   }
-  const scopedEmployees = actorEmployee
+  const scopedEmployees = options.selfOnly && actorEmployee
+    ? [{
+        id: actorEmployee.id,
+        membershipId: actorEmployee.membershipId ?? '',
+        displayName: actorEmployee.displayName,
+        email: actorEmployee.email
+      }]
+    : actorEmployee
     ? actorEmployee.directReports
         .filter((employee) => Boolean(employee.membershipId) && isActiveEmploymentStatus(employee.employmentStatus))
         .map((employee) => ({

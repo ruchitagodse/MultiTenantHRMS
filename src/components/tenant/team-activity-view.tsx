@@ -782,9 +782,10 @@ export function TeamComplianceView({
   onLoadComplianceWorkspace,
   onLoadComplianceSummary,
   isPending,
-  onLoadTaskDetail
+  onLoadTaskDetail,
+  mode = 'team'
 }: {
-  workspace: TenantWorkspacePayload;
+  workspace: TeamActivityPayload;
   filters: TeamActivityFilters;
   onLoadComplianceWorkspace: (workLogStartDate: string, workLogEndDate: string, projectIds: string[], search?: string) => Promise<TeamActivityPayload>;
   onLoadComplianceSummary: (
@@ -798,6 +799,7 @@ export function TeamComplianceView({
   ) => Promise<TeamActivitySummaryPayload>;
   isPending: boolean;
   onLoadTaskDetail: (taskId: string) => Promise<void>;
+  mode?: 'team' | 'self';
 }) {
   const [workspace, setWorkspace] = useState<TeamActivityPayload>(() => ({
     employees: initialWorkspace.employees,
@@ -862,7 +864,15 @@ export function TeamComplianceView({
     if (dates.length > 1) {
       setRangeSummaryLoading(true);
       setRangeSummaryError(false);
-      onLoadComplianceSummary(rangeStartDate, rangeEndDate, selectedProjects, false, undefined, selectedEmployees, taskSearch)
+      onLoadComplianceSummary(
+        rangeStartDate,
+        rangeEndDate,
+        selectedProjects,
+        mode === 'self',
+        undefined,
+        selectedEmployees,
+        taskSearch
+      )
         .then((payload) => {
           if (!active) return;
           setWorkspace((current) => ({
@@ -870,9 +880,11 @@ export function TeamComplianceView({
             workspaceProjects: payload.workspaceProjects,
             tasks: []
           }));
-          setDailySummaries([]);
+          setDailySummaries(mode === 'self' ? payload.dailySummaries : []);
           setEmployeeTotals(payload.employeeTotals);
-          setRangeDetailsLoadedEmployees(new Set());
+          setRangeDetailsLoadedEmployees(
+            mode === 'self' ? new Set(payload.employees.map((employee) => employee.id)) : new Set()
+          );
           setRangeSummaryLoading(false);
         })
         .catch(() => {
@@ -915,7 +927,8 @@ export function TeamComplianceView({
     selectedProjects,
     selectedEmployees,
     rangeSummaryRetry,
-    taskSearch
+    taskSearch,
+    mode
   ]);
 
   const selectedDates = useMemo(
@@ -1120,8 +1133,14 @@ export function TeamComplianceView({
       <div className="surface-card p-5">
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div>
-            <h3 className="text-lg font-semibold text-slate-900">Work Log Summary</h3>
-            <p className="text-sm text-slate-500 mt-1">Review logged hours across the selected dates and projects.</p>
+            <h3 className="text-lg font-semibold text-slate-900">
+              {mode === 'self' ? 'My Work Log' : 'Work Log Summary'}
+            </h3>
+            <p className="text-sm text-slate-500 mt-1">
+              {mode === 'self'
+                ? 'Review your logged hours across the selected dates and projects.'
+                : 'Review logged hours across the selected dates and projects.'}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-6">
             <div className="w-full min-w-0 lg:w-60 lg:flex-none">
@@ -1143,24 +1162,26 @@ export function TeamComplianceView({
               />
             </div>
 
-            <div className="w-full min-w-0 lg:w-60 lg:flex-none">
-              <CheckboxDropdown
-                label="Filter Employees"
-                placeholder="Select Employees"
-                selectedValues={selectedEmployees}
-                onChange={(employeeIds) => {
-                  setRangeSummaryLoading(rangeStartDate !== rangeEndDate);
-                  clearRangeData();
-                  setSelectedEmployees(employeeIds);
-                }}
-                options={workspace.employees.map((employee) => ({
-                  value: employee.id,
-                  label: employee.displayName,
-                  description: employee.email
-                }))}
-                emptyMeansAll
-              />
-            </div>
+            {mode === 'team' ? (
+              <div className="w-full min-w-0 lg:w-60 lg:flex-none">
+                <CheckboxDropdown
+                  label="Filter Employees"
+                  placeholder="Select Employees"
+                  selectedValues={selectedEmployees}
+                  onChange={(employeeIds) => {
+                    setRangeSummaryLoading(rangeStartDate !== rangeEndDate);
+                    clearRangeData();
+                    setSelectedEmployees(employeeIds);
+                  }}
+                  options={workspace.employees.map((employee) => ({
+                    value: employee.id,
+                    label: employee.displayName,
+                    description: employee.email
+                  }))}
+                  emptyMeansAll
+                />
+              </div>
+            ) : null}
 
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold uppercase tracking-[0.12em] text-slate-500 flex items-center">

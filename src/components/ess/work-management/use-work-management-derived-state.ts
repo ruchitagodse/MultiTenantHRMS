@@ -3,6 +3,8 @@
 import { useCallback, useMemo } from 'react';
 import { dateKeyInTimeZone } from '@/components/ess/work-management/work-management.utils';
 
+export type WorkManagementView = 'my' | 'activity' | 'bucket' | 'time' | 'review' | 'category' | 'archived';
+
 type TaskLike = {
   id: string;
   status: string;
@@ -68,7 +70,7 @@ type TaskFormLike = { clientId: string; workspaceProjectId: string };
 
 type DerivedStateProps<TTask extends TaskLike, TCategory extends CategoryLike, TProject extends ProjectLike, TWorkspace extends WorkspaceLike<TTask, TCategory, TProject>> = {
   workspace: TWorkspace;
-  activeView: 'my' | 'bucket' | 'time' | 'review' | 'category' | 'archived';
+  activeView: WorkManagementView;
   taskForm: TaskFormLike;
   bucketStartTask: TTask | null;
   todayStr: string;
@@ -207,7 +209,7 @@ export function useWorkManagementReviewFilters<TReview extends ReviewLike>({ rev
 
 type TaskFilterProps<TTask extends TaskLike> = {
   tasks: TTask[];
-  activeView: 'my' | 'bucket' | 'time' | 'review' | 'category' | 'archived';
+  activeView: WorkManagementView;
   categoryFilter: string[];
   projectFilter: string[];
   statusFilter: string[];
@@ -278,6 +280,13 @@ export function useWorkManagementTaskFilters<TTask extends TaskLike>({ tasks, ac
       }
       return true;
     });
+
+    if (isMyView) {
+      return result.sort((a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+        || b.id.localeCompare(a.id)
+      );
+    }
 
     if (preserveOrder) return result;
 

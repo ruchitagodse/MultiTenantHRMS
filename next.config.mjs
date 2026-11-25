@@ -31,6 +31,15 @@ const withPWA = await (async () => {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   experimental: {},
+  async rewrites() {
+    return {
+      beforeFiles: process.env.NODE_ENV === 'development'
+        ? [{ source: '/sw.js', destination: '/api/dev/service-worker' }]
+        : [],
+      afterFiles: [],
+      fallback: []
+    };
+  },
   allowedDevOrigins: ['172.23.48.1'],
   serverExternalPackages: ['@prisma/client', 'prisma'],
   turbopack: {

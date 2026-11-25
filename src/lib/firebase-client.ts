@@ -103,6 +103,9 @@ const getFirebaseConfig = async (): Promise<FirebaseClientConfig> => {
       }
 
       return (await response.json()) as FirebaseClientConfig;
+    }).catch((error: unknown) => {
+      firebaseConfigPromise = undefined;
+      throw error;
     });
   }
 
@@ -117,6 +120,9 @@ export const getFirebaseApp = async () => {
       }
 
       return initializeApp(config);
+    }).catch((error: unknown) => {
+      firebaseAppPromise = undefined;
+      throw error;
     });
   }
 

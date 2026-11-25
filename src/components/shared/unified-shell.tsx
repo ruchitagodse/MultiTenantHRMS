@@ -1021,7 +1021,7 @@ export function UnifiedShell({
         </aside>
 
         <div className="min-w-0">
-          <header className="sticky top-0 z-30 border-b border-[color:var(--border)] bg-white px-5 py-3.5 md:px-6">
+          <header className="sticky top-0 z-50 border-b border-[color:var(--border)] bg-white px-5 py-3.5 md:px-6">
             <div className="flex items-center justify-between gap-2 md:gap-4">
               <div className="flex min-w-0 items-center gap-4">
                 <button
@@ -1090,7 +1090,7 @@ export function UnifiedShell({
                   </button>
 
                   {profileMenuOpen ? (
-                    <div className="absolute right-0 top-[calc(100%+0.75rem)] z-40 w-[18rem] overflow-hidden rounded-[1.4rem] border border-[color:var(--border)] bg-white shadow-[0_20px_48px_rgba(15,23,42,0.12)]">
+                    <div className="absolute right-0 top-[calc(100%+0.75rem)] z-50 w-[18rem] overflow-hidden rounded-[1.4rem] border border-[color:var(--border)] bg-white shadow-[0_20px_48px_rgba(15,23,42,0.12)]">
                       <div className="border-b border-[color:var(--border)] px-5 py-4">
                         <p className="truncate text-[1.05rem] font-semibold text-[color:var(--text)]">
                           {user.displayName}

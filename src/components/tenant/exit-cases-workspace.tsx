@@ -4,6 +4,7 @@ import { useMemo, useState, useTransition, type ComponentProps } from "react";
 import Link from "next/link";
 import { ExitSettlementWorkspace } from "@/components/tenant/exit-settlement-workspace";
 import { ExitDocumentsWorkspace } from "@/components/tenant/exit-documents-workspace";
+import { ExitHandoverWorkspace } from "@/components/tenant/exit-handover-workspace";
 import { ExitCaseDetailWorkspace } from "@/components/tenant/exit-case-detail-workspace";
 import { ExitWorkflowDrawer } from "@/components/tenant/exit-workflow-drawer";
 import { exitReasonOptions } from "@/modules/exit-cases/exit-reasons";
@@ -186,7 +187,7 @@ export function ExitCasesWorkspace({
   const [detailCase, setDetailCase] = useState<ExitCaseDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailInitialTab, setDetailInitialTab] = useState<'details' | 'notes' | 'sop'>('details');
-  const [drawer, setDrawer] = useState<"details" | "clearance" | "settlement" | "documents" | null>(null);
+  const [drawer, setDrawer] = useState<"details" | "handover" | "clearance" | "settlement" | "documents" | null>(null);
 
   const filterOptions = useMemo(() => ({
     departments: [...new Set(cases.map((entry) => entry.employee.department?.name).filter((item): item is string => Boolean(item)))],
@@ -749,6 +750,7 @@ export function ExitCasesWorkspace({
                           >
                             <span>👁️</span> <span>View</span>
                           </button>
+                          {entry.status !== 'cancelled' ? <button type="button" className="btn-secondary" onClick={() => { setSelectedCaseId(entry.id); setDrawer('handover'); }}>Work handover</button> : null}
                           {entry.status === "initiated" && !["declined", "not_applicable"].includes(entry.retentionOutcome ?? "pending") ? (
                             <button type="button" className="btn-primary" onClick={() => openCaseDetails(entry.id, "sop")}>Continue exit setup</button>
                           ) : entry.status === "initiated" ? (
@@ -967,6 +969,7 @@ export function ExitCasesWorkspace({
           {activeClearanceUploadError ? <div className="fixed bottom-6 right-6 z-[60] max-w-md rounded-lg border border-red-200 bg-white px-4 py-3 text-sm text-red-800 shadow-lg" role="alert">{activeClearanceUploadError}</div> : null}
         </div>
       ) : null}
+      {drawer === 'handover' && selectedCaseId ? <ExitWorkflowDrawer title="Work handover" onClose={() => setDrawer(null)}><ExitHandoverWorkspace exitCaseId={selectedCaseId} /></ExitWorkflowDrawer> : null}
       {drawer === "settlement" && selectedCaseId ? (
         <ExitWorkflowDrawer title="Final settlement" onClose={() => setDrawer(null)}><ExitSettlementWorkspace exitCaseId={selectedCaseId} onSettlementApproved={() => setCases((current) => current.map((entry) => entry.id === selectedCaseId ? { ...entry, status: "pending_documents" } : entry))} /></ExitWorkflowDrawer>
       ) : null}
