@@ -102,6 +102,12 @@ Accepted interaction design:
 - Separate full-page stage workspaces are not required for the current approved product design.
 
 ## 5. Business Rules
+- Work handover is available from each Exit Case and its case-detail tabs through `GET/POST /api/tenant/exit/cases/[exitCaseId]/handover`.
+- Handover lists open owned projects, active direct reportees, unfinished tasks assigned to the leaving employee, reviews waiting for that employee, and unfinished reportee tasks for visibility only.
+- The handover screen is a read-only responsibility checklist. Project links open `/app/workspaces/projects/[id]`, reportee links open `/app/employees/[id]?tab=employment`, and task/review links open `/app/work-management?tab=tasks` in new tabs. Changes are made through those modules, with no replacement selectors or transfer-confirmation action in the handover screen. The checklist displays pending task and review counts and reloads live readiness when HR returns or clicks Refresh. The urgent admin exception remains available.
+- Live source records determine readiness. Outstanding responsibilities block Exit completion unless a same-tenant administrator records an urgent exception with a mandatory reason. Exceptions cover only the recorded responsibilities; newly assigned responsibilities remain blockers.
+- Handover transfer and exception history is append-only in the existing audit-event store. The source project, employee, task, and review records remain authoritative; no duplicate handover task ledger is maintained.
+- An urgent exception preserves unresolved responsibilities for follow-up, including after exit completion. Completed urgent cases permit remaining transfers; cancelled cases do not. Retention cancellation after confirmed transfers requires a controlled reversal rather than silently undoing handover.
 - every exit case must be tenant-scoped
 - one continuous employee exit event should map to one primary exit case
 - case initiation must capture an exit reason and employee reference

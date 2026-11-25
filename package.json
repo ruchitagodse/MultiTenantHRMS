@@ -39,6 +39,7 @@
     "pretypecheck": "prisma generate",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:exit-handover": "node --experimental-transform-types --experimental-test-module-mocks --import ./scripts/register-typescript-tests.mjs --test --test-isolation=none src/modules/exit-handover/exit-handover.test.mts",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:ui": "playwright test --ui"

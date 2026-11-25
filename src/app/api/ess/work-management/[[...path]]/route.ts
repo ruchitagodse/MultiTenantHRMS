@@ -15,6 +15,7 @@ import {
   deleteWorkTimeLog,
   getWorkManagementWorkspaceData,
   getWorkManagementTeamData,
+  getWorkManagementTenantTeamActivityData,
   getWorkManagementTenantTeamActivitySummaryData,
   getWorkTask,
   listWorkCategories,
@@ -158,6 +159,34 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           includeDetails: request.nextUrl.searchParams.get('includeDetails') !== 'false',
           employeeId: request.nextUrl.searchParams.get('employeeId') ?? undefined
         }, { allowReportingManagers: true })
+      );
+    }
+
+    if (path[0] === 'my-activity' && path.length === 1) {
+      return NextResponse.json(
+        await getWorkManagementTenantTeamActivityData(
+          session,
+          {
+            workLogDate: request.nextUrl.searchParams.get('workLogDate'),
+            projectIds: parseCsv(request.nextUrl.searchParams.get('projectIds'))
+          },
+          { selfOnly: true }
+        )
+      );
+    }
+
+    if (path[0] === 'my-activity-summary' && path.length === 1) {
+      return NextResponse.json(
+        await getWorkManagementTenantTeamActivitySummaryData(
+          session,
+          {
+            workLogStartDate: request.nextUrl.searchParams.get('workLogStartDate'),
+            workLogEndDate: request.nextUrl.searchParams.get('workLogEndDate'),
+            projectIds: parseCsv(request.nextUrl.searchParams.get('projectIds')),
+            includeDetails: request.nextUrl.searchParams.get('includeDetails') !== 'false'
+          },
+          { selfOnly: true }
+        )
       );
     }
 

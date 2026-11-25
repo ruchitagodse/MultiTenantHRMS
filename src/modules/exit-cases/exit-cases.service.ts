@@ -9,6 +9,7 @@ import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
 import { getExitDocumentPolicy } from '@/modules/exit-documents/exit-document-policy.service';
 import { getExitDocumentTypes } from '@/modules/exit-documents/exit-documents.service';
 import { normalizeExitReason } from '@/modules/exit-cases/exit-reasons';
+import { assertExitHandoverReady } from '@/modules/exit-handover/exit-handover.service';
 
 type ExitCaseContext = TenantScopedSession;
 
@@ -201,11 +202,12 @@ const findExitCaseOrThrow = async (exitCaseId: string, tenantId: string) => {
 };
 
 export const getExitRetentionCancellationState = async (exitCaseId: string, tenantId: string, employeeId: string) => {
-  const [clearance, settlement, issuedDocumentCount, employee] = await Promise.all([
+  const [clearance, settlement, issuedDocumentCount, employee, handoverTransfers] = await Promise.all([
     prisma.exitClearance.findFirst({ where: { exitCaseId, tenantId }, select: { status: true } }),
     prisma.exitSettlement.findFirst({ where: { exitCaseId, tenantId }, select: { status: true } }),
     prisma.exitDocument.count({ where: { exitCaseId, tenantId, status: 'issued' } }),
-    prisma.employee.findFirst({ where: { id: employeeId, tenantId }, select: { membership: { select: { status: true } } } })
+    prisma.employee.findFirst({ where: { id: employeeId, tenantId }, select: { membership: { select: { status: true } } } }),
+    prisma.auditEvent.count({ where: { tenantId, entityType: 'exit_case', entityId: exitCaseId, action: 'exit.handover.confirmed' } })
   ]);
   const blockers = getExitRetentionCancellationBlockers({
     clearanceComplete: clearance?.status === 'completed',
@@ -213,6 +215,7 @@ export const getExitRetentionCancellationState = async (exitCaseId: string, tena
     issuedDocumentCount,
     hrmsAccessDisabled: employee?.membership?.status === MembershipStatus.disabled
   });
+  if (handoverTransfers > 0) blockers.push('work_handover_transferred');
   return { canCancel: blockers.length === 0, blockers };
 };
 
@@ -505,7 +508,8 @@ export const completeExitCase = async (exitCaseId: string, tenantId: string, ctx
     throw new ConflictError(`Exit cannot be completed yet. Please ${messageParts.join('; and ')}.`);
   }
   const updated = await prisma.$transaction(async (tx) => {
-    const record = await tx.exitCase.update({ where: { id: existing.id }, data: { status: ExitCaseStatus.completed }, include: exitCaseInclude });
+    const handover = await assertExitHandoverReady(tx, exitCaseId, tenantId);
+    const record = await tx.exitCase.update({ where: { id: existing.id, status: existing.status }, data: { status: ExitCaseStatus.completed }, include: exitCaseInclude });
     const employmentStatus = employeeStatusForExitReason(record.exitReason);
     await tx.employee.update({ where: { id: record.employeeId }, data: { employmentStatus, employeeStatus: employmentStatus as any } });
     await tx.employeeExitDetails.upsert({
@@ -513,9 +517,9 @@ export const completeExitCase = async (exitCaseId: string, tenantId: string, ctx
       update: { resignationDate: record.resignationDate, lastWorkingDay: record.confirmedLastWorkingDay },
       create: { tenantId, employeeId: record.employeeId, resignationDate: record.resignationDate, lastWorkingDay: record.confirmedLastWorkingDay }
     });
-    await writeExitAudit(tx, { tenantId, action: 'exit.case.completed', entityId: existing.id, summary: 'Exit case completed', ctx, afterData: { status: record.status, employeeStatus: employmentStatus }, metadata: { employeeExitDetailsSynchronized: true } });
+    await writeExitAudit(tx, { tenantId, action: 'exit.case.completed', entityId: existing.id, summary: 'Exit case completed', ctx, afterData: { status: record.status, employeeStatus: employmentStatus }, metadata: { employeeExitDetailsSynchronized: true, handoverExceptionUsed: handover.keys.length > 0, outstandingHandoverKeys: handover.keys } });
     return record;
-  });
+  }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20000 });
   return formatExitCase(updated);
 };
 

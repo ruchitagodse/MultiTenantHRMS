@@ -59,6 +59,7 @@ That case coordinates:
 An exit must not appear complete only because a user moved a status manually.
 
 Completion requires:
+- work handover completion (project ownership, reporting relationships, unfinished assigned tasks, and pending reviews), or an audited urgent admin exception scoped to the outstanding responsibilities
 - confirmed last working day
 - mandatory clearance completion
 - mandatory HRMS/attendance access deprovisioning
