@@ -1412,7 +1412,33 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                               type="checkbox"
                               checked={day.enabled}
                               onChange={(event) => {
-                                updateDay(day.dayOfWeek, { enabled: event.target.checked });
+                                if (day.dayOfWeek !== 'saturday') {
+                                  updateDay(day.dayOfWeek, { enabled: event.target.checked });
+                                  return;
+                                }
+
+                                // Saturday is saved from the Saturday pattern, so the checkbox sets the
+                                // pattern too: off means "All Saturdays off", on keeps a partial pattern
+                                // (for example 2nd / 4th) or falls back to "All Saturdays working".
+                                const checked = event.target.checked;
+
+                                setFormState((current) => {
+                                  const nextPattern: WorkScheduleFormState['saturdayPattern'] = checked
+                                    ? current.saturdayPattern === 'all_off'
+                                      ? 'all_working'
+                                      : current.saturdayPattern
+                                    : 'all_off';
+
+                                  return {
+                                    ...current,
+                                    saturdayPattern: nextPattern,
+                                    days: current.days.map((formDay) =>
+                                      formDay.dayOfWeek === 'saturday'
+                                        ? { ...formDay, enabled: checked }
+                                        : formDay
+                                    )
+                                  };
+                                });
                               }}
                               className="h-4 w-4 rounded border-[color:var(--border-strong)]"
                             />

@@ -69,6 +69,77 @@ export const buildHolidayLookupMap = (
   return mergedHolidayByKey;
 };
 
+export type HolidayRangeRequest = {
+  departmentId: string | null;
+  start: Date;
+  end: Date;
+};
+
+/**
+ * Batched equivalent of resolveMonthHolidayLookupMap: one timezone lookup and one
+ * holiday query for many (department, date range) requests. Results are aligned
+ * with `requests` and match what the per-request function would return.
+ */
+export const resolveHolidayLookupMapsForRanges = async (
+  tenantId: string,
+  requests: HolidayRangeRequest[]
+): Promise<Array<Map<string, HolidaySnapshot>>> => {
+  if (requests.length === 0) {
+    return [];
+  }
+
+  let rangeStart = requests[0].start;
+  let rangeEnd = requests[0].end;
+  const departmentIds = new Set<string>();
+  for (const request of requests) {
+    if (request.start < rangeStart) rangeStart = request.start;
+    if (request.end > rangeEnd) rangeEnd = request.end;
+    if (request.departmentId) departmentIds.add(request.departmentId);
+  }
+
+  const tenantTimezone =
+    (
+      await prisma.tenantSettings.findUnique({
+        where: { tenantId },
+        select: { defaultTimezone: true }
+      })
+    )?.defaultTimezone ?? 'Asia/Calcutta';
+  const holidays = await measureAsync(
+    'attendance.ess.month.holidays',
+    () =>
+      prisma.holiday.findMany({
+        where: {
+          tenantId,
+          holidayDate: { gte: addUtcDays(rangeStart, -1), lte: addUtcDays(rangeEnd, 1) },
+          OR: [
+            { scope: 'tenant', departmentId: null },
+            ...(departmentIds.size > 0
+              ? [{ scope: 'department' as const, departmentId: { in: Array.from(departmentIds) } }]
+              : [])
+          ]
+        },
+        include: { department: { select: { id: true, name: true } } },
+        orderBy: [{ holidayDate: 'asc' }, { scope: 'asc' }]
+      }),
+    {
+      tenantId,
+      requestCount: requests.length,
+      monthQueryStart: rangeStart.toISOString(),
+      monthQueryEnd: rangeEnd.toISOString()
+    }
+  );
+  const snapshots = holidays.map((holiday) => buildHolidaySnapshot(holiday, tenantTimezone));
+
+  return requests.map((request) => {
+    const businessDateKeys = new Set(buildBusinessDateKeysInRange(request.start, request.end));
+
+    return buildHolidayLookupMap(
+      snapshots.filter((holiday) => businessDateKeys.has(holiday.holidayDateKey)),
+      request.departmentId
+    );
+  });
+};
+
 export const resolveMonthHolidayLookupMap = async (
   employee: HolidayResolutionEmployee,
   monthQueryStart: Date,

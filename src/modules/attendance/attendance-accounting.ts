@@ -24,7 +24,11 @@ export const createEmptyAttendanceReportCell = (dateKey: string) => ({
   lateMarkGraceMinutes: null as number | null, allowedLateMarksPerMonth: null as number | null,
   lateMarkSequenceNumber: null as number | null, isLateLogin: false, isLateMarkPenalty: false,
   lateMarkPenaltyMode: null as 'lop' | 'lop_half_day' | null,
-  isLongBreak: false, isTotalWorkExceeded: false, isBeforeJoinDate: true
+  isLongBreak: false, isTotalWorkExceeded: false, isBeforeJoinDate: true,
+  firstLoginAt: null as string | null, lastLogoutAt: null as string | null,
+  hasActiveSession: false, timezone: null as string | null,
+  isAdjusted: false, calculatedCode: null as string | null, hasHistory: false,
+  adjustmentType: null as string | null
 });
 
 /** Keep scheduled working days separate from policy-counted non-working leave. */

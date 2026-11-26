@@ -8,11 +8,14 @@ import {
 } from '@prisma/client';
 import { cache } from 'react';
 import { createEmptyAttendanceReportCell, distributeApprovedLeave, summarizeAttendanceAccounting } from './attendance-accounting';
+import type { ReportDayOverride } from './attendance-report-store.logic';
 import { HolidayType } from '@prisma/client';
 import {
   buildHolidayLookupMap,
   buildHolidaySnapshot,
+  resolveHolidayLookupMapsForRanges,
   resolveMonthHolidayLookupMap,
+  type HolidayRangeRequest,
   type HolidaySnapshot
 } from '@/modules/work-schedule-resolution/holiday-resolution.service';
 import {
@@ -31,7 +34,9 @@ import {
   getWeekdayFromBusinessDateKey,
   formatMinutesAsHours,
   resolveMonthScheduleContextMap,
+  resolveMonthScheduleContextMapsBatch,
   resolveScheduleResolutionForDate,
+  type MonthScheduleResolutionRequest,
   type ResolvedMonthScheduleContext,
   type WorkScheduleResolutionSnapshot
 } from '@/modules/work-schedule-resolution/schedule-resolution.service';
@@ -57,6 +62,7 @@ import {
   type TenantAttendanceAuditEvent,
   tenantAttendanceAuditActionLabels
 } from './attendance-audit.types';
+import { markAttendanceReportChanged } from './attendance-report-flag';
 
 type EmployeeEssSession = TenantScopedSession & {
   scope: 'tenant';
@@ -425,17 +431,32 @@ const getEmployeeDefaultAttendanceWorkMode = (
 const toBusinessDate = (businessDateKey: string) =>
   new Date(`${businessDateKey}T00:00:00.000Z`);
 
+// Building an Intl.DateTimeFormat is expensive and these helpers run for every employee-day
+// in the monthly report, so build one formatter per timezone and reuse it.
+const timezoneOffsetFormatters = new Map<string, Intl.DateTimeFormat>();
+
+const getTimezoneOffsetFormatter = (timeZone: string) => {
+  let formatter = timezoneOffsetFormatters.get(timeZone);
+
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23'
+    });
+    timezoneOffsetFormatters.set(timeZone, formatter);
+  }
+
+  return formatter;
+};
+
 const getTimezoneOffsetMinutes = (date: Date, timeZone: string) => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hourCycle: 'h23'
-  }).formatToParts(date);
+  const parts = getTimezoneOffsetFormatter(timeZone).formatToParts(date);
   const values = Object.fromEntries(
     parts
       .filter((part) => part.type !== 'literal')
@@ -693,18 +714,27 @@ const attachCorrectionRequestsToAttendanceDay = <T extends ReturnType<typeof for
   correctionRequests: correctionRequests ?? emptyCorrectionRequests
 });
 
+const timeOnlyFormatters = new Map<string, Intl.DateTimeFormat>();
+
 const formatTimestampTimeOnlyInTimezone = (value: Date | null, timezone: string) => {
   if (!value) {
     return '--';
   }
 
-  return new Intl.DateTimeFormat('en-GB', {
-    timeZone: timezone,
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-    hour12: false
-  }).format(value);
+  let formatter = timeOnlyFormatters.get(timezone);
+
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', {
+      timeZone: timezone,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    });
+    timeOnlyFormatters.set(timezone, formatter);
+  }
+
+  return formatter.format(value);
 };
 
 const calculateBreakMinutes = (
@@ -3637,6 +3667,16 @@ export const getTenantAttendanceWorkspaceData = async (
     workMode?: string;
     page?: number;
     pageSize?: number;
+  },
+  options?: {
+    /**
+     * Default false: an employee without a resolvable work schedule fails the whole
+     * request (existing behaviour, required for payroll). When true, such employees
+     * are left out and returned in `skippedEmployees` instead.
+     */
+    skipEmployeesWithoutSchedule?: boolean;
+    /** Limit the calculation to these employees (for example to recalculate one employee). */
+    employeeIds?: string[];
   }
 ) => {
   const shouldPaginate = filters?.page !== undefined || filters?.pageSize !== undefined;
@@ -3667,9 +3707,10 @@ export const getTenantAttendanceWorkspaceData = async (
   const rangeDateKeys = buildBusinessDateKeysInRange(rangeStart, rangeEnd);
   const todayBusinessDateKeyByTimezone = new Map<string, string>();
 
-  const employees = await prisma.employee.findMany({
+  const loadedEmployees = await prisma.employee.findMany({
     where: {
       tenantId: session.tenantId,
+      ...(options?.employeeIds ? { id: { in: options.employeeIds } } : {}),
       AND: [
         { OR: [{ joinDate: null }, { joinDate: { lte: rangeEnd } }] },
         { OR: [{ exitDetails: null }, { exitDetails: { lastWorkingDay: null } },
@@ -3698,8 +3739,14 @@ export const getTenantAttendanceWorkspaceData = async (
     }
   });
 
-  if (employees.length === 0) {
+  if (loadedEmployees.length === 0) {
     return {
+      skippedEmployees: [] as Array<{
+        employeeId: string;
+        displayName: string;
+        employeeCode: string | null;
+        reason: string;
+      }>,
       summary: {
         employeeCount: 0,
         markedCount: 0,
@@ -3726,13 +3773,13 @@ export const getTenantAttendanceWorkspaceData = async (
     };
   }
 
-  const [attendanceDays, approvedLeaveRequests, holidays, scheduleContextEntries] =
+  const [attendanceDays, approvedLeaveRequests, holidays, scheduleOutcomes] =
     await Promise.all([
       prisma.attendanceDay.findMany({
         where: {
           tenantId: session.tenantId,
           employeeId: {
-            in: employees.map((employee) => employee.id)
+            in: loadedEmployees.map((employee) => employee.id)
           },
           businessDate: {
             gte: rangeStart,
@@ -3759,7 +3806,7 @@ export const getTenantAttendanceWorkspaceData = async (
         where: {
           tenantId: session.tenantId,
           employeeId: {
-            in: employees.map((employee) => employee.id)
+            in: loadedEmployees.map((employee) => employee.id)
           },
           status: 'approved',
           startDate: {
@@ -3772,6 +3819,11 @@ export const getTenantAttendanceWorkspaceData = async (
         select: {
           employeeId: true,
           leaveType: true,
+          leaveTypeRecord: {
+            select: {
+              code: true
+            }
+          },
           halfDayPlacement: true,
           startDate: true,
           endDate: true,
@@ -3803,7 +3855,7 @@ export const getTenantAttendanceWorkspaceData = async (
               departmentId: {
                 in: Array.from(
                   new Set(
-                    employees
+                    loadedEmployees
                       .map((employee) => employee.department?.id)
                       .filter((departmentId): departmentId is string => Boolean(departmentId))
                   )
@@ -3822,25 +3874,21 @@ export const getTenantAttendanceWorkspaceData = async (
         },
         orderBy: [{ holidayDate: 'asc' }, { scope: 'asc' }]
       }),
-      Promise.all(
-        employees.map(
-          async (employee): Promise<[string, Map<string, ResolvedMonthScheduleContext>]> => [
-            employee.id,
-            await resolveMonthScheduleContextMap(
-              {
-                id: employee.id,
-                tenantId: employee.tenantId,
-                departmentId: employee.departmentId,
-                officeId: employee.officeId,
-                office: employee.office
-              },
-              rangeStartCursor,
-              rangeEndCursor,
-              rangeStart,
-              rangeEnd
-            )
-          ]
-        )
+      resolveMonthScheduleContextMapsBatch(
+        session.tenantId,
+        loadedEmployees.map((employee): MonthScheduleResolutionRequest => ({
+          employee: {
+            id: employee.id,
+            tenantId: employee.tenantId,
+            departmentId: employee.departmentId,
+            officeId: employee.officeId,
+            office: employee.office
+          },
+          monthCursorStart: rangeStartCursor,
+          monthCursorEnd: rangeEndCursor,
+          monthQueryStart: rangeStart,
+          monthQueryEnd: rangeEnd
+        }))
       )
     ]);
 
@@ -3853,24 +3901,132 @@ export const getTenantAttendanceWorkspaceData = async (
     attendanceDaysByEmployeeAndDate.set(day.employeeId, daysByDate);
   }
 
-  const scheduleContextByEmployee = new Map<string, Map<string, ResolvedMonthScheduleContext>>(
-    scheduleContextEntries
-  );
-  const approvedLeaveByEmployeeAndDate = new Map<
-    string,
-    { leaveType: string; paidFraction: number | null; lopFraction: number | null }
-  >();
+  const scheduleContextByEmployee = new Map<string, Map<string, ResolvedMonthScheduleContext>>();
+  const skippedEmployees: Array<{
+    employeeId: string;
+    displayName: string;
+    employeeCode: string | null;
+    reason: string;
+  }> = [];
+  scheduleOutcomes.forEach((outcome, index) => {
+    const loadedEmployee = loadedEmployees[index];
+
+    if (outcome.ok) {
+      scheduleContextByEmployee.set(loadedEmployee.id, outcome.contexts);
+      return;
+    }
+
+    if (!options?.skipEmployeesWithoutSchedule) {
+      throw outcome.error;
+    }
+
+    skippedEmployees.push({
+      employeeId: loadedEmployee.id,
+      displayName: loadedEmployee.displayName,
+      employeeCode: loadedEmployee.employeeCode,
+      reason: outcome.error.message
+    });
+  });
+  const employees =
+    skippedEmployees.length > 0
+      ? loadedEmployees.filter((employee) => scheduleContextByEmployee.has(employee.id))
+      : loadedEmployees;
+  const holidaySnapshots = holidays.map((holiday) => buildHolidaySnapshot(holiday));
+  const employeeById = new Map(employees.map((employee) => [employee.id, employee]));
+  const inRangeHolidayLookupByDepartment = new Map<string | null, Map<string, HolidaySnapshot>>();
+  const getInRangeHolidayLookup = (departmentId: string | null) => {
+    const cached = inRangeHolidayLookupByDepartment.get(departmentId);
+
+    if (cached) {
+      return cached;
+    }
+
+    const lookup = buildHolidayLookupMap(holidaySnapshots, departmentId);
+    inRangeHolidayLookupByDepartment.set(departmentId, lookup);
+    return lookup;
+  };
+
+  // Leaves that reach outside the report range need schedule and holiday data for their
+  // full range. Collect them first and resolve in two batched calls instead of querying
+  // inside the loop.
+  const extendedScheduleRequests: MonthScheduleResolutionRequest[] = [];
+  const extendedHolidayRequests: HolidayRangeRequest[] = [];
+  const leavePlans: Array<{
+    leaveRequest: (typeof approvedLeaveRequests)[number];
+    employee: (typeof employees)[number];
+    leaveKeys: string[];
+    existingSchedule: Map<string, ResolvedMonthScheduleContext>;
+    scheduleRequestIndex: number | null;
+    holidayRequestIndex: number | null;
+  }> = [];
   for (const leaveRequest of approvedLeaveRequests) {
-    const employee = employees.find(current => current.id === leaveRequest.employeeId)!;
+    const employee = employeeById.get(leaveRequest.employeeId);
+
+    if (!employee) {
+      continue;
+    }
+
     const leaveKeys = buildBusinessDateKeysInRange(leaveRequest.startDate, leaveRequest.endDate);
     const existingSchedule = scheduleContextByEmployee.get(employee.id)!;
-    const leaveSchedule = leaveKeys.every(key => existingSchedule.has(key)) ? existingSchedule
-      : await resolveMonthScheduleContextMap(employee,
-          toBusinessDateReference(leaveKeys[0]), toBusinessDateReference(leaveKeys[leaveKeys.length - 1]),
-          leaveRequest.startDate, leaveRequest.endDate);
-    const leaveHolidays = leaveRequest.startDate >= rangeStart && leaveRequest.endDate <= rangeEnd
-      ? buildHolidayLookupMap(holidays.map(holiday => buildHolidaySnapshot(holiday)), employee.departmentId)
-      : await resolveMonthHolidayLookupMap(employee, leaveRequest.startDate, leaveRequest.endDate);
+    const needsScheduleResolution = !leaveKeys.every((key) => existingSchedule.has(key));
+    const needsHolidayResolution = !(
+      leaveRequest.startDate >= rangeStart && leaveRequest.endDate <= rangeEnd
+    );
+
+    leavePlans.push({
+      leaveRequest,
+      employee,
+      leaveKeys,
+      existingSchedule,
+      scheduleRequestIndex: needsScheduleResolution
+        ? extendedScheduleRequests.push({
+            employee,
+            monthCursorStart: toBusinessDateReference(leaveKeys[0]),
+            monthCursorEnd: toBusinessDateReference(leaveKeys[leaveKeys.length - 1]),
+            monthQueryStart: leaveRequest.startDate,
+            monthQueryEnd: leaveRequest.endDate
+          }) - 1
+        : null,
+      holidayRequestIndex: needsHolidayResolution
+        ? extendedHolidayRequests.push({
+            departmentId: employee.departmentId,
+            start: leaveRequest.startDate,
+            end: leaveRequest.endDate
+          }) - 1
+        : null
+    });
+  }
+  const [extendedScheduleOutcomes, extendedHolidayLookups] = await Promise.all([
+    resolveMonthScheduleContextMapsBatch(session.tenantId, extendedScheduleRequests),
+    resolveHolidayLookupMapsForRanges(session.tenantId, extendedHolidayRequests)
+  ]);
+  const approvedLeaveByEmployeeAndDate = new Map<
+    string,
+    {
+      leaveType: string;
+      leaveTypeCode: string | null;
+      paidFraction: number | null;
+      lopFraction: number | null;
+    }
+  >();
+  for (const plan of leavePlans) {
+    const { leaveRequest, employee, leaveKeys } = plan;
+    let leaveSchedule = plan.existingSchedule;
+
+    if (plan.scheduleRequestIndex !== null) {
+      const outcome = extendedScheduleOutcomes[plan.scheduleRequestIndex];
+
+      if (!outcome.ok) {
+        throw outcome.error;
+      }
+
+      leaveSchedule = outcome.contexts;
+    }
+
+    const leaveHolidays =
+      plan.holidayRequestIndex === null
+        ? getInRangeHolidayLookup(employee.departmentId)
+        : extendedHolidayLookups[plan.holidayRequestIndex];
     const hasAllocations = leaveRequest.allocations.length > 0;
     const requestStartKey = leaveRequest.startDate.toISOString().slice(0, 10);
     const requestEndKey = leaveRequest.endDate.toISOString().slice(0, 10);
@@ -3895,6 +4051,7 @@ export const getTenantAttendanceWorkspaceData = async (
 
         approvedLeaveByEmployeeAndDate.set(leaveMapKey, {
           leaveType: leaveRequest.leaveType,
+          leaveTypeCode: leaveRequest.leaveTypeRecord?.code ?? null,
           paidFraction,
           lopFraction
         });
@@ -3903,7 +4060,6 @@ export const getTenantAttendanceWorkspaceData = async (
   }
 
   const holidayLookupByDepartment = new Map<string | null, Map<string, AttendanceHolidaySnapshot>>();
-  const holidaySnapshots = holidays.map((holiday) => buildHolidaySnapshot(holiday));
   const uniqueDepartmentIds = Array.from(
     new Set(employees.map((employee) => employee.department?.id ?? null))
   );
@@ -3963,6 +4119,8 @@ export const getTenantAttendanceWorkspaceData = async (
       detail: string;
     };
     active: boolean;
+    firstLoginAt: string | null;
+    lastLogoutAt: string | null;
   }> = [];
 
   for (const employee of employees) {
@@ -4153,8 +4311,9 @@ export const getTenantAttendanceWorkspaceData = async (
                   : 'Attendance is not marked yet for the selected day.';
       const leaveCode = leave
         ? leave.paidFraction === null || leave.lopFraction === null
-          ? mapAttendanceLeaveTypeToReportCode(leave.leaveType)
+          ? leave.leaveTypeCode ?? mapAttendanceLeaveTypeToReportCode(leave.leaveType)
           : resolveAttendanceLeaveDisplayCode({
+              leaveTypeCode: leave.leaveTypeCode,
               leaveType: leave.leaveType,
               paidFraction: leave.paidFraction,
               lopFraction: leave.lopFraction
@@ -4227,7 +4386,9 @@ export const getTenantAttendanceWorkspaceData = async (
         lateMarkPenaltyMode: lateMarkPolicy.penaltyMode,
         isLateMark,
         liveActivity,
-        active: hasActiveSession
+        active: hasActiveSession,
+        firstLoginAt: firstLoginAt?.toISOString() ?? null,
+        lastLogoutAt: lastLogoutAt?.toISOString() ?? null
       });
     }
   }
@@ -4331,6 +4492,7 @@ export const getTenantAttendanceWorkspaceData = async (
   const page = Math.min(requestedPage, totalPages);
 
   return {
+    skippedEmployees,
     summary: {
       employeeCount: employees.length,
       markedCount: markedEmployeeIds.size,
@@ -4433,6 +4595,57 @@ const mapAttendanceStateToReportCode = (
   });
 };
 
+type WorkspaceReportEntry = Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>['reports'][number];
+
+/**
+ * Applies a tenant-admin adjustment to one calculated day before the late-mark sequence is worked
+ * out. "Count as full day" turns a plain half day into a full day (a late login on it then counts as
+ * a late mark unless the late mark is waived); "waive late mark" removes the late mark. Because the
+ * sequence is calculated afterwards, later late marks and penalties are renumbered automatically.
+ * An adjustment that no longer fits the day (for example attendance was corrected) has no effect.
+ */
+const applyReportDayOverride = (
+  report: WorkspaceReportEntry,
+  override: ReportDayOverride | undefined
+): WorkspaceReportEntry => {
+  if (!override) {
+    return report;
+  }
+
+  const isShortDay = report.attendanceState === 'half_day' || report.attendanceState === 'short_day';
+  const canTreatAsFullDay =
+    isShortDay &&
+    report.reportCode === 'HD' &&
+    report.paidLeaveFraction === 0 &&
+    report.lopLeaveFraction === 0 &&
+    !report.active &&
+    report.isScheduledWorkingDay &&
+    !report.isHoliday;
+
+  if (override.treatAsFullDay && !canTreatAsFullDay) {
+    return report;
+  }
+
+  const attendanceState: WorkspaceReportEntry['attendanceState'] = override.treatAsFullDay
+    ? 'full_day'
+    : report.attendanceState;
+  const lateByPolicy =
+    report.lateMarkEnabled &&
+    isAttendanceStatusEligibleForLateMark(attendanceState) &&
+    !report.active &&
+    (report.loginLateMinutes ?? 0) > (report.lateMarkGraceMinutes ?? 0);
+  // A waived late mark is left out of the count, so the rule is applied to the remaining late marks
+  // and the penalty lands on whichever late days then fall on the Nth place.
+  const isLateMark = override.waiveLateMark ? false : lateByPolicy;
+
+  return {
+    ...report,
+    attendanceState,
+    isLateMark,
+    reportCode: isLateMark ? 'P / LM' : attendanceState === 'full_day' ? 'P' : report.reportCode
+  };
+};
+
 const mapAttendanceLeaveTypeToReportCode = (leaveType: string) => {
   const leaveDetail = leaveType.toLowerCase();
 
@@ -4456,19 +4669,23 @@ const mapAttendanceLeaveTypeToReportCode = (leaveType: string) => {
 };
 
 const resolveAttendanceLeaveDisplayCode = (input: {
+  leaveTypeCode: string | null;
   leaveType: string;
   paidFraction: number;
   lopFraction: number;
 }) => {
+  const leaveTypeCode =
+    input.leaveTypeCode?.trim() || mapAttendanceLeaveTypeToReportCode(input.leaveType);
+
   if (input.lopFraction <= 0) {
-    return mapAttendanceLeaveTypeToReportCode(input.leaveType);
+    return leaveTypeCode;
   }
 
   if (input.paidFraction <= 0) {
     return input.lopFraction >= 1 ? 'LOP' : 'HLOP';
   }
 
-  return `${mapAttendanceLeaveTypeToReportCode(input.leaveType)}/HLOP`;
+  return `${leaveTypeCode}/HLOP`;
 };
 
 const getAttendanceReportAttendancePayableValue = (input: string | {
@@ -4601,6 +4818,8 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
   tenantId: string;
   monthKey: string;
   monthLabel: string;
+  /** Only these employees' summaries (for example the ones on the page being shown). */
+  employeeIds?: string[];
 }) => {
   const [periodYearPart, periodMonthPart] = input.monthKey.split('-');
   const periodYear = Number(periodYearPart);
@@ -4631,7 +4850,8 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
     where: {
       tenantId: input.tenantId,
       payrollPeriodId: payrollPeriod.id,
-      inputType: 'attendance_summary'
+      inputType: 'attendance_summary',
+      ...(input.employeeIds ? { employeeId: { in: input.employeeIds } } : {})
     },
     include: {
       employee: {
@@ -4720,11 +4940,77 @@ const getPayrollFrozenAttendanceForMonth = async (input: {
   } satisfies AttendanceReportPayrollFreeze;
 };
 
+const attendanceReportLegend = [
+  {
+    code: 'P',
+    meaning: 'Present',
+    explanation: 'Employee completed attendance for the day.'
+  },
+  {
+    code: 'A',
+    meaning: 'Absent',
+    explanation: 'Past working day where attendance was not marked.'
+  },
+  {
+    code: 'PL',
+    meaning: 'Privilege leave',
+    explanation: 'Approved privilege leave. Sick leave and casual leave are shown as SL/CL when configured with those leave type names or codes.'
+  },
+  {
+    code: 'SL',
+    meaning: 'Sick leave',
+    explanation: 'Approved sick leave.'
+  },
+  {
+    code: 'CL',
+    meaning: 'Casual leave',
+    explanation: 'Approved casual leave.'
+  },
+  {
+    code: 'HD',
+    meaning: 'Half Day',
+    explanation: 'Half-day or short-day attendance; counts as 0.5.'
+  },
+  {
+    code: 'LOP',
+    meaning: 'LOP',
+    explanation: 'Approved leave marked as loss of pay or unpaid.'
+  },
+  {
+    code: 'HLOP',
+    meaning: 'Half-day LOP',
+    explanation: 'Half-day loss of pay, including late-mark penalties configured as half-day LOP.'
+  },
+  {
+    code: 'WO',
+    meaning: 'Weekly off',
+    explanation: 'Configured off day in the employee work schedule.'
+  },
+  {
+    code: 'NH',
+    meaning: 'National Holiday',
+    explanation: 'Tenant or department holiday.'
+  }
+];
+
+const attendanceReportWarningRules = {
+  lateMarkPolicyLabel:
+    'Late warning uses each employee work schedule grace minutes. The configured count itself is penalized, then every next matching cycle.',
+  breakWarningMinutes: ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
+};
+
 export const getTenantMonthlyAttendanceReportData = async (
   session: Pick<TenantScopedSession, 'tenantId'>,
   filters?: {
     month?: string;
     live?: boolean;
+    /** Calculate only these employees. */
+    employeeIds?: string[];
+    /**
+     * Tenant-admin adjustments keyed by "employeeId:dateKey". `rows` always stays the plain system
+     * calculation; `adjustedRows` holds the same employees recalculated with these adjustments.
+     */
+    dayOverrides?: Map<string, ReportDayOverride>;
   }
 ) => {
   const tenantSettings = await prisma.tenantSettings.findUnique({
@@ -4756,7 +5042,11 @@ export const getTenantMonthlyAttendanceReportData = async (
   const useSnapshot = payrollFreeze !== null && payrollFreeze.status !== 'open' && !filters?.live;
   const workspaceData = useSnapshot
     ? { reports: [] as Awaited<ReturnType<typeof getTenantAttendanceWorkspaceData>>['reports'] }
-    : await getTenantAttendanceWorkspaceData(session, { fromDate: fromDateKey, toDate: toDateKey });
+    : await getTenantAttendanceWorkspaceData(
+        session,
+        { fromDate: fromDateKey, toDate: toDateKey },
+        filters?.employeeIds ? { employeeIds: filters.employeeIds } : undefined
+      );
   const reportByEmployeeAndDate = new Map<
     string,
     (typeof workspaceData.reports)[number]
@@ -4791,10 +5081,17 @@ export const getTenantMonthlyAttendanceReportData = async (
       }>())
       .values()
   ).sort((left, right) => left.displayName.localeCompare(right.displayName));
-  const rows = employees.map((employee) => {
+  const buildRows = (
+    overrides?: Map<string, ReportDayOverride>,
+    onlyEmployeeIds?: Set<string>
+  ) => employees
+    .filter((employee) => !onlyEmployeeIds || onlyEmployeeIds.has(employee.employeeId))
+    .map((employee) => {
     let lateMarkCount = 0;
     const cells = dateKeys.map((dateKey) => {
-      const report = reportByEmployeeAndDate.get(`${employee.employeeId}:${dateKey}`);
+      const reportKey = `${employee.employeeId}:${dateKey}`;
+      const baseReport = reportByEmployeeAndDate.get(reportKey);
+      const report = baseReport ? applyReportDayOverride(baseReport, overrides?.get(reportKey)) : undefined;
       const isBeforeJoinDate = isAttendanceReportDateBeforeJoinDate(dateKey, employee.joinDate) ||
         Boolean(employee.lastWorkingDay && dateKey > employee.lastWorkingDay.slice(0, 10));
 
@@ -4825,7 +5122,15 @@ export const getTenantMonthlyAttendanceReportData = async (
           lateMarkPenaltyMode: null,
           isLongBreak: false,
           isTotalWorkExceeded: false,
-          isBeforeJoinDate: true
+          isBeforeJoinDate: true,
+          firstLoginAt: null as string | null,
+          lastLogoutAt: null as string | null,
+          hasActiveSession: false,
+          timezone: null as string | null,
+          isAdjusted: false,
+          calculatedCode: null as string | null,
+          hasHistory: false,
+          adjustmentType: null as string | null
         };
       }
 
@@ -4873,7 +5178,15 @@ export const getTenantMonthlyAttendanceReportData = async (
         isLongBreak:
           (report?.totalBreakMinutes ?? 0) > ATTENDANCE_REPORT_BREAK_WARNING_MINUTES,
         isTotalWorkExceeded: (report?.exceededWorkMinutes ?? 0) > 0,
-        isBeforeJoinDate: false
+        isBeforeJoinDate: false,
+        firstLoginAt: report?.firstLoginAt ?? null,
+        lastLogoutAt: report?.lastLogoutAt ?? null,
+        hasActiveSession: report?.active ?? false,
+        timezone: report?.timezone ?? null,
+        isAdjusted: false,
+        calculatedCode: null as string | null,
+        hasHistory: false,
+        adjustmentType: null as string | null
       };
     });
     const exceededWorkCells = cells.filter(cell => !cell.isBeforeJoinDate && cell.isTotalWorkExceeded);
@@ -4917,6 +5230,17 @@ export const getTenantMonthlyAttendanceReportData = async (
       }
     };
   });
+  const rows = buildRows();
+  const overriddenEmployeeIds = new Set<string>();
+
+  for (const overrideKey of filters?.dayOverrides?.keys() ?? []) {
+    overriddenEmployeeIds.add(overrideKey.split(':')[0]);
+  }
+
+  const adjustedRows =
+    filters?.dayOverrides && overriddenEmployeeIds.size > 0
+      ? buildRows(filters.dayOverrides, overriddenEmployeeIds)
+      : [];
   const displayRows = payrollFreeze && payrollFreeze.status !== 'open' && !filters?.live
     ? payrollFreeze.rows.map(frozen => {
         const saved = frozen.reportSnapshot as (typeof rows)[number] | undefined;
@@ -4966,64 +5290,10 @@ export const getTenantMonthlyAttendanceReportData = async (
       weekday: formatAttendanceReportWeekday(dateKey)
     })),
     rows: displayRows,
+    adjustedRows,
     dailyDetailsAvailable: !useSnapshot || payrollFreeze.rows.every(row => row.reportSnapshot != null),
-    legend: [
-      {
-        code: 'P',
-        meaning: 'Present',
-        explanation: 'Employee completed attendance for the day.'
-      },
-      {
-        code: 'A',
-        meaning: 'Absent',
-        explanation: 'Past working day where attendance was not marked.'
-      },
-      {
-        code: 'PL',
-        meaning: 'Privilege leave',
-        explanation: 'Approved privilege leave. Sick leave and casual leave are shown as SL/CL when configured with those leave type names or codes.'
-      },
-      {
-        code: 'SL',
-        meaning: 'Sick leave',
-        explanation: 'Approved sick leave.'
-      },
-      {
-        code: 'CL',
-        meaning: 'Casual leave',
-        explanation: 'Approved casual leave.'
-      },
-      {
-        code: 'HD',
-        meaning: 'Half Day',
-        explanation: 'Half-day or short-day attendance; counts as 0.5.'
-      },
-      {
-        code: 'LOP',
-        meaning: 'LOP',
-        explanation: 'Approved leave marked as loss of pay or unpaid.'
-      },
-      {
-        code: 'HLOP',
-        meaning: 'Half-day LOP',
-        explanation: 'Half-day loss of pay, including late-mark penalties configured as half-day LOP.'
-      },
-      {
-        code: 'WO',
-        meaning: 'Weekly off',
-        explanation: 'Configured off day in the employee work schedule.'
-      },
-      {
-        code: 'NH',
-        meaning: 'National Holiday',
-        explanation: 'Tenant or department holiday.'
-      }
-    ],
-    warningRules: {
-      lateMarkPolicyLabel:
-        'Late warning uses each employee work schedule grace minutes. The configured count itself is penalized, then every next matching cycle.',
-      breakWarningMinutes: ATTENDANCE_REPORT_BREAK_WARNING_MINUTES
-    },
+    legend: attendanceReportLegend,
+    warningRules: attendanceReportWarningRules,
     payrollFreeze
   };
 };
@@ -5568,7 +5838,7 @@ export const getAttendanceCorrectionRequestForReview = async (
   };
 };
 
-export const approveAttendanceCorrectionRequest = async (
+const approveAttendanceCorrectionRequestBase = async (
   session: TenantScopedSession,
   requestId: string
 ) => {
@@ -6001,7 +6271,7 @@ export const getTenantAttendanceEmployeeDetail = async (
   };
 };
 
-export const createTenantAttendanceSession = async (
+const createTenantAttendanceSessionBase = async (
   session: TenantScopedSession,
   input: {
     employeeId: string;
@@ -6195,7 +6465,7 @@ export const createTenantAttendanceSession = async (
   };
 };
 
-export const updateTenantAttendanceSession = async (
+const updateTenantAttendanceSessionBase = async (
   session: TenantScopedSession,
   input: {
     sessionId: string;
@@ -6359,7 +6629,7 @@ export const updateTenantAttendanceSession = async (
   };
 };
 
-export const cancelTenantAttendanceDay = async (
+const cancelTenantAttendanceDayBase = async (
   session: TenantScopedSession,
   input: {
     employeeId: string;
@@ -6449,7 +6719,7 @@ export const cancelTenantAttendanceDay = async (
   };
 };
 
-export const createTenantAttendanceBreak = async (
+const createTenantAttendanceBreakBase = async (
   session: TenantScopedSession,
   input: {
     sessionId: string;
@@ -6580,7 +6850,7 @@ export const createTenantAttendanceBreak = async (
   };
 };
 
-export const updateTenantAttendanceBreak = async (
+const updateTenantAttendanceBreakBase = async (
   session: TenantScopedSession,
   input: {
     breakId: string;
@@ -6981,6 +7251,15 @@ export const runAttendanceCheckoutReminderJob = async (
 };
 
 export const attendanceUtils = {
+  ATTENDANCE_REPORT_BREAK_WARNING_MINUTES,
+  attendanceReportLegend,
+  attendanceReportWarningRules,
+  formatAttendanceReportMonthLabel,
+  formatAttendanceReportWeekday,
+  isValidAttendanceReportMonthKey,
+  getLastDateKeyOfAttendanceReportMonth,
+  getPayrollFrozenAttendanceForMonth,
+  formatTimestampTimeOnlyInTimezone,
   getBusinessDateKey,
   getWeekdayFromBusinessDateKey,
   getOccurrenceNumberInMonth,
@@ -7006,3 +7285,143 @@ export const attendanceUtils = {
   getAttendanceReportLopValue,
   isAttendanceReportDateBeforeJoinDate
 };
+
+// Each tenant-admin attendance edit refreshes that employee's month in the saved attendance report right
+// away. If the refresh cannot run or fails, the month is marked as changed instead, so the report offers a
+// sync. Employees' own check-in and check-out are not tracked here.
+type AttendanceReportChangeTarget = {
+  tenantId: string;
+  employeeId: string;
+  dateKey: string;
+  membershipId: string | null;
+};
+
+const withAttendanceReportRefresh =
+  <Args extends unknown[], Result>(
+    action: (...args: Args) => Promise<Result>,
+    describe: (
+      args: Args,
+      result: Result
+    ) => AttendanceReportChangeTarget | null | Promise<AttendanceReportChangeTarget | null>
+  ) =>
+  async (...args: Args): Promise<Result> => {
+    const result = await action(...args);
+    let target: AttendanceReportChangeTarget | null = null;
+
+    try {
+      target = await describe(args, result);
+
+      if (target) {
+        // Loaded here because the report service imports this file.
+        const { refreshAttendanceReportEmployeeDay } = await import('./attendance-report-store.service');
+        const outcome = await refreshAttendanceReportEmployeeDay(target);
+
+        if (outcome === 'failed') {
+          await markAttendanceReportChanged({
+            tenantId: target.tenantId,
+            kind: 'dates',
+            from: target.dateKey,
+            employeeId: target.employeeId
+          });
+        }
+      }
+    } catch {
+      if (target) {
+        await markAttendanceReportChanged({
+          tenantId: target.tenantId,
+          kind: 'dates',
+          from: target.dateKey,
+          employeeId: target.employeeId
+        });
+      }
+    }
+
+    return result;
+  };
+
+const attendanceChangeTarget = (
+  session: TenantScopedSession,
+  attendanceDay: { tenantId: string; employeeId: string; businessDateKey: string } | null | undefined
+): AttendanceReportChangeTarget | null =>
+  attendanceDay && attendanceDay.tenantId === session.tenantId
+    ? {
+        tenantId: session.tenantId,
+        employeeId: attendanceDay.employeeId,
+        dateKey: attendanceDay.businessDateKey,
+        membershipId: session.membershipId
+      }
+    : null;
+
+const attendanceChangeTargetForSession = async (session: TenantScopedSession, sessionId: string) => {
+  const record = await prisma.attendanceSession.findUnique({
+    where: { id: sessionId },
+    select: { attendanceDay: { select: { tenantId: true, employeeId: true, businessDateKey: true } } }
+  });
+
+  return attendanceChangeTarget(session, record?.attendanceDay);
+};
+
+export const createTenantAttendanceSession = withAttendanceReportRefresh(
+  createTenantAttendanceSessionBase,
+  (args): AttendanceReportChangeTarget => ({
+    tenantId: args[0].tenantId,
+    employeeId: args[1].employeeId,
+    dateKey: args[1].businessDateKey,
+    membershipId: args[0].membershipId
+  })
+);
+
+export const updateTenantAttendanceSession = withAttendanceReportRefresh(
+  updateTenantAttendanceSessionBase,
+  (args) => attendanceChangeTargetForSession(args[0], args[1].sessionId)
+);
+
+export const cancelTenantAttendanceDay = withAttendanceReportRefresh(
+  cancelTenantAttendanceDayBase,
+  (args): AttendanceReportChangeTarget => ({
+    tenantId: args[0].tenantId,
+    employeeId: args[1].employeeId,
+    dateKey: args[1].businessDateKey,
+    membershipId: args[0].membershipId
+  })
+);
+
+export const createTenantAttendanceBreak = withAttendanceReportRefresh(
+  createTenantAttendanceBreakBase,
+  (args) => attendanceChangeTargetForSession(args[0], args[1].sessionId)
+);
+
+export const updateTenantAttendanceBreak = withAttendanceReportRefresh(
+  updateTenantAttendanceBreakBase,
+  async (args) => {
+    const record = await prisma.attendanceBreak.findUnique({
+      where: { id: args[1].breakId },
+      select: {
+        attendanceSession: {
+          select: { attendanceDay: { select: { tenantId: true, employeeId: true, businessDateKey: true } } }
+        }
+      }
+    });
+
+    return attendanceChangeTarget(args[0], record?.attendanceSession.attendanceDay);
+  }
+);
+
+export const approveAttendanceCorrectionRequest = withAttendanceReportRefresh(
+  approveAttendanceCorrectionRequestBase,
+  async (args) => {
+    const request = await prisma.attendanceCorrectionRequest.findFirst({
+      where: { id: args[1], tenantId: args[0].tenantId },
+      select: { employeeId: true, businessDateKey: true }
+    });
+
+    return request
+      ? {
+          tenantId: args[0].tenantId,
+          employeeId: request.employeeId,
+          dateKey: request.businessDateKey,
+          membershipId: args[0].membershipId
+        }
+      : null;
+  }
+);

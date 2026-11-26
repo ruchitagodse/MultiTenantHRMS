@@ -903,6 +903,7 @@ const employeeSummarySelect = {
     }
   },
   employeeStatus: true,
+  employmentStatus: true,
   accessRole: true,
   allowPasswordLogin: true,
   allowGoogleLogin: true,
@@ -1195,6 +1196,7 @@ const formatEmployeeSummary = (
       : null,
     employeeStatus: resolvedEmployeeStatus,
     employeeStatusLabel: formatEmployeeStatusLabel(resolvedEmployeeStatus),
+    employmentStatus: employee.employmentStatus,
     accountState,
     accountStateLabel: formatAccountStateLabel(accountState),
     isArchived: Boolean(employee.archivedAt),

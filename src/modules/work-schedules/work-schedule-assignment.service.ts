@@ -15,6 +15,7 @@ import { logger } from '@/shared/logging/logger';
 import {
   formatWorkSchedule,
 } from './work-schedule.service';
+import { withReportChangeFlag } from '@/modules/attendance/attendance-report-flag';
 
 type WorkScheduleContext = TenantScopedSession | PlatformAdminSession;
 type ResolvedWorkSchedule = {
@@ -358,7 +359,7 @@ const syncTenantDefaultFlag = async (tenantId: string, workScheduleId: string) =
   });
 };
 
-export const createWorkScheduleAssignment = async (
+const createWorkScheduleAssignmentBase = async (
   input: z.input<typeof createAssignmentSchema>,
   ctx: WorkScheduleContext
 ) => {
@@ -463,7 +464,7 @@ export const listWorkScheduleAssignments = async (
   }));
 };
 
-export const updateWorkScheduleAssignment = async (
+const updateWorkScheduleAssignmentBase = async (
   input: z.input<typeof updateAssignmentSchema>,
   ctx: WorkScheduleContext
 ) => {
@@ -538,7 +539,7 @@ export const updateWorkScheduleAssignment = async (
   };
 };
 
-export const endWorkScheduleAssignment = async (
+const endWorkScheduleAssignmentBase = async (
   input: z.input<typeof endAssignmentSchema>,
   ctx: WorkScheduleContext
 ) => {
@@ -746,3 +747,20 @@ export const resolveAttendanceTimezone = async (
     workScheduleName: resolution.workSchedule.name
   };
 };
+
+// A schedule assignment decides working days and late-mark rules, so changing one marks every open
+// saved report as changed.
+export const createWorkScheduleAssignment = withReportChangeFlag(
+  createWorkScheduleAssignmentBase,
+  (args) => ({ tenantId: args[0].tenantId, kind: 'all' }) as const
+);
+
+export const updateWorkScheduleAssignment = withReportChangeFlag(
+  updateWorkScheduleAssignmentBase,
+  (args) => ({ tenantId: args[0].tenantId, kind: 'all' }) as const
+);
+
+export const endWorkScheduleAssignment = withReportChangeFlag(
+  endWorkScheduleAssignmentBase,
+  (args) => ({ tenantId: args[0].tenantId, kind: 'all' }) as const
+);

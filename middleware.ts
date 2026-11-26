@@ -13,7 +13,14 @@ import {
   resolveCorrelationId
 } from '@/shared/request/request-context';
 
-const TENANT_PROTECTED_PREFIXES = ['/admin', '/employee', '/app'];
+const TENANT_PROTECTED_PREFIXES = [
+  '/admin',
+  '/employee',
+  '/app',
+  '/ess',
+  '/helpdesk',
+  '/leave'
+];
 const SHARED_APP_PATHS = new Set(['/app/notifications']);
 
 const isTenantProtectedPath = (pathname: string) =>
@@ -74,6 +81,10 @@ export async function middleware(request: NextRequest) {
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set(CORRELATION_ID_HEADER, correlationId);
   requestHeaders.set('x-request-id', correlationId);
+  requestHeaders.set(
+    'x-current-path',
+    `${request.nextUrl.pathname}${request.nextUrl.search}`
+  );
 
   const withCorrelationId = (response: NextResponse) => {
     response.headers.set(CORRELATION_ID_HEADER, correlationId);
@@ -91,7 +102,18 @@ export async function middleware(request: NextRequest) {
     const session = await getCurrentSessionFromRequest(request);
 
     if (!session) {
-      return withCorrelationId(NextResponse.redirect(new URL('/', request.url)));
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = '/';
+      loginUrl.search = '';
+      loginUrl.searchParams.set(
+        'returnTo',
+        `${request.nextUrl.pathname}${request.nextUrl.search}`
+      );
+      const response = NextResponse.redirect(loginUrl);
+      if (request.cookies.get(getSessionCookieName())) {
+        response.cookies.set(getClearedSessionCookie());
+      }
+      return withCorrelationId(response);
     }
 
     if (session.scope !== 'platform') {
@@ -120,7 +142,18 @@ export async function middleware(request: NextRequest) {
     const session = await getCurrentSessionFromRequest(request);
 
     if (!session) {
-      return withCorrelationId(NextResponse.redirect(new URL('/', request.url)));
+      const loginUrl = request.nextUrl.clone();
+      loginUrl.pathname = '/';
+      loginUrl.search = '';
+      loginUrl.searchParams.set(
+        'returnTo',
+        `${request.nextUrl.pathname}${request.nextUrl.search}`
+      );
+      const response = NextResponse.redirect(loginUrl);
+      if (request.cookies.get(getSessionCookieName())) {
+        response.cookies.set(getClearedSessionCookie());
+      }
+      return withCorrelationId(response);
     }
 
     if (session.scope !== 'tenant') {

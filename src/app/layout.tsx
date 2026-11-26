@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
 import { resolveTenantBrandingFromHost } from '@/shared/pwa/tenant-branding';
+import { SessionExpiryRedirector } from '@/components/shared/session-expiry-redirector';
 import './globals.css';
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -40,7 +41,10 @@ type RootLayoutProps = {
 export default function RootLayout({ children }: RootLayoutProps) {
   return (
     <html lang="en">
-      <body suppressHydrationWarning>{children}</body>
+      <body suppressHydrationWarning>
+        <SessionExpiryRedirector />
+        {children}
+      </body>
     </html>
   );
 }

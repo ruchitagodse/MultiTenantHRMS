@@ -46,6 +46,7 @@ import {
   ValidationError
 } from '@/shared/errors';
 import { logger } from '@/shared/logging/logger';
+import { withEmployeeReportRefresh } from '@/modules/attendance/attendance-report-flag';
 
 type LeaveContext = TenantScopedSession | PlatformAdminSession;
 type LeavePolicySummary = {
@@ -2091,7 +2092,7 @@ const logAuditEvent = (message: string, payload: Record<string, unknown>) => {
   });
 };
 
-export const submitLeaveRequest = async (
+const submitLeaveRequestBase = async (
   input: z.input<typeof submitLeaveRequestSchema>,
   ctx: LeaveContext
 ) => {
@@ -2658,7 +2659,7 @@ export const getManagerApprovalWorkspace = async (
   };
 };
 
-export const reviewManagerApprovalRequest = async (
+const reviewManagerApprovalRequestBase = async (
   input: z.input<typeof reviewLeaveRequestSchema>,
   ctx: LeaveContext
 ) => {
@@ -2805,7 +2806,7 @@ export const reviewManagerApprovalRequest = async (
   return formatLeaveRequest(updatedRequest);
 };
 
-export const reviewLeaveRequest = async (
+const reviewLeaveRequestBase = async (
   input: z.input<typeof reviewLeaveRequestSchema>,
   ctx: LeaveContext
 ) => {
@@ -2931,7 +2932,7 @@ export const reviewLeaveRequest = async (
   return formatLeaveRequest(updatedRequest);
 };
 
-export const cancelLeaveRequest = async (
+const cancelLeaveRequestBase = async (
   input: z.input<typeof cancelLeaveRequestSchema>,
   ctx: LeaveContext,
   options: {
@@ -3231,3 +3232,34 @@ export const leaveUtils = {
   canCancelLeaveRequestForSource
 };
 
+// The attendance report only uses approved leave. When a leave request ends up approved, or is cancelled,
+// that employee is updated in the saved attendance report for every month the leave covers, right away.
+// If that cannot be done the month is marked as changed instead, so the report offers a sync.
+const leaveReportRefreshTarget = (
+  ctx: LeaveContext,
+  request: { tenantId: string; employeeId: string; startDate: string; endDate: string }
+) => ({
+  tenantId: request.tenantId,
+  employeeId: request.employeeId,
+  from: request.startDate,
+  to: request.endDate,
+  membershipId: ctx.scope === 'platform' ? null : ctx.membershipId,
+  change: 'leave' as const
+});
+
+export const submitLeaveRequest = withEmployeeReportRefresh(submitLeaveRequestBase, (args, request) =>
+  request.status === 'approved' ? leaveReportRefreshTarget(args[1], request) : null
+);
+
+export const reviewManagerApprovalRequest = withEmployeeReportRefresh(
+  reviewManagerApprovalRequestBase,
+  (args, request) => (request.status === 'approved' ? leaveReportRefreshTarget(args[1], request) : null)
+);
+
+export const reviewLeaveRequest = withEmployeeReportRefresh(reviewLeaveRequestBase, (args, request) =>
+  request.status === 'approved' ? leaveReportRefreshTarget(args[1], request) : null
+);
+
+export const cancelLeaveRequest = withEmployeeReportRefresh(cancelLeaveRequestBase, (args, request) =>
+  leaveReportRefreshTarget(args[1], request)
+);
