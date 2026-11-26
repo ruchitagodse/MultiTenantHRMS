@@ -13,6 +13,7 @@ import type {
   PlatformAdminSession,
   TenantScopedSession
 } from '@/modules/auth-session/types';
+import { markAttendanceReportChanged, withReportChangeFlag } from '@/modules/attendance/attendance-report-flag';
 
 const createHolidaySchema = z.object({
   tenantId: z.string().min(1),
@@ -263,7 +264,7 @@ export const getHolidayById = async (
   return formatHoliday(holiday);
 };
 
-export const createHoliday = async (
+const createHolidayBase = async (
   input: z.input<typeof createHolidaySchema>,
   ctx: HolidayContext
 ) => {
@@ -314,7 +315,7 @@ export const createHoliday = async (
   return formatHoliday(holiday);
 };
 
-export const updateHoliday = async (
+const updateHolidayBase = async (
   input: z.input<typeof updateHolidaySchema>,
   ctx: HolidayContext
 ) => {
@@ -385,7 +386,7 @@ export const updateHoliday = async (
   return formatHoliday(updatedHoliday);
 };
 
-export const deleteHoliday = async (
+const deleteHolidayBase = async (
   holidayId: string,
   tenantId: string,
   ctx: HolidayContext
@@ -518,4 +519,31 @@ export const resolveHolidayForDepartment = async (
 export const holidayUtils = {
   getBusinessDateKey,
   normalizeBusinessDateInput
+};
+
+// Holidays decide which days count as working days, so changing one marks the saved report as changed.
+export const createHoliday = withReportChangeFlag(
+  createHolidayBase,
+  (_args, holiday) => ({ tenantId: holiday.tenantId, kind: 'dates', from: holiday.holidayDate }) as const
+);
+
+export const deleteHoliday = withReportChangeFlag(
+  deleteHolidayBase,
+  (_args, holiday) => ({ tenantId: holiday.tenantId, kind: 'dates', from: holiday.holidayDate }) as const
+);
+
+export const updateHoliday = async (...args: Parameters<typeof updateHolidayBase>) => {
+  const [input] = args;
+  // The date may move, so both the old and the new month are marked.
+  const before = await prisma.holiday
+    .findFirst({ where: { id: input.holidayId, tenantId: input.tenantId }, select: { holidayDate: true } })
+    .catch(() => null);
+  const holiday = await updateHolidayBase(...args);
+
+  await markAttendanceReportChanged([
+    { tenantId: holiday.tenantId, kind: 'dates', from: holiday.holidayDate },
+    ...(before ? [{ tenantId: holiday.tenantId, kind: 'dates' as const, from: before.holidayDate }] : [])
+  ]);
+
+  return holiday;
 };

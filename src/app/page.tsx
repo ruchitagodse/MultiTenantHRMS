@@ -7,6 +7,7 @@ import { buildTenantThemeVariables } from '@/shared/theme/tenant-theme';
 type HomePageProps = {
   searchParams?: Promise<{
     tenantError?: string;
+    returnTo?: string;
   }>;
 };
 
@@ -36,6 +37,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   return (
     <HomePortal
       tenantErrorFromQuery={params.tenantError ?? null}
+      returnToFromQuery={params.returnTo ?? null}
       themeVariables={themeVariables}
       tenantLogoUrl={tenantLogoUrl}
       initialHostLabel={host}

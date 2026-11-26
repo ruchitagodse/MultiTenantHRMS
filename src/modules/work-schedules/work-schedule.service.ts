@@ -18,6 +18,7 @@ import type {
   PlatformAdminSession,
   TenantScopedSession
 } from '@/modules/auth-session/types';
+import { withReportChangeFlag } from '@/modules/attendance/attendance-report-flag';
 
 type WorkScheduleContext = TenantScopedSession | PlatformAdminSession;
 
@@ -824,7 +825,7 @@ export const getWorkScheduleById = async (
   return formatWorkSchedule(schedule);
 };
 
-export const createWorkSchedule = async (
+const createWorkScheduleBase = async (
   input: z.input<typeof createWorkScheduleSchema>,
   ctx: WorkScheduleContext
 ) => {
@@ -912,7 +913,7 @@ export const createWorkSchedule = async (
   return formatWorkSchedule(schedule);
 };
 
-export const updateWorkSchedule = async (
+const updateWorkScheduleBase = async (
   input: z.input<typeof updateWorkScheduleSchema>,
   ctx: WorkScheduleContext
 ) => {
@@ -1088,7 +1089,7 @@ export const updateWorkSchedule = async (
   return formatWorkSchedule(schedule);
 };
 
-export const archiveWorkSchedule = async (
+const archiveWorkScheduleBase = async (
   scheduleId: string,
   tenantId: string,
   ctx: WorkScheduleContext
@@ -1154,7 +1155,7 @@ export const archiveWorkSchedule = async (
   return formatWorkSchedule(schedule);
 };
 
-export const restoreWorkSchedule = async (
+const restoreWorkScheduleBase = async (
   scheduleId: string,
   tenantId: string,
   ctx: WorkScheduleContext
@@ -1219,7 +1220,7 @@ export const restoreWorkSchedule = async (
   return formatWorkSchedule(schedule);
 };
 
-export const setDefaultWorkSchedule = async (
+const setDefaultWorkScheduleBase = async (
   scheduleId: string,
   tenantId: string,
   ctx: WorkScheduleContext
@@ -1305,3 +1306,30 @@ export const workScheduleUtils = {
   formatMinutesAsHours,
   createScheduleDaysPayload
 };
+
+// Work schedules define working days, thresholds and late-mark rules, so changing one marks every open
+// saved attendance report as changed.
+export const createWorkSchedule = withReportChangeFlag(
+  createWorkScheduleBase,
+  (args) => ({ tenantId: args[0].tenantId, kind: 'all' }) as const
+);
+
+export const updateWorkSchedule = withReportChangeFlag(
+  updateWorkScheduleBase,
+  (args) => ({ tenantId: args[0].tenantId, kind: 'all' }) as const
+);
+
+export const archiveWorkSchedule = withReportChangeFlag(
+  archiveWorkScheduleBase,
+  (args) => ({ tenantId: args[1], kind: 'all' }) as const
+);
+
+export const restoreWorkSchedule = withReportChangeFlag(
+  restoreWorkScheduleBase,
+  (args) => ({ tenantId: args[1], kind: 'all' }) as const
+);
+
+export const setDefaultWorkSchedule = withReportChangeFlag(
+  setDefaultWorkScheduleBase,
+  (args) => ({ tenantId: args[1], kind: 'all' }) as const
+);

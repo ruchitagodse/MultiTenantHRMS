@@ -65,6 +65,7 @@ const apiRequest = async <T,>(
 
 type HomePortalProps = {
   tenantErrorFromQuery?: string | null;
+  returnToFromQuery?: string | null;
   themeVariables?: Record<string, string> | null;
   tenantLogoUrl?: string | null;
   initialHostLabel?: string;
@@ -98,8 +99,25 @@ const isPlatformHostName = (hostname: string) => {
   return labels[0] === 'www';
 };
 
+const getSafeReturnTo = (value: string | null) => {
+  if (!value || !value.startsWith('/') || value.startsWith('//')) {
+    return null;
+  }
+
+  try {
+    const destination = new URL(value, 'https://login.invalid');
+    if (destination.origin !== 'https://login.invalid') {
+      return null;
+    }
+    return `${destination.pathname}${destination.search}${destination.hash}`;
+  } catch {
+    return null;
+  }
+};
+
 export function HomePortal({
   tenantErrorFromQuery = null,
+  returnToFromQuery = null,
   themeVariables = null,
   tenantLogoUrl = null,
   initialHostLabel = 'localhost:3000',
@@ -207,10 +225,11 @@ export function HomePortal({
       setSessionResolved(true);
 
       if (data.session) {
-        router.replace(resolveWorkspacePath(data.session));
+        const destination = getSafeReturnTo(returnToFromQuery);
+        router.replace(destination ?? resolveWorkspacePath(data.session));
       }
     },
-    [router]
+    [router, returnToFromQuery]
   );
 
   const refreshSession = useCallback(() => {
