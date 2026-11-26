@@ -147,7 +147,7 @@ describe('shared report payroll snapshots', () => {
     expect(frozen).toMatchObject({ workingDays: 21, payableDays: 11.5, lopDays: 11.5,
       workingDayLopDays: 9.5, nonWorkingDayLopDays: 2, calendarDayLopDays: 11.5,
       calendarDayPayableDays: 18.5, absentDays: 2, halfDayCount: 3, lateMarkCount: 8 });
-    expect(frozen.reportSnapshot).toEqual(row);
+    expect(frozen.reportSnapshot).toBeUndefined();
   });
 });
 

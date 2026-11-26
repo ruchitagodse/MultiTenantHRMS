@@ -7,7 +7,7 @@ declare global {
 export const prisma =
   global.__prisma__ ??
   new PrismaClient({
-    log: process.env.NODE_ENV === 'development' ? ['warn', 'error'] : ['error']
+    log: process.env.NODE_ENV === 'development' ? ['warn', "query",'error'] : ['error']
   });
 
 if (process.env.NODE_ENV !== 'production') {

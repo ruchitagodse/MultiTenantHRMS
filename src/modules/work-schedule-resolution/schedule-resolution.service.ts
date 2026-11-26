@@ -309,37 +309,140 @@ export type ResolvedMonthScheduleContext = {
   holidayLookupKey: string;
 };
 
-export const resolveMonthScheduleContextMap = async (
-  employee: EmployeeScheduleResolutionSubject,
-  monthCursorStart: Date,
-  monthCursorEnd: Date,
-  monthQueryStart: Date,
-  monthQueryEnd: Date
-): Promise<Map<string, ResolvedMonthScheduleContext>> => {
-  const [office, assignmentRows, defaultSchedule] = await Promise.all([
-    measureAsync('attendance.ess.month.office', () => getEmployeeOffice(employee), {
-      tenantId: employee.tenantId,
-      employeeId: employee.id
-    }),
+export type MonthScheduleResolutionRequest = {
+  employee: EmployeeScheduleResolutionSubject;
+  monthCursorStart: Date;
+  monthCursorEnd: Date;
+  monthQueryStart: Date;
+  monthQueryEnd: Date;
+};
+
+export type MonthScheduleResolutionOutcome =
+  | { ok: true; contexts: Map<string, ResolvedMonthScheduleContext> }
+  | { ok: false; error: Error };
+
+const loadOfficeIdsByEmployeeId = async (
+  tenantId: string,
+  employees: EmployeeScheduleResolutionSubject[]
+): Promise<Map<string, string | null>> => {
+  const officeIdByEmployeeId = new Map<string, string | null>();
+
+  if (employees.length === 1) {
+    // Keep the per-request cached lookup for the single-employee (ESS) path.
+    const [employee] = employees;
+    const office = await measureAsync(
+      'attendance.ess.month.office',
+      () => getEmployeeOffice(employee),
+      { tenantId, employeeId: employee.id }
+    );
+    officeIdByEmployeeId.set(employee.id, office?.id ?? null);
+    return officeIdByEmployeeId;
+  }
+
+  const officeIds = new Set<string>();
+  const officeNames = new Map<string, string>();
+  for (const employee of employees) {
+    if (employee.officeId) {
+      officeIds.add(employee.officeId);
+    } else if (employee.office) {
+      officeNames.set(employee.office.toLowerCase(), employee.office);
+    }
+  }
+
+  const officeConditions = [
+    ...(officeIds.size > 0 ? [{ id: { in: Array.from(officeIds) } }] : []),
+    ...Array.from(officeNames.values()).map((name) => ({
+      name: { equals: name, mode: 'insensitive' as const }
+    }))
+  ];
+  const offices =
+    officeConditions.length > 0
+      ? await measureAsync(
+          'attendance.ess.month.office',
+          () =>
+            prisma.office.findMany({
+              where: { tenantId, OR: officeConditions },
+              select: { id: true, name: true }
+            }),
+          { tenantId, employeeCount: employees.length }
+        )
+      : [];
+  const officeById = new Map(offices.map((office) => [office.id, office]));
+  const officeByLowerName = new Map<string, { id: string; name: string }>();
+  for (const office of offices) {
+    const key = office.name.toLowerCase();
+    if (!officeByLowerName.has(key)) {
+      officeByLowerName.set(key, office);
+    }
+  }
+
+  for (const employee of employees) {
+    const office = employee.officeId
+      ? officeById.get(employee.officeId)
+      : employee.office
+        ? officeByLowerName.get(employee.office.toLowerCase())
+        : undefined;
+    officeIdByEmployeeId.set(employee.id, office?.id ?? null);
+  }
+
+  return officeIdByEmployeeId;
+};
+
+/**
+ * Resolves per-date schedule contexts for many employees with a constant number of
+ * queries (offices, assignments, default schedule) instead of three per employee.
+ * Results are aligned with `requests`. A request whose employee has no resolvable
+ * schedule yields `{ ok: false }` so callers decide whether to fail or skip.
+ */
+export const resolveMonthScheduleContextMapsBatch = async (
+  tenantId: string,
+  requests: MonthScheduleResolutionRequest[]
+): Promise<MonthScheduleResolutionOutcome[]> => {
+  if (requests.length === 0) {
+    return [];
+  }
+
+  const employeesById = new Map<string, EmployeeScheduleResolutionSubject>();
+  let queryStart = requests[0].monthQueryStart;
+  let queryEnd = requests[0].monthQueryEnd;
+  for (const request of requests) {
+    employeesById.set(request.employee.id, request.employee);
+    if (request.monthQueryStart < queryStart) queryStart = request.monthQueryStart;
+    if (request.monthQueryEnd > queryEnd) queryEnd = request.monthQueryEnd;
+  }
+  const employees = Array.from(employeesById.values());
+  const departmentIds = Array.from(
+    new Set(
+      employees
+        .map((employee) => employee.departmentId)
+        .filter((departmentId): departmentId is string => Boolean(departmentId))
+    )
+  );
+  const needsOfficeAssignments = employees.some((employee) =>
+    Boolean(employee.officeId || employee.office)
+  );
+
+  const [officeIdByEmployeeId, assignmentRows, defaultSchedule] = await Promise.all([
+    loadOfficeIdsByEmployeeId(tenantId, employees),
     measureAsync(
       'attendance.ess.month.assignments',
       () =>
         prisma.workScheduleAssignment.findMany({
           where: {
-            tenantId: employee.tenantId,
+            tenantId,
             AND: [
               {
                 OR: [
-                  { assigneeType: 'employee', assigneeId: employee.id },
-                  ...(employee.departmentId
-                    ? [{ assigneeType: 'department' as const, assigneeId: employee.departmentId }]
+                  { assigneeType: 'employee', assigneeId: { in: employees.map((employee) => employee.id) } },
+                  ...(departmentIds.length > 0
+                    ? [{ assigneeType: 'department' as const, assigneeId: { in: departmentIds } }]
                     : []),
-                  ...(employee.officeId || employee.office ? [{ assigneeType: 'office' as const }] : []),
+                  ...(needsOfficeAssignments ? [{ assigneeType: 'office' as const }] : []),
                   { assigneeType: 'tenant', assigneeId: null }
                 ]
               },
-              { effectiveFrom: { lte: monthQueryEnd } },
-              { OR: [{ effectiveTo: null }, { effectiveTo: { gte: monthQueryStart } }] }
+              { effectiveFrom: { lte: queryEnd } },
+              { OR: [{ effectiveTo: null }, { effectiveTo: { gte: queryStart } }] }
             ],
             workSchedule: { status: 'active' }
           },
@@ -358,17 +461,17 @@ export const resolveMonthScheduleContextMap = async (
           orderBy: [{ effectiveFrom: 'desc' }, { createdAt: 'desc' }]
         }),
       {
-        tenantId: employee.tenantId,
-        employeeId: employee.id,
-        monthQueryStart: monthQueryStart.toISOString(),
-        monthQueryEnd: monthQueryEnd.toISOString()
+        tenantId,
+        employeeCount: employees.length,
+        monthQueryStart: queryStart.toISOString(),
+        monthQueryEnd: queryEnd.toISOString()
       }
     ),
     measureAsync(
       'attendance.ess.month.defaultSchedule',
       () =>
         prisma.workSchedule.findFirst({
-          where: { tenantId: employee.tenantId, isDefault: true, status: 'active' },
+          where: { tenantId, isDefault: true, status: 'active' },
           include: {
             days: {
               include: {
@@ -378,22 +481,39 @@ export const resolveMonthScheduleContextMap = async (
             }
           }
         }),
-      { tenantId: employee.tenantId, employeeId: employee.id }
+      { tenantId, employeeCount: employees.length }
     )
   ]);
 
-  const officeId = office?.id ?? null;
-  const layers = buildScheduleResolutionLayers(employee, officeId);
-  const assignments = assignmentRows
-    .filter((assignment) => assignment.assigneeType !== 'office' || assignment.assigneeId === officeId)
-    .map((assignment) => ({
-      id: assignment.id,
-      assigneeType: assignment.assigneeType,
-      assigneeId: assignment.assigneeId,
-      effectiveFrom: assignment.effectiveFrom,
-      effectiveTo: assignment.effectiveTo,
-      workSchedule: formatWorkSchedule(assignment.workSchedule)
-    })) satisfies ResolvedMonthScheduleAssignment[];
+  // Format every schedule once instead of once per employee per assignment.
+  const formattedScheduleById = new Map<string, ReturnType<typeof formatWorkSchedule>>();
+  const formatScheduleOnce = (schedule: Parameters<typeof formatWorkSchedule>[0]) => {
+    const cached = formattedScheduleById.get(schedule.id);
+    if (cached) {
+      return cached;
+    }
+
+    const formatted = formatWorkSchedule(schedule);
+    formattedScheduleById.set(schedule.id, formatted);
+    return formatted;
+  };
+
+  // Rows arrive ordered (effectiveFrom desc, createdAt desc); grouping keeps that order
+  // inside each layer, which is all resolveScheduleResolutionForDate relies on.
+  const assignmentsByLayerKey = new Map<string, ResolvedMonthScheduleAssignment[]>();
+  for (const row of assignmentRows) {
+    const key = `${row.assigneeType}:${row.assigneeId ?? ''}`;
+    const group = assignmentsByLayerKey.get(key) ?? [];
+    group.push({
+      id: row.id,
+      assigneeType: row.assigneeType,
+      assigneeId: row.assigneeId,
+      effectiveFrom: row.effectiveFrom,
+      effectiveTo: row.effectiveTo,
+      workSchedule: formatScheduleOnce(row.workSchedule)
+    });
+    assignmentsByLayerKey.set(key, group);
+  }
 
   const fallbackResolution: WorkScheduleResolutionSnapshot | null = defaultSchedule
     ? {
@@ -402,30 +522,73 @@ export const resolveMonthScheduleContextMap = async (
         assignmentId: null,
         effectiveFrom: defaultSchedule.effectiveFrom.toISOString(),
         effectiveTo: null,
-        workSchedule: formatWorkSchedule(defaultSchedule)
+        workSchedule: formatScheduleOnce(defaultSchedule)
       }
     : null;
 
-  const scheduleContextByDateKey = new Map<string, ResolvedMonthScheduleContext>();
-  for (let cursor = monthCursorStart; cursor <= monthCursorEnd; cursor = addUtcDays(cursor, 1)) {
-    const businessDateKey = getBusinessDateKey(cursor, 'UTC');
-    const resolution = resolveScheduleResolutionForDate({
-      targetDate: cursor,
-      layers,
-      assignments,
-      fallbackResolution
-    });
+  return requests.map((request): MonthScheduleResolutionOutcome => {
+    try {
+      const { employee } = request;
+      const officeId = officeIdByEmployeeId.get(employee.id) ?? null;
+      const hasOfficeReference = Boolean(employee.officeId || employee.office);
+      const layers = buildScheduleResolutionLayers(employee, officeId);
+      const assignments = [
+        ...(assignmentsByLayerKey.get(`employee:${employee.id}`) ?? []),
+        ...(employee.departmentId
+          ? (assignmentsByLayerKey.get(`department:${employee.departmentId}`) ?? [])
+          : []),
+        ...(hasOfficeReference ? (assignmentsByLayerKey.get(`office:${officeId ?? ''}`) ?? []) : []),
+        ...(assignmentsByLayerKey.get('tenant:') ?? [])
+      ];
 
-    if (!resolution) {
-      throw new ValidationError('No resolved work schedule is available for this employee and date');
+      const contexts = new Map<string, ResolvedMonthScheduleContext>();
+      for (
+        let cursor = request.monthCursorStart;
+        cursor <= request.monthCursorEnd;
+        cursor = addUtcDays(cursor, 1)
+      ) {
+        const businessDateKey = getBusinessDateKey(cursor, 'UTC');
+        const resolution = resolveScheduleResolutionForDate({
+          targetDate: cursor,
+          layers,
+          assignments,
+          fallbackResolution
+        });
+
+        if (!resolution) {
+          throw new ValidationError(
+            'No resolved work schedule is available for this employee and date'
+          );
+        }
+
+        contexts.set(businessDateKey, {
+          resolution,
+          scheduleDay: getScheduleDaySnapshot(resolution, businessDateKey),
+          holidayLookupKey: businessDateKey
+        });
+      }
+
+      return { ok: true, contexts };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error : new Error(String(error)) };
     }
+  });
+};
 
-    scheduleContextByDateKey.set(businessDateKey, {
-      resolution,
-      scheduleDay: getScheduleDaySnapshot(resolution, businessDateKey),
-      holidayLookupKey: businessDateKey
-    });
+export const resolveMonthScheduleContextMap = async (
+  employee: EmployeeScheduleResolutionSubject,
+  monthCursorStart: Date,
+  monthCursorEnd: Date,
+  monthQueryStart: Date,
+  monthQueryEnd: Date
+): Promise<Map<string, ResolvedMonthScheduleContext>> => {
+  const [outcome] = await resolveMonthScheduleContextMapsBatch(employee.tenantId, [
+    { employee, monthCursorStart, monthCursorEnd, monthQueryStart, monthQueryEnd }
+  ]);
+
+  if (!outcome.ok) {
+    throw outcome.error;
   }
 
-  return scheduleContextByDateKey;
+  return outcome.contexts;
 };

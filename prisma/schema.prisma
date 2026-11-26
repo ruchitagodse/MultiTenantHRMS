@@ -1164,6 +1164,10 @@ model Tenant {
   leaveAccrualRuns                       LeaveAccrualRun[]
   emailTemplates                         EmailTemplate[]
   lopReportDeliveries                    LopReportDelivery[]
+  attendanceReportPeriods                AttendanceReportPeriod[]
+  attendanceReportDays                   AttendanceReportDay[]
+  attendanceReportAdjustments            AttendanceReportAdjustment[]
+  attendanceReportDayHistory             AttendanceReportDayHistory[]
   employeeStatutoryDetails               EmployeeStatutoryDetails[]
   employeeBankDetails                    EmployeeBankDetails[]
   employeePersonalDetails                EmployeePersonalDetails[]
@@ -1727,6 +1731,12 @@ model Membership {
   cancelledLeaveRequests            LeaveRequest[]                    @relation("LeaveRequestCancelledByMembership")
   updatedEmailTemplates             EmailTemplate[]
   requestedLopReportDeliveries      LopReportDelivery[]               @relation("LopReportRequestedBy")
+  syncedAttendanceReportPeriods     AttendanceReportPeriod[]          @relation("AttendanceReportPeriodSyncedBy")
+  finalizedAttendanceReportPeriods  AttendanceReportPeriod[]          @relation("AttendanceReportPeriodFinalizedBy")
+  reopenedAttendanceReportPeriods   AttendanceReportPeriod[]          @relation("AttendanceReportPeriodReopenedBy")
+  createdAttendanceReportAdjustments AttendanceReportAdjustment[]     @relation("AttendanceReportAdjustmentCreatedBy")
+  revokedAttendanceReportAdjustments AttendanceReportAdjustment[]     @relation("AttendanceReportAdjustmentRevokedBy")
+  attendanceReportDayChanges        AttendanceReportDayHistory[]      @relation("AttendanceReportDayHistoryChangedBy")
   notificationRecipients            NotificationRecipient[]
   pushDevices                       PushDevice[]
   birthdayWishesSent                BirthdayWish[]
@@ -3557,6 +3567,9 @@ model Employee {
   payrollInputs                        PayrollInput[]
   payrollPayslips                      Payslip[]
   managedLopReportDeliveries           LopReportDelivery[]                   @relation("LopReportManager")
+  attendanceReportDays                 AttendanceReportDay[]
+  attendanceReportAdjustments          AttendanceReportAdjustment[]
+  attendanceReportDayHistory           AttendanceReportDayHistory[]
   performanceReviewTemplateAssignments PerformanceReviewTemplateAssignment[]
   employeePerformanceReviews           EmployeePerformanceReview[]
   assetAllocations                     EmployeeAssetAllocation[]
@@ -4860,6 +4873,9 @@ model PayrollPeriod {
   status                PayrollPeriodStatus @default(open)
   attendanceFrozenAt    DateTime?           @map("attendance_frozen_at")
   variableInputFrozenAt DateTime?           @map("variable_input_frozen_at")
+  // True for older months whose payroll kept its own copy of the daily attendance grid.
+  // Newer months do not keep one: their daily results live in the saved attendance report.
+  hasStoredAttendanceGrid Boolean           @default(false) @map("has_stored_attendance_grid")
   finalizedAt           DateTime?           @map("finalized_at")
   createdAt             DateTime            @default(now()) @map("created_at")
   updatedAt             DateTime            @updatedAt @map("updated_at")
@@ -6331,6 +6347,178 @@ model AttendanceBreakSkipLog {
   @@index([attendanceDayId])
   @@index([attendanceSessionId])
   @@map("attendance_break_skip_logs")
+}
+
+enum AttendanceReportPeriodStatus {
+  open
+  finalized
+}
+
+// One saved attendance report per tenant and month. Raw attendance tables stay the
+// source of truth; the report tables below hold the calculated result.
+model AttendanceReportPeriod {
+  id                       String                       @id @default(cuid())
+  tenantId                 String                       @map("tenant_id")
+  periodYear               Int                          @map("period_year")
+  periodMonth              Int                          @map("period_month")
+  status                   AttendanceReportPeriodStatus @default(open)
+  lastSyncedAt             DateTime?                    @map("last_synced_at")
+  lastSyncedByMembershipId String?                      @map("last_synced_by_membership_id")
+  // Set when data the report is built from changes; cleared by a sync that started after it.
+  changedSinceSyncAt       DateTime?                    @map("changed_since_sync_at")
+  // Which employees the change touched. A sync recalculates only these, unless the change affects
+  // everyone (holiday, work schedule, reopened month), in which case changedAllEmployees is set.
+  changedEmployeeIds       String[]                     @default([]) @map("changed_employee_ids")
+  changedAllEmployees      Boolean                      @default(false) @map("changed_all_employees")
+  // Goes up by one every time saved days are written under the month lock. A long calculation made
+  // without the lock is only saved if this is still the number it started from.
+  version                  Int                          @default(0)
+  finalizedAt              DateTime?                    @map("finalized_at")
+  finalizedByMembershipId  String?                      @map("finalized_by_membership_id")
+  reopenedAt               DateTime?                    @map("reopened_at")
+  reopenedByMembershipId   String?                      @map("reopened_by_membership_id")
+  createdAt                DateTime                     @default(now()) @map("created_at")
+  updatedAt                DateTime                     @updatedAt @map("updated_at")
+
+  tenant      Tenant                       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  syncedBy    Membership?                  @relation("AttendanceReportPeriodSyncedBy", fields: [lastSyncedByMembershipId], references: [id], onDelete: SetNull)
+  finalizedBy Membership?                  @relation("AttendanceReportPeriodFinalizedBy", fields: [finalizedByMembershipId], references: [id], onDelete: SetNull)
+  reopenedBy  Membership?                  @relation("AttendanceReportPeriodReopenedBy", fields: [reopenedByMembershipId], references: [id], onDelete: SetNull)
+  days        AttendanceReportDay[]
+  history     AttendanceReportDayHistory[]
+
+  @@unique([tenantId, periodYear, periodMonth])
+  @@index([tenantId, status])
+  @@map("attendance_report_periods")
+}
+
+// One row per employee per day: the calculated result and the final result the report shows.
+// final_* equals calculated_* unless an active AttendanceReportAdjustment applies.
+model AttendanceReportDay {
+  id                     String              @id @default(cuid())
+  tenantId               String              @map("tenant_id")
+  periodId               String              @map("period_id")
+  employeeId             String              @map("employee_id")
+  businessDate           DateTime            @map("business_date") @db.Date
+  businessDateKey        String              @map("business_date_key")
+  timezone               String?
+  calculatedCode         String              @map("calculated_code")
+  calculatedPayable      Decimal             @default(0) @map("calculated_payable") @db.Decimal(5, 2)
+  calculatedLop          Decimal             @default(0) @map("calculated_lop") @db.Decimal(5, 2)
+  calculatedAttendancePayable Decimal        @default(0) @map("calculated_attendance_payable") @db.Decimal(5, 2)
+  finalCode              String              @map("final_code")
+  finalPayable           Decimal             @default(0) @map("final_payable") @db.Decimal(5, 2)
+  finalLop               Decimal             @default(0) @map("final_lop") @db.Decimal(5, 2)
+  finalAttendancePayable Decimal             @default(0) @map("final_attendance_payable") @db.Decimal(5, 2)
+  finalPaidLeave         Decimal             @default(0) @map("final_paid_leave") @db.Decimal(5, 2)
+  finalUnpaidLeave       Decimal             @default(0) @map("final_unpaid_leave") @db.Decimal(5, 2)
+  isAdjusted             Boolean             @default(false) @map("is_adjusted")
+  appliedAdjustmentId    String?             @map("applied_adjustment_id")
+  sourceAttendanceDayId  String?             @map("source_attendance_day_id")
+  leaveRequestId         String?             @map("leave_request_id")
+  leaveType              String?             @map("leave_type")
+  paidLeaveFraction      Decimal             @default(0) @map("paid_leave_fraction") @db.Decimal(5, 2)
+  lopLeaveFraction       Decimal             @default(0) @map("lop_leave_fraction") @db.Decimal(5, 2)
+  workMode               AttendanceWorkMode? @map("work_mode")
+  firstLoginAt           DateTime?           @map("first_login_at")
+  lastLogoutAt           DateTime?           @map("last_logout_at")
+  hasActiveSession       Boolean             @default(false) @map("has_active_session")
+  workedMinutes          Int                 @default(0) @map("worked_minutes")
+  breakMinutes           Int                 @default(0) @map("break_minutes")
+  scheduledMinutes       Int                 @default(0) @map("scheduled_minutes")
+  exceededMinutes        Int                 @default(0) @map("exceeded_minutes")
+  scheduleStartTime      String?             @map("schedule_start_time")
+  isServiceDay           Boolean             @default(true) @map("is_service_day")
+  isScheduledWorkingDay  Boolean             @default(false) @map("is_scheduled_working_day")
+  isHoliday              Boolean             @default(false) @map("is_holiday")
+  isLateMark             Boolean             @default(false) @map("is_late_mark")
+  loginLateMinutes       Int?                @map("login_late_minutes")
+  lateMarkGraceMinutes   Int?                @map("late_mark_grace_minutes")
+  allowedLateMarks       Int?                @map("allowed_late_marks")
+  lateMarkSequence       Int?                @map("late_mark_sequence")
+  isLateMarkPenalty      Boolean             @default(false) @map("is_late_mark_penalty")
+  lateMarkPenaltyMode    String?             @map("late_mark_penalty_mode")
+  calcVersion            Int                 @default(1) @map("calc_version")
+  computedAt             DateTime            @default(now()) @map("computed_at")
+  createdAt              DateTime            @default(now()) @map("created_at")
+  updatedAt              DateTime            @updatedAt @map("updated_at")
+
+  tenant   Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  period   AttendanceReportPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  employee Employee               @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, employeeId, businessDateKey])
+  @@index([periodId, employeeId, businessDate])
+  @@index([tenantId, businessDate])
+  @@index([periodId, businessDate])
+  @@map("attendance_report_days")
+}
+
+// Append-only record of tenant-admin decisions (for example HD to P). Raw sessions are
+// never edited. A revoked adjustment keeps its row; one active adjustment per employee and
+// date is enforced by a partial unique index in the migration.
+model AttendanceReportAdjustment {
+  id                     String    @id @default(cuid())
+  tenantId               String    @map("tenant_id")
+  employeeId             String    @map("employee_id")
+  businessDate           DateTime  @map("business_date") @db.Date
+  businessDateKey        String    @map("business_date_key")
+  adjustmentType         String    @map("adjustment_type")
+  originalCode           String    @map("original_code")
+  newCode                String    @map("new_code")
+  originalPayable        Decimal   @map("original_payable") @db.Decimal(5, 2)
+  newPayable             Decimal   @map("new_payable") @db.Decimal(5, 2)
+  originalLop            Decimal   @map("original_lop") @db.Decimal(5, 2)
+  newLop                 Decimal   @map("new_lop") @db.Decimal(5, 2)
+  waiveLateMark          Boolean   @default(false) @map("waive_late_mark")
+  reason                 String
+  createdByMembershipId  String?   @map("created_by_membership_id")
+  createdAt              DateTime  @default(now()) @map("created_at")
+  revokedAt              DateTime? @map("revoked_at")
+  revokedByMembershipId  String?   @map("revoked_by_membership_id")
+  revokeReason           String?   @map("revoke_reason")
+
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  employee  Employee    @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  createdBy Membership? @relation("AttendanceReportAdjustmentCreatedBy", fields: [createdByMembershipId], references: [id], onDelete: SetNull)
+  revokedBy Membership? @relation("AttendanceReportAdjustmentRevokedBy", fields: [revokedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, employeeId, businessDateKey])
+  @@index([tenantId, businessDate])
+  @@map("attendance_report_adjustments")
+}
+
+// Append-only change history: one row each time a saved day's final result changes, so
+// the report can show what changed, when, and why. Recalculations that change nothing
+// write no row.
+model AttendanceReportDayHistory {
+  id                    String   @id @default(cuid())
+  tenantId              String   @map("tenant_id")
+  periodId              String   @map("period_id")
+  employeeId            String   @map("employee_id")
+  businessDate          DateTime @map("business_date") @db.Date
+  businessDateKey       String   @map("business_date_key")
+  changedAt             DateTime @default(now()) @map("changed_at")
+  changeSource          String   @map("change_source")
+  changedByMembershipId String?  @map("changed_by_membership_id")
+  periodStatusAtChange  AttendanceReportPeriodStatus @map("period_status_at_change")
+  adjustmentId          String?  @map("adjustment_id")
+  oldCode               String?  @map("old_code")
+  newCode               String   @map("new_code")
+  oldPayable            Decimal? @map("old_payable") @db.Decimal(5, 2)
+  newPayable            Decimal  @map("new_payable") @db.Decimal(5, 2)
+  oldLop                Decimal? @map("old_lop") @db.Decimal(5, 2)
+  newLop                Decimal  @map("new_lop") @db.Decimal(5, 2)
+  note                  String?
+
+  tenant    Tenant                 @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  period    AttendanceReportPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  employee  Employee               @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+  changedBy Membership?            @relation("AttendanceReportDayHistoryChangedBy", fields: [changedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, employeeId, businessDateKey, changedAt])
+  @@index([periodId, changedAt])
+  @@map("attendance_report_day_history")
 }
 
 model WorkspaceClient {

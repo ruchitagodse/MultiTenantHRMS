@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState, useTransition } from 'react';
+import { useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
@@ -11,10 +11,26 @@ import {
   StatCard
 } from '@/components/ui/workspace-primitives';
 import type { getTenantMonthlyAttendanceReportData } from '@/modules/attendance';
+import type { AttendanceReportPageMeta } from '@/modules/attendance/attendance-report-store.service';
+import { getAvailableAdjustments } from '@/modules/attendance/attendance-report-store.logic';
 import { LopReportSendButton } from '@/components/tenant/lop-report-send-button';
+import {
+  DEFAULT_REPORT_PAGE_SIZE,
+  REPORT_PAGE_SIZES
+} from '@/modules/attendance/attendance-report-paging';
+import { AttendanceReportAdjustDialog } from '@/components/tenant/attendance-report-adjust-dialog';
+import { AttendanceReportHistoryDrawer } from '@/components/tenant/attendance-report-history-drawer';
+import { AttendanceReportSyncModal } from '@/components/tenant/attendance-report-include-today-modal';
+import { AttendanceReportStaleModal } from '@/components/tenant/attendance-report-stale-modal';
+import { describeAttendanceCode } from '@/components/tenant/attendance-report-wording';
+import type {
+  AttendanceReportAdjustTarget,
+  AttendanceReportHistoryTarget
+} from '@/components/tenant/attendance-report-api';
 
 type TenantAttendanceReportWorkspaceProps = {
   data: Awaited<ReturnType<typeof getTenantMonthlyAttendanceReportData>>;
+  meta: AttendanceReportPageMeta;
 };
 
 type AttendanceReportRow = TenantAttendanceReportWorkspaceProps['data']['rows'][number];
@@ -29,9 +45,6 @@ const displayOptionMeta: Array<{ key: ReportDisplayOption; label: string }> = [
   { key: 'totalWork', label: 'Total work' },
   { key: 'workMode', label: 'Work mode' }
 ];
-
-const toCsvValue = (value: string | number | null | undefined) =>
-  `"${String(value ?? '').replaceAll('"', '""')}"`;
 
 const formatNumber = (value: number) =>
   Number.isInteger(value) ? String(value) : value.toFixed(1);
@@ -238,18 +251,156 @@ const getDetailCellClassName = (
   return frozen ? 'bg-slate-50 text-slate-500' : 'bg-white text-slate-700';
 };
 
+/** The adjustments that fit a day: half day to full day, or waive a late mark. */
+const getCellAdjustOptions = (cell: AttendanceReportRow['cells'][number]) =>
+  getAvailableAdjustments({
+    isServiceDay: !cell.isBeforeJoinDate,
+    isScheduledWorkingDay: cell.isScheduledWorkingDay,
+    isHoliday: cell.isHoliday,
+    calculatedCode: cell.calculatedCode ?? cell.code,
+    finalCode: cell.code,
+    isLateMark: cell.isLateLogin,
+    isLateMarkPenalty: cell.isLateMarkPenalty,
+    loginLateMinutes: cell.loginLateMinutes,
+    lateMarkGraceMinutes: cell.lateMarkGraceMinutes,
+    hasActiveSession: cell.hasActiveSession,
+    paidLeaveFraction: cell.paidLeaveFraction,
+    lopLeaveFraction: cell.lopLeaveFraction,
+    activeAdjustmentType: cell.adjustmentType
+  });
+
 const getRowDisplayName = (
   row: AttendanceReportRow | PayrollAttendanceReportRow
 ) => ('displayName' in row ? row.displayName : row.employeeName);
 
+const PAGE_SIZE_OPTIONS = REPORT_PAGE_SIZES;
+
+/** Page numbers to show: first, last, and the current page with its neighbours. */
+const buildPageList = (current: number, total: number): Array<number | 'gap'> => {
+  const pages = new Set<number>([1, total, current - 1, current, current + 1]);
+  const sorted = Array.from(pages)
+    .filter((value) => value >= 1 && value <= total)
+    .sort((left, right) => left - right);
+  const list: Array<number | 'gap'> = [];
+
+  sorted.forEach((value, index) => {
+    if (index > 0 && value - sorted[index - 1] > 1) {
+      list.push('gap');
+    }
+    list.push(value);
+  });
+
+  return list;
+};
+
+type EmployeePaginationProps = {
+  total: number;
+  page: number;
+  pageSize: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (pageSize: number) => void;
+};
+
+function EmployeePagination({
+  total,
+  page,
+  pageSize,
+  onPageChange,
+  onPageSizeChange
+}: EmployeePaginationProps) {
+  if (total <= PAGE_SIZE_OPTIONS[0]) {
+    return null;
+  }
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const from = (page - 1) * pageSize + 1;
+  const to = Math.min(total, page * pageSize);
+
+  return (
+    <nav
+      aria-label="Employee pages"
+      className="mt-3 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-700"
+    >
+      <p>
+        Showing {from}-{to} of {total} employees
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
+        <label className="inline-flex items-center gap-2">
+          <span>Rows per page</span>
+          <select
+            className="control-input !w-20"
+            value={pageSize}
+            onChange={(event) => {
+              onPageSizeChange(Number(event.target.value));
+            }}
+          >
+            {PAGE_SIZE_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button
+          type="button"
+          className="btn-secondary !px-3 !py-1.5"
+          disabled={page <= 1}
+          onClick={() => {
+            onPageChange(page - 1);
+          }}
+        >
+          Previous
+        </button>
+        {buildPageList(page, totalPages).map((entry, index) =>
+          entry === 'gap' ? (
+            <span key={`gap-${String(index)}`} className="px-1 text-slate-400" aria-hidden="true">
+              ...
+            </span>
+          ) : (
+            <button
+              key={entry}
+              type="button"
+              aria-label={`Page ${String(entry)}`}
+              aria-current={entry === page ? 'page' : undefined}
+              className={`${entry === page ? 'btn-primary' : 'btn-secondary'} !px-3 !py-1.5`}
+              onClick={() => {
+                onPageChange(entry);
+              }}
+            >
+              {entry}
+            </button>
+          )
+        )}
+        <button
+          type="button"
+          className="btn-secondary !px-3 !py-1.5"
+          disabled={page >= totalPages}
+          onClick={() => {
+            onPageChange(page + 1);
+          }}
+        >
+          Next
+        </button>
+      </div>
+    </nav>
+  );
+}
+
 export function TenantAttendanceReportWorkspace({
-  data
+  data,
+  meta
 }: TenantAttendanceReportWorkspaceProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [adjustTarget, setAdjustTarget] = useState<AttendanceReportAdjustTarget | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<AttendanceReportHistoryTarget | null>(null);
+  const [staleDismissed, setStaleDismissed] = useState(false);
+  const [includeTodayOpen, setIncludeTodayOpen] = useState(false);
+  const paging = meta.paging;
+  const searchTimer = useRef<number | null>(null);
   const [month, setMonth] = useState(data.filters.month);
-  const [search, setSearch] = useState('');
-  const [department, setDepartment] = useState('');
+  const [search, setSearch] = useState(paging.q);
+  const [department, setDepartment] = useState(paging.department);
   const [legendOpen, setLegendOpen] = useState(false);
   const [readOnlyTooltipCell, setReadOnlyTooltipCell] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -272,104 +423,123 @@ export function TenantAttendanceReportWorkspace({
   const isAttendanceReadOnly = payrollFreeze != null && payrollFreeze.status !== 'open';
   const payrollMonthHref = payrollFreeze ? `/app/payroll/periods/${payrollFreeze.payrollPeriodId}` : payrollPeriodsHref;
   const reportRows: Array<AttendanceReportRow> = data.rows;
-  const rowsWithAbsence = reportRows.filter((row) => row.summary.absent > 0);
-  const totalAbsentDays = rowsWithAbsence.reduce((total, row) => total + row.summary.absent, 0);
+  const absentEmployeeCount = paging.absence.employeeCount;
+  const totalAbsentDays = paging.absence.totalDays;
+  const isSavedReport = meta.source === 'saved';
+  const isUnsavedMonth = isSavedReport && !meta.hasSavedReport;
+  // Once payroll has frozen attendance the report is locked: changes after that are only noted.
+  const isOutOfDate = isSavedReport && meta.hasSavedReport && meta.outOfDate && !isAttendanceReadOnly;
+  const changedAfterFreeze = isSavedReport && meta.hasSavedReport && meta.outOfDate && isAttendanceReadOnly;
+  // Done once the sync has saved a newer "last synced" time (or the automatic attempt failed).
+  const liveHref = `/app/attendance/report?month=${data.filters.month}&live=1`;
+  const adjustedDayCount = paging.adjustedDayCount;
+  const adjustmentNotice =
+    adjustedDayCount > 0 ? (
+      <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+        This month has {adjustedDayCount} adjusted day{adjustedDayCount === 1 ? '' : 's'}. They are shown in this
+        report, but payroll does not use adjustments yet: it recalculates attendance from the original data, so
+        adjusted days will not change payroll.
+      </div>
+    ) : null;
 
   const selectedDisplayOptions = useMemo(
     () => displayOptionMeta.filter((option) => displayOptions[option.key]),
     [displayOptions]
   );
 
-  const departments = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          reportRows
-            .map((row) => row.departmentName?.trim())
-            .filter((value): value is string => Boolean(value))
-        )
-      ).sort((left, right) => left.localeCompare(right)),
-    [reportRows]
-  );
+  // Filtering, paging and totals are worked out on the server; this page only receives one page of rows.
+  const departments = paging.departments;
+  const totals = paging.totals;
 
-  const visibleRows = useMemo(() => {
-    const searchTerm = search.trim().toLowerCase();
-
-    return reportRows.filter((row) => {
-      const displayName = getRowDisplayName(row);
-      const matchesSearch =
-        !searchTerm ||
-        displayName.toLowerCase().includes(searchTerm) ||
-        (row.employeeCode ?? '').toLowerCase().includes(searchTerm) ||
-        (row.departmentName ?? '').toLowerCase().includes(searchTerm);
-      const matchesDepartment = !department || row.departmentName === department;
-
-      return matchesSearch && matchesDepartment;
-    });
-  }, [reportRows, department, search]);
-  const liveVisibleRows = visibleRows;
-  const frozenVisibleRows = useMemo(
-    () =>
-      payrollFreezeRows
-        ? payrollFreezeRows.filter((row) => {
-            const searchTerm = search.trim().toLowerCase();
-            const displayName = getRowDisplayName(row);
-            const matchesSearch =
-              !searchTerm ||
-              displayName.toLowerCase().includes(searchTerm) ||
-              (row.employeeCode ?? '').toLowerCase().includes(searchTerm) ||
-              (row.departmentName ?? '').toLowerCase().includes(searchTerm);
-            const matchesDepartment = !department || row.departmentName === department;
-
-            return matchesSearch && matchesDepartment;
-          })
-        : [],
-    [payrollFreezeRows, department, search]
-  );
-
-  const totals = useMemo(
-    () =>
-      visibleRows.reduce(
-        (summary, row) => ({
-          workingDays: summary.workingDays + row.summary.workingDays,
-          presentAdjustedLeaves:
-            summary.presentAdjustedLeaves + row.summary.presentAdjustedLeaves,
-          absent: summary.absent + row.summary.absent,
-          halfDay: summary.halfDay + row.summary.halfDay,
-          lop: summary.lop + row.summary.lop
-        }),
-        {
-          workingDays: 0,
-          presentAdjustedLeaves: 0,
-          absent: 0,
-          halfDay: 0,
-          lop: 0
-        }
-      ),
-    [visibleRows]
-  );
-
-  const applyMonth = () => {
+  const reportHref = (overrides: {
+    month?: string;
+    page?: number;
+    pageSize?: number;
+    q?: string;
+    department?: string;
+  }) => {
     const params = new URLSearchParams();
+    params.set('month', overrides.month ?? data.filters.month);
 
-    if (month) {
-      params.set('month', month);
+    if (meta.source === 'live' && !meta.fallbackReason) {
+      params.set('live', '1');
     }
 
+    const searchText = (overrides.q ?? paging.q).trim();
+    if (searchText) {
+      params.set('q', searchText);
+    }
+
+    const departmentName = overrides.department ?? paging.department;
+    if (departmentName) {
+      params.set('department', departmentName);
+    }
+
+    const size = overrides.pageSize ?? paging.pageSize;
+    if (size !== DEFAULT_REPORT_PAGE_SIZE) {
+      params.set('pageSize', String(size));
+    }
+
+    const pageNumber = overrides.page ?? paging.page;
+    if (pageNumber > 1) {
+      params.set('page', String(pageNumber));
+    }
+
+    return `/app/attendance/report?${params.toString()}`;
+  };
+
+  const navigateReport = (overrides: Parameters<typeof reportHref>[0]) => {
     startTransition(() => {
-      router.push(`/app/attendance/report?${params.toString()}`);
+      router.push(reportHref(overrides));
     });
+  };
+
+  const applyMonth = () => {
+    navigateReport({ month: month || data.filters.month, page: 1 });
+  };
+
+  const runSync = (includeToday: boolean) => {
+    setStatusMessage(null);
+    setError(null);
+
+    startTransition(async () => {
+      try {
+        const result = await requestJson<{
+          employees: number;
+          days: number;
+          created: number;
+          updated: number;
+          unchanged: number;
+          removed: number;
+        }>('/api/tenant/attendance/report/sync', {
+          method: 'POST',
+          body: JSON.stringify({ month: data.filters.month, includeToday })
+        });
+        setIncludeTodayOpen(false);
+        setStatusMessage(
+          `Report saved for ${data.filters.monthLabel} ${includeToday ? 'including today' : 'up to yesterday'}: ${String(result.employees)} employees, ${String(result.days)} days (${String(result.created)} new, ${String(result.updated)} changed, ${String(result.unchanged)} unchanged).`
+        );
+        router.refresh();
+      } catch (syncError) {
+        setError(syncError instanceof Error ? syncError.message : 'Unable to sync the attendance report');
+      }
+    });
+  };
+
+  // The default sync stops at yesterday. Including today is a separate, explained choice.
+  const syncReport = () => {
+    runSync(false);
   };
 
   const openApproveForPayroll = () => {
     setStatusMessage(null);
     setError(null);
     setAbsenceWarningText('');
-    setPendingAction(rowsWithAbsence.length > 0 ? 'absence-warning' : 'approve-payroll');
+    setPendingAction(absentEmployeeCount > 0 ? 'absence-warning' : 'approve-payroll');
   };
 
   const approveForPayroll = (allowAbsenceOverride = false) => {
-    if (rowsWithAbsence.length > 0 && !allowAbsenceOverride) {
+    if (absentEmployeeCount > 0 && !allowAbsenceOverride) {
       setAbsenceWarningText('');
       setPendingAction('absence-warning');
       return;
@@ -393,67 +563,24 @@ export function TenantAttendanceReportWorkspace({
     });
   };
 
+  // The export is built on the server from every employee matching the filters, not just this page.
   const downloadCsv = () => {
-    const csvRows: Array<Array<string | number | null | undefined>> = [
-      [
-        '',
-        ...data.days.map((day) => day.weekday),
-        'Workday count - WFH',
-        'Workday count - WFO',
-        'Working days',
-        'Present + adjusted leaves',
-        'Absent',
-        'Half day count',
-        'LOP',
-        'Late marks',
-        'Exceeded work hours'
-      ],
-      [
-        'Employee Name',
-        ...data.days.map((day) => day.dayNumber),
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        '',
-        ''
-      ],
-      ...liveVisibleRows.flatMap((row) =>
-        (selectedDisplayOptions.length ? selectedDisplayOptions : [displayOptionMeta[0]]).map((option) => [
-          `${getRowDisplayName(row)} - ${option.label}`,
-          ...row.cells.map((cell) => getCellValue(cell, option.key)),
-          option.key === 'attendance' ? row.summary.workingDays : '',
-          option.key === 'attendance' ? row.summary.wfhWorkdays : '',
-          option.key === 'attendance' ? row.summary.wfoWorkdays : '',
-          option.key === 'attendance' ? formatNumber(row.summary.presentAdjustedLeaves) : '',
-          option.key === 'attendance' ? formatNumber(row.summary.absent) : '',
-          option.key === 'attendance' ? formatNumber(row.summary.halfDay) : '',
-          option.key === 'attendance' ? row.summary.lop : '',
-          option.key === 'attendance' ? row.summary.lateMarkCount : '',
-          option.key === 'attendance'
-            ? `${row.summary.exceededWorkDayCount} days / ${row.summary.totalExceededWorkLabel}`
-            : ''
-        ])
-      ),
-      [''],
-      ['Leave type', 'Meaning', 'Explanation'],
-      ...data.legend.map((item) => [item.code, item.meaning, item.explanation])
-    ];
+    const params = new URLSearchParams({
+      month: data.filters.month,
+      fields: selectedDisplayOptions.map((option) => option.key).join(',')
+    });
 
-    const csv = csvRows.map((row) => row.map(toCsvValue).join(',')).join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
+    if (meta.source === 'live' && !meta.fallbackReason) {
+      params.set('live', '1');
+    }
+    if (paging.q) {
+      params.set('q', paging.q);
+    }
+    if (paging.department) {
+      params.set('department', paging.department);
+    }
 
-    link.href = url;
-    link.download = `attendance-report-${data.filters.month}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    window.location.assign(`/api/tenant/attendance/report/export?${params.toString()}`);
   };
 
   return (
@@ -476,9 +603,22 @@ export function TenantAttendanceReportWorkspace({
             </div>
           ) : (
             <div className="flex flex-wrap gap-3">
+              {isSavedReport && !isAttendanceReadOnly ? (
+                <button
+                  type="button"
+                  className="btn-primary"
+                  disabled={pending}
+                  onClick={() => {
+                    setIncludeTodayOpen(true);
+                  }}
+                >
+                  {pending ? 'Working...' : meta.hasSavedReport ? 'Sync report' : 'Generate report'}
+                </button>
+              ) : null}
               <button
                 type="button"
-                className="btn-primary"
+                className={isSavedReport ? 'btn-secondary' : 'btn-primary'}
+                disabled={isUnsavedMonth}
                 onClick={() => {
                   downloadCsv();
                 }}
@@ -499,6 +639,92 @@ export function TenantAttendanceReportWorkspace({
           {data.dailyDetailsAvailable
             ? 'Attendance and totals are shown from the saved payroll checkpoint.'
             : 'Totals are shown from the saved payroll checkpoint. Daily details are unavailable for this older checkpoint.'}
+        </div>
+      ) : null}
+
+      {isSavedReport && meta.hasSavedReport ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color:var(--border)] bg-slate-50 px-4 py-3 text-sm text-slate-700">
+          <p>
+            Saved report. By default attendance is saved up to yesterday; you can choose to include today when
+            you sync. Last synced{' '}
+            <span suppressHydrationWarning>
+              {meta.lastSyncedAt ? new Date(meta.lastSyncedAt).toLocaleString() : 'never'}
+            </span>
+            {meta.lastSyncedBy ? ` by ${meta.lastSyncedBy}` : ''}. Changes to attendance, leave, holidays or
+            schedules made after that appear after the next sync.
+          </p>
+          <Link
+            href={`/app/attendance/report?month=${data.filters.month}&live=1`}
+            className="btn-secondary no-underline"
+          >
+            View live calculation
+          </Link>
+        </div>
+      ) : null}
+
+      {changedAfterFreeze ? (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <span className="font-semibold">Attendance changed after it was frozen for payroll.</span> This
+          report is locked, so those changes are not included. Restore the payroll checkpoint in payroll to
+          include them.
+        </div>
+      ) : null}
+
+      {isOutOfDate ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p>
+            <span className="font-semibold">This report is out of date.</span> Attendance, leave, holiday or
+            schedule data changed after the last sync.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" className="btn-primary" disabled={pending} onClick={syncReport}>
+              {pending ? 'Syncing...' : 'Sync report'}
+            </button>
+            <Link href={liveHref} className="btn-secondary no-underline">
+              View live calculation
+            </Link>
+          </div>
+        </div>
+      ) : null}
+
+      {isUnsavedMonth ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          <p>
+            The report for {data.filters.monthLabel} has not been generated yet. Generate it to calculate and
+            save attendance for every employee. Nothing is calculated until you do.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button
+              type="button"
+              className="btn-primary"
+              disabled={pending}
+              onClick={() => {
+                setIncludeTodayOpen(true);
+              }}
+            >
+              {pending ? 'Generating...' : 'Generate report'}
+            </button>
+            <Link
+              href={`/app/attendance/report?month=${data.filters.month}&live=1`}
+              className="btn-secondary no-underline"
+            >
+              View live calculation
+            </Link>
+          </div>
+        </div>
+      ) : null}
+
+      {meta.source === 'live' ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          <p>{meta.fallbackReason ?? 'Showing the live calculation. Nothing on this page is saved.'}</p>
+          {!meta.fallbackReason ? (
+            <Link
+              href={`/app/attendance/report?month=${data.filters.month}`}
+              className="btn-secondary no-underline"
+            >
+              Back to saved report
+            </Link>
+          ) : null}
         </div>
       ) : null}
 
@@ -539,7 +765,7 @@ export function TenantAttendanceReportWorkspace({
           <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <StatCard
               label="Employees"
-              value={visibleRows.length}
+              value={totals.employees}
               hint="Employees visible after current filters."
               tone="brand"
             />
@@ -596,7 +822,8 @@ export function TenantAttendanceReportWorkspace({
                   <button
                     type="button"
                     className="btn-primary"
-                    disabled={pending}
+                    disabled={pending || isUnsavedMonth}
+                    title={isUnsavedMonth ? 'Generate the report first' : undefined}
                     onClick={openApproveForPayroll}
                   >
                     Approve for payroll
@@ -614,7 +841,16 @@ export function TenantAttendanceReportWorkspace({
                 type="search"
                 value={search}
                 onChange={(event) => {
-                  setSearch(event.target.value);
+                  const value = event.target.value;
+                  setSearch(value);
+
+                  if (searchTimer.current !== null) {
+                    window.clearTimeout(searchTimer.current);
+                  }
+
+                  searchTimer.current = window.setTimeout(() => {
+                    navigateReport({ q: value, page: 1 });
+                  }, 400);
                 }}
                 placeholder="Search employees"
                 className="control-input min-w-0"
@@ -623,6 +859,7 @@ export function TenantAttendanceReportWorkspace({
                 value={department}
                 onChange={(event) => {
                   setDepartment(event.target.value);
+                  navigateReport({ department: event.target.value, page: 1 });
                 }}
                 className="control-input min-w-0"
               >
@@ -665,12 +902,54 @@ export function TenantAttendanceReportWorkspace({
               </span>
             </div>
 
-            <div className="mt-5 max-h-[calc(100vh-13rem)] overflow-auto rounded-2xl border border-[color:var(--border)] bg-white">
+            <div className={`mt-5 max-h-[calc(100vh-13rem)] overflow-auto rounded-2xl border border-[color:var(--border)] bg-white transition-opacity ${pending ? 'opacity-60' : ''}`}>
               <table className="min-w-max border-collapse text-sm">
                 <thead>
                   <tr>
                     <th className="sticky left-0 top-0 z-40 border-b border-r border-[color:var(--border)] bg-white px-4 py-3 text-left font-semibold text-slate-900">
-                      &nbsp;
+                      {/* Where the numbers below come from: a live calculation, or the saved report. */}
+                      {meta.source === 'live' ? (
+                        <span className="flex items-center gap-2 text-xs font-semibold text-red-600">
+                          <span className="relative flex h-2.5 w-2.5">
+                            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-500 opacity-75" />
+                            <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-red-600" />
+                          </span>
+                          Live
+                          <span className="font-normal text-slate-500">not saved</span>
+                        </span>
+                      ) : meta.source === 'snapshot' ? (
+                        <span className="text-xs font-semibold text-slate-700">
+                          Payroll copy
+                          <span className="ml-1 font-normal text-slate-500">· Locked</span>
+                        </span>
+                      ) : meta.hasSavedReport ? (
+                        <span className="flex flex-col gap-0.5 text-xs font-semibold text-slate-700">
+                          <span>
+                            Report
+                            {isAttendanceReadOnly ? (
+                              <span className="ml-1 font-normal text-slate-500">· Locked</span>
+                            ) : null}
+                          </span>
+                          {/* Red when something changed after the last sync, so the report is behind. */}
+                          <span
+                            className={meta.outOfDate ? 'font-semibold text-red-600' : 'font-normal text-slate-500'}
+                            suppressHydrationWarning
+                          >
+                            Last synced{' '}
+                            {meta.lastSyncedAt
+                              ? new Date(meta.lastSyncedAt).toLocaleString(undefined, {
+                                  day: 'numeric',
+                                  month: 'short',
+                                  year: 'numeric',
+                                  hour: 'numeric',
+                                  minute: '2-digit'
+                                })
+                              : 'never'}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="text-xs font-normal text-slate-500">Not generated</span>
+                      )}
                     </th>
                     {data.days.map((day) => (
                       <th
@@ -736,17 +1015,19 @@ export function TenantAttendanceReportWorkspace({
                   </tr>
                 </thead>
                 <tbody>
-                  {liveVisibleRows.length === 0 ? (
+                  {reportRows.length === 0 ? (
                     <tr>
                       <td
                         colSpan={data.days.length + 10}
                         className="px-4 py-8 text-center text-[color:var(--text-muted)]"
                       >
-                        No employees match the selected filters.
+                        {isUnsavedMonth
+                          ? 'This month has not been generated yet.'
+                          : 'No employees match the selected filters.'}
                       </td>
                     </tr>
                   ) : (
-                    liveVisibleRows.flatMap((row) => {
+                    reportRows.flatMap((row) => {
                       const activeOptions = selectedDisplayOptions.length
                         ? selectedDisplayOptions
                         : [displayOptionMeta[0]];
@@ -781,6 +1062,7 @@ export function TenantAttendanceReportWorkspace({
                               className={[
                                 'h-11 min-w-14 border-b border-r border-[color:var(--border-soft)] text-center text-xs font-semibold',
                                 isAttendanceReadOnly ? 'relative cursor-not-allowed' : '',
+                                isSavedReport ? 'group relative' : '',
                                 (cell.code.startsWith('HD/') || cell.code === 'P / LM')
                                   ? isAttendanceReadOnly
                                     ? 'relative p-0'
@@ -813,6 +1095,57 @@ export function TenantAttendanceReportWorkspace({
                                 >
                                   Attendance is frozen. No changes can be made.
                                 </span>
+                              ) : null}
+                              {isSavedReport && option.key === 'attendance' && (cell.isAdjusted || cell.hasHistory) ? (
+                                <button
+                                  type="button"
+                                  aria-label="View change history"
+                                  title={
+                                    cell.isAdjusted
+                                      ? `Shown as ${describeAttendanceCode(cell.code)}; the system calculated ${describeAttendanceCode(cell.calculatedCode)}. View history`
+                                      : 'This day has changed since it was first saved. View history'
+                                  }
+                                  className={`absolute right-0.5 top-0.5 z-20 h-2.5 w-2.5 rounded-full ${
+                                    cell.isAdjusted ? 'bg-amber-500' : 'bg-slate-400'
+                                  }`}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setHistoryTarget({
+                                      employeeId: row.employeeId,
+                                      employeeName: getRowDisplayName(row),
+                                      dateKey: cell.dateKey
+                                    });
+                                  }}
+                                />
+                              ) : null}
+                              {meta.canAdjust &&
+                              option.key === 'attendance' &&
+                              !isAttendanceReadOnly &&
+                              getCellAdjustOptions(cell).length > 0 ? (
+                                <button
+                                  type="button"
+                                  aria-label="Adjust attendance status"
+                                  title="Adjust status"
+                                  className="absolute left-0.5 top-0.5 z-20 hidden h-4 w-4 items-center justify-center rounded bg-white/90 text-[10px] leading-none text-slate-600 shadow group-hover:flex"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setAdjustTarget({
+                                      employeeId: row.employeeId,
+                                      employeeName: getRowDisplayName(row),
+                                      dateKey: cell.dateKey,
+                                      currentCode: cell.code,
+                                      calculatedCode: cell.isAdjusted ? (cell.calculatedCode ?? cell.code) : cell.code,
+                                      options: getCellAdjustOptions(cell),
+                                      times: {
+                                        login: cell.loginTimeLabel,
+                                        logout: cell.logoutTimeLabel,
+                                        worked: cell.totalWorkedLabel
+                                      }
+                                    });
+                                  }}
+                                >
+                                  &#9998;
+                                </button>
                               ) : null}
                               {option.key === 'attendance' ? (
                                 (() => {
@@ -897,6 +1230,17 @@ export function TenantAttendanceReportWorkspace({
                 </tbody>
               </table>
             </div>
+            <EmployeePagination
+              total={paging.totalEmployees}
+              page={paging.page}
+              pageSize={paging.pageSize}
+              onPageChange={(next) => {
+                navigateReport({ page: next });
+              }}
+              onPageSizeChange={(size) => {
+                navigateReport({ pageSize: size, page: 1 });
+              }}
+            />
           </SectionCard>
       </>
 
@@ -938,14 +1282,14 @@ export function TenantAttendanceReportWorkspace({
                   </tr>
                 </thead>
                 <tbody>
-                  {frozenVisibleRows.length === 0 ? (
+                  {payrollFreezeRows.length === 0 ? (
                     <tr>
                       <td colSpan={13} className="px-4 py-8 text-center text-[color:var(--text-muted)]">
                         No frozen payroll summary is available for the selected month.
                       </td>
                     </tr>
                   ) : (
-                    frozenVisibleRows.map((row) => {
+                    payrollFreezeRows.map((row) => {
                       const hasLopWarning = row.summary.lop >= 0.5;
 
                       return (
@@ -1002,6 +1346,17 @@ export function TenantAttendanceReportWorkspace({
                 </tbody>
               </table>
             </div>
+            <EmployeePagination
+              total={paging.frozenTotal}
+              page={paging.page}
+              pageSize={paging.pageSize}
+              onPageChange={(next) => {
+                navigateReport({ page: next });
+              }}
+              onPageSizeChange={(size) => {
+                navigateReport({ pageSize: size, page: 1 });
+              }}
+            />
         </SectionCard>
       ) : null}
 
@@ -1018,6 +1373,7 @@ export function TenantAttendanceReportWorkspace({
                   workflow.
                 </p>
               </div>
+              {adjustmentNotice}
               <p>
                 After approval, payroll will show this summary in the attendance stage and wait for final confirmation
                 before moving to adjustments.
@@ -1042,7 +1398,7 @@ export function TenantAttendanceReportWorkspace({
               <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3">
                 <p className="text-sm font-semibold text-rose-900">
                   {formatNumber(totalAbsentDays)} absent day{totalAbsentDays === 1 ? '' : 's'} found across{' '}
-                  {rowsWithAbsence.length} employee{rowsWithAbsence.length === 1 ? '' : 's'}.
+                  {absentEmployeeCount} employee{absentEmployeeCount === 1 ? '' : 's'}.
                 </p>
                 <p className="mt-1 text-sm text-rose-800">
                   Continuing will approve this attendance summary for payroll with the absences shown below.
@@ -1059,18 +1415,19 @@ export function TenantAttendanceReportWorkspace({
                   These days are passed to payroll as loss of pay (LOP) and may reduce earnings according to the employee&apos;s salary-structure proration method.
                 </p>
               </div>
+              {adjustmentNotice}
               <div className="flex flex-wrap gap-2">
-                {rowsWithAbsence.slice(0, 8).map((row) => (
+                {paging.absence.top.map((entry) => (
                   <span
-                    key={row.employeeId}
+                    key={entry.employeeId}
                     className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700"
                   >
-                    {getRowDisplayName(row)}: {formatNumber(row.summary.absent)}
+                    {entry.displayName}: {formatNumber(entry.days)}
                   </span>
                 ))}
-                {rowsWithAbsence.length > 8 ? (
+                {absentEmployeeCount > paging.absence.top.length ? (
                   <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">
-                    +{rowsWithAbsence.length - 8} more
+                    +{absentEmployeeCount - paging.absence.top.length} more
                   </span>
                 ) : null}
               </div>
@@ -1116,6 +1473,70 @@ export function TenantAttendanceReportWorkspace({
         onClose={() => {
           setStatusMessage(null);
           setError(null);
+        }}
+      />
+
+      <AttendanceReportSyncModal
+        open={includeTodayOpen}
+        busy={pending}
+        actionLabel={meta.hasSavedReport ? 'Sync report' : 'Generate report'}
+        onConfirm={(includeToday) => {
+          runSync(includeToday);
+        }}
+        onCancel={() => {
+          setIncludeTodayOpen(false);
+        }}
+      />
+      <AttendanceReportStaleModal
+        open={isOutOfDate && !staleDismissed}
+        lastSyncedAt={meta.lastSyncedAt}
+        changedAt={meta.changedAt}
+        busy={pending}
+        liveHref={liveHref}
+        onSync={syncReport}
+        onDismiss={() => {
+          setStaleDismissed(true);
+        }}
+      />
+      <AttendanceReportAdjustDialog
+        target={adjustTarget}
+        onClose={() => {
+          setAdjustTarget(null);
+        }}
+        onDone={(message) => {
+          setAdjustTarget(null);
+          setHistoryTarget(null);
+          setStatusMessage(message);
+          router.refresh();
+        }}
+      />
+      <AttendanceReportHistoryDrawer
+        target={historyTarget}
+        canAdjust={meta.canAdjust}
+        onClose={() => {
+          setHistoryTarget(null);
+        }}
+        onAdjust={(target) => {
+          const dayCell = reportRows
+            .find((row) => row.employeeId === target.employeeId)
+            ?.cells.find((current) => current.dateKey === target.dateKey);
+
+          setHistoryTarget(null);
+          setAdjustTarget({
+            ...target,
+            times: dayCell
+              ? {
+                  login: dayCell.loginTimeLabel,
+                  logout: dayCell.logoutTimeLabel,
+                  worked: dayCell.totalWorkedLabel
+                }
+              : null
+          });
+        }}
+        onChanged={(message) => {
+          setHistoryTarget(null);
+          setStatusMessage(message);
+          router.refresh();
         }}
       />
 

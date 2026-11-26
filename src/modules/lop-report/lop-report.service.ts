@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { EmailTemplateCategory, EmailTemplateVariant, Prisma } from '@prisma/client';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { attendanceUtils, getTenantMonthlyAttendanceReportData } from '@/modules/attendance';
+import { getSavedRowsForLopReport } from '@/modules/attendance/attendance-report-store.service';
 import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
 import { getDefaultEmailTemplateContent } from '@/modules/email-templates';
 import { getBusinessDateKey } from '@/modules/work-schedule-resolution/business-date';
@@ -82,8 +83,14 @@ const ensureAdmin = (session: TenantScopedSession) => {
 
 export const prepareLopReports = async (tenantId: string, month: string) => {
   const period = parseMonth(month);
-  const attendance = await getTenantMonthlyAttendanceReportData({ tenantId }, { month });
-  const rowByEmployeeId = new Map(attendance.rows.map((row) => [row.employeeId, row]));
+  // The saved report is used when there is one, so adjusted days match the report and payroll. Older
+  // frozen months keep payroll's stored copy, and a month never saved falls back to the live calculation.
+  const saved = await getSavedRowsForLopReport(tenantId, month);
+  const attendance = saved ? null : await getTenantMonthlyAttendanceReportData({ tenantId }, { month });
+  const attendanceRows = (saved?.rows ?? attendance?.rows ?? []) as Awaited<
+    ReturnType<typeof getTenantMonthlyAttendanceReportData>
+  >['rows'];
+  const rowByEmployeeId = new Map(attendanceRows.map((row) => [row.employeeId, row]));
   const employees = await prisma.employee.findMany({
     where: { tenantId, id: { in: [...rowByEmployeeId.keys()] } },
     select: {
@@ -134,7 +141,7 @@ export const prepareLopReports = async (tenantId: string, month: string) => {
     startDate: formatDate(period.start),
     endDate: formatDate(period.end),
     cutOffDate: formatDate(period.nextCutoff),
-    source: attendance.payrollFreeze && attendance.payrollFreeze.status !== 'open' ? 'payroll_frozen' : 'live',
+    source: saved?.isFrozen || (attendance?.payrollFreeze && attendance.payrollFreeze.status !== 'open') ? 'payroll_frozen' : 'live',
     reports: [...groups.values()].sort((left, right) => left.managerName.localeCompare(right.managerName)),
     warnings
   } as const;

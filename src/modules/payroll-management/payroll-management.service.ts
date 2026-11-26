@@ -2,6 +2,7 @@ import { Prisma, type PayrollPeriodStatus, type PayrollRunStatus } from '@prisma
 import { z } from 'zod';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { getFirebaseAdminStorage } from '@/modules/auth-session/firebase-admin';
+import { writeAuditEvent } from '@/shared/audit/audit-writer';
 import { prisma } from '@/shared/db/prisma';
 import { notifyEvent } from '@/modules/notifications';
 import {
@@ -14,6 +15,10 @@ import { logger } from '@/shared/logging/logger';
 import { formatPayslipOfficeAddressLines } from '@/shared/payslip-company-address';
 import { parseLegacyAddressText } from '@/shared/structured-address';
 import { attendanceUtils, getTenantMonthlyAttendanceReportData } from '@/modules/attendance';
+import {
+  getSavedAttendanceReportRowsForPayroll,
+  reopenAttendanceReportPeriod
+} from '@/modules/attendance/attendance-report-store.service';
 import { formatWorkSchedule } from '@/modules/work-schedules';
 
 const decimal = (value: number | string | Prisma.Decimal) => new Prisma.Decimal(value);
@@ -349,6 +354,13 @@ const createPayrollInputSchema = z.object({
   amountOrValue: z.coerce.number(),
   notes: z.string().trim().max(4000).optional().nullable()
 });
+
+/** Attendance summaries are stored as payroll inputs of this type; users may not write or delete them. */
+const assertInputTypeNotReserved = (inputType: string) => {
+  if (inputType === 'attendance_summary') {
+    throw new ValidationError('This input type is reserved for attendance and cannot be changed here.');
+  }
+};
 
 const deletePayrollInputSchema = z.object({
   tenantId: z.string().min(1),
@@ -812,13 +824,76 @@ const getOrCreatePayrollPeriodForMonth = async (input: {
   return createPayrollPeriodRecord(input);
 };
 
-const logAuditEvent = (message: string, payload: Record<string, unknown>) => {
+const AUDIT_ENTITY_KEYS: Array<[string, string]> = [
+  ['runId', 'payroll_run'],
+  ['assignmentId', 'salary_assignment'],
+  ['componentId', 'salary_component'],
+  ['structureId', 'salary_structure'],
+  ['inputId', 'payroll_input'],
+  ['periodId', 'payroll_period']
+];
+
+/**
+ * Records a payroll audit event: written to the log and saved in the audit table. `before` and
+ * `after` in the payload are saved as the old and new values. Saving never fails the action.
+ */
+const logAuditEvent = async (
+  message: string,
+  payload: Record<string, unknown>,
+  session?: TenantScopedSession,
+  /** Inside a transaction: the entry is saved with the change, and a failure fails the change. */
+  transaction?: Prisma.TransactionClient
+) => {
+  const { before, after, ...details } = payload;
+
   logger.info({
     service: 'payroll-management',
     auditEvent: true,
     message,
-    ...payload
+    ...details
   });
+
+  const tenantId = (details.tenantId as string | undefined) ?? session?.tenantId;
+
+  if (!session || !tenantId) {
+    return;
+  }
+
+  const entity = AUDIT_ENTITY_KEYS.find(([key]) => typeof details[key] === 'string');
+
+  const saveEntry = () =>
+    writeAuditEvent(transaction ?? prisma, {
+      tenantId,
+      module: 'payroll',
+      action: message
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, ''),
+      entityType: entity?.[1] ?? 'payroll',
+      entityId: entity ? (details[entity[0]] as string) : tenantId,
+      summary: message.charAt(0).toUpperCase() + message.slice(1),
+      actor: { userId: session.userId, membershipId: session.membershipId, role: session.role },
+      beforeData: before,
+      afterData: after,
+      metadata: details
+    });
+
+  if (transaction) {
+    // A failed insert would leave the transaction unusable anyway, so it is not swallowed here.
+    await saveEntry();
+    return;
+  }
+
+  try {
+    await saveEntry();
+  } catch (error) {
+    logger.warn({
+      service: 'payroll-management',
+      event: 'audit-save-failed',
+      tenantId,
+      message: error instanceof Error ? error.message : String(error)
+    });
+  }
 };
 
 const getPayrollPeriodOrThrow = async (periodId: string, tenantId: string) => {
@@ -1348,8 +1423,10 @@ const getPayrollAttendanceDayValue = (
   return breakdown.presentDays + breakdown.halfDayDays;
 };
 
+type PayrollReportRow = Awaited<ReturnType<typeof getTenantMonthlyAttendanceReportData>>['rows'][number];
+
 const buildFrozenAttendanceSummaryFromReport = (
-  row: Awaited<ReturnType<typeof getTenantMonthlyAttendanceReportData>>['rows'][number],
+  row: PayrollReportRow,
   period: { startDate: Date; endDate: Date; periodLabel: string }
 ): FrozenAttendanceSummary => {
   const start = new Date(row.employmentWindowStart + 'T00:00:00.000Z');
@@ -1365,7 +1442,8 @@ const buildFrozenAttendanceSummaryFromReport = (
     exitAdjustmentDays: getDayOverlapCount(addUtcDays(end, 1), period.endDate, period.startDate, period.endDate),
     lateMarkCount: row.summary.lateMarkCount, periodLabel: period.periodLabel
   });
-  return { ...summary, halfDayCount: row.accounting.halfDayCount, reportSnapshot: row };
+  // The daily grid is not copied into payroll: it stays in the saved attendance report.
+  return { ...summary, halfDayCount: row.accounting.halfDayCount };
 };
 
 const getEffectiveAssignment = async (
@@ -1517,12 +1595,12 @@ export const createSalaryComponent = async (
     throw error;
   }
 
-  logAuditEvent('salary component created', {
+  await logAuditEvent('salary component created', {
     tenantId: parsed.tenantId,
     membershipId: session.membershipId,
     componentId: component.id,
     componentCode: component.code
-  });
+  }, session);
 
   return formatSalaryComponent(component);
 };
@@ -1568,12 +1646,12 @@ export const updateSalaryComponent = async (
     }
   });
 
-  logAuditEvent('salary component updated', {
+  await logAuditEvent('salary component updated', {
     tenantId: parsed.tenantId,
     membershipId: session.membershipId,
     componentId: component.id,
     componentCode: component.code
-  });
+  }, session);
 
   return formatSalaryComponent(component);
 };
@@ -1622,12 +1700,12 @@ export const deleteSalaryComponent = async (
     }
   });
 
-  logAuditEvent('salary component deleted', {
+  await logAuditEvent('salary component deleted', {
     componentId: existing.id,
     componentName: existing.name,
     tenantId,
     actorMembershipId: session.membershipId
-  });
+  }, session);
 };
 
 export const listSalaryStructures = async (tenantId: string, session: TenantScopedSession) => {
@@ -1706,6 +1784,18 @@ export const createSalaryStructure = async (
       }
     }
   });
+
+  await logAuditEvent(
+    'salary structure created',
+    {
+      tenantId: parsed.tenantId,
+      structureId: structure.id,
+      structureName: structure.name,
+      membershipId: session.membershipId,
+      after: { name: structure.name, componentCount: structure.components.length }
+    },
+    session
+  );
 
   return formatSalaryStructure(structure);
 };
@@ -1797,6 +1887,19 @@ export const updateSalaryStructure = async (
     });
   });
 
+  await logAuditEvent(
+    'salary structure updated',
+    {
+      tenantId: parsed.tenantId,
+      structureId: structure.id,
+      structureName: structure.name,
+      membershipId: session.membershipId,
+      before: { name: existing.name },
+      after: { name: structure.name, componentCount: structure.components.length }
+    },
+    session
+  );
+
   return formatSalaryStructure(structure);
 };
 
@@ -1838,12 +1941,12 @@ export const deleteSalaryStructure = async (
     }
   });
 
-  logAuditEvent('salary structure deleted', {
+  await logAuditEvent('salary structure deleted', {
     structureId: existing.id,
     structureName: existing.name,
     tenantId,
     actorMembershipId: session.membershipId
-  });
+  }, session);
 };
 
 export const listEmployeeSalaryAssignments = async (
@@ -2368,12 +2471,12 @@ export const assignEmployeeSalaryStructure = async (
     });
   });
 
-  logAuditEvent('salary assignment created', {
+  await logAuditEvent('salary assignment created', {
     tenantId: parsed.tenantId,
     employeeId: parsed.employeeId,
     assignmentId: assignment.id,
     membershipId: session.membershipId
-  });
+  }, session);
 
   return formatAssignment(assignment);
 };
@@ -2613,13 +2716,13 @@ export const reviseEmployeeSalaryAssignment = async (
     }
   );
 
-  logAuditEvent('salary assignment revised', {
+  await logAuditEvent('salary assignment revised', {
     tenantId: parsed.tenantId,
     employeeId: revisedAssignment.employeeId,
     assignmentId: revisedAssignment.id,
     supersedesAssignmentId: revisedAssignment.supersedesAssignmentId,
     membershipId: session.membershipId
-  });
+  }, session);
 
   return formatAssignment(revisedAssignment);
 };
@@ -2893,12 +2996,12 @@ export const updateEmployeeSalaryAssignment = async (
     });
   });
 
-  logAuditEvent('salary assignment updated', {
+  await logAuditEvent('salary assignment updated', {
     tenantId: parsed.tenantId,
     employeeId: existing.employeeId,
     assignmentId: assignment.id,
     membershipId: session.membershipId
-  });
+  }, session);
 
   return formatAssignment(assignment);
 };
@@ -2948,14 +3051,14 @@ export const deleteEmployeeSalaryAssignment = async (
     }
   });
 
-  logAuditEvent('salary assignment deleted', {
+  await logAuditEvent('salary assignment deleted', {
     tenantId,
     employeeId: assignment.employeeId,
     assignmentId: assignment.id,
     salaryStructureId: assignment.salaryStructureId,
     salaryStructureName: assignment.salaryStructure.name,
     actorMembershipId: session.membershipId
-  });
+  }, session);
 };
 
 export const listPayrollPeriods = async (tenantId: string, session: TenantScopedSession) => {
@@ -3195,16 +3298,19 @@ export const deletePayrollPeriod = async (periodId: string, session: TenantScope
   ensureTenantScope(period.tenantId, session);
   ensurePeriodMutable(period.status);
 
-  await prisma.payrollPeriod.delete({
-    where: {
-      id: period.id
-    }
-  });
-
-  logAuditEvent('payroll period deleted', {
-    tenantId: period.tenantId,
-    periodId: period.id,
-    membershipId: session.membershipId
+  await prisma.$transaction(async (tx) => {
+    await reopenAttendanceReportPeriod(tx, {
+      tenantId: period.tenantId,
+      periodYear: period.periodYear,
+      periodMonth: period.periodMonth,
+      membershipId: session.membershipId
+    });
+    await tx.payrollPeriod.delete({ where: { id: period.id } });
+    await logAuditEvent('payroll period deleted', {
+      tenantId: period.tenantId,
+      periodId: period.id,
+      membershipId: session.membershipId
+    }, session, tx);
   });
 
   return {
@@ -3258,7 +3364,15 @@ export const restorePayrollCheckpoint = async (periodId: string, session: Tenant
       }
     });
 
-    return tx.payrollPeriod.update({
+    // Payroll is back before attendance approval, so the saved report is unlocked as well.
+    await reopenAttendanceReportPeriod(tx, {
+      tenantId: period.tenantId,
+      periodYear: period.periodYear,
+      periodMonth: period.periodMonth,
+      membershipId: session.membershipId
+    });
+
+    const restoredPeriod = await tx.payrollPeriod.update({
       where: {
         id: period.id
       },
@@ -3269,15 +3383,17 @@ export const restorePayrollCheckpoint = async (periodId: string, session: Tenant
         finalizedAt: null
       }
     });
-  });
 
-  logAuditEvent('payroll checkpoint restored', {
-    tenantId: session.tenantId,
-    periodId,
-    membershipId: session.membershipId,
-    payslipCount,
-    runCount,
-    inputCount
+    await logAuditEvent('payroll checkpoint restored', {
+      tenantId: session.tenantId,
+      periodId,
+      membershipId: session.membershipId,
+      payslipCount,
+      runCount,
+      inputCount
+    }, session, tx);
+
+    return restoredPeriod;
   });
 
   return formatPayrollPeriod(updated);
@@ -3295,11 +3411,11 @@ export const createPayrollPeriod = async (
     periodMonth: parsed.periodMonth
   });
 
-  logAuditEvent('payroll period created', {
+  await logAuditEvent('payroll period created', {
     tenantId: parsed.tenantId,
     periodId: period.id,
     membershipId: session.membershipId
-  });
+  }, session);
 
   return formatPayrollPeriod(period);
 };
@@ -3311,6 +3427,19 @@ export const finalizePayrollAttendanceForMonth = async (
   },
   session: TenantScopedSession
 ) => {
+  ensureTenantAdmin(session);
+
+  if (
+    !Number.isInteger(input.periodYear) ||
+    !Number.isInteger(input.periodMonth) ||
+    input.periodYear < 2000 ||
+    input.periodYear > 2100 ||
+    input.periodMonth < 1 ||
+    input.periodMonth > 12
+  ) {
+    throw new ValidationError('Payroll month must be between 2000-01 and 2100-12');
+  }
+
   const period = await getOrCreatePayrollPeriodForMonth({
     tenantId: session.tenantId,
     periodYear: input.periodYear,
@@ -3324,12 +3453,12 @@ export const finalizePayrollAttendanceForMonth = async (
   const summaries = await preparePayrollAttendanceSummary(period.id, session);
   const updatedPeriod = await getPayrollPeriodOrThrow(period.id, session.tenantId);
 
-  logAuditEvent('attendance approved for payroll from attendance report', {
+  await logAuditEvent('attendance approved for payroll from attendance report', {
     tenantId: session.tenantId,
     periodId: period.id,
     membershipId: session.membershipId,
     employeeCount: summaries.length
-  });
+  }, session);
 
   return {
     period: formatPayrollPeriod(updatedPeriod),
@@ -3356,19 +3485,25 @@ const ensurePayrollAttendanceSessionsClosed = (rows: Array<{
 export const preparePayrollAttendanceSummary = async (
   periodId: string,
   session: TenantScopedSession,
-  requireClosedAttendance = false
+  requireClosedAttendance = false,
+  /** Freezing: the saved report is brought up to date and then locked. */
+  lockReport = false
 ) => {
   const period = await getPayrollPeriodOrThrow(periodId, session.tenantId);
   ensureTenantScope(period.tenantId, session);
   ensurePeriodMutable(period.status);
 
   const monthKey = `${String(period.periodYear).padStart(4, '0')}-${String(period.periodMonth).padStart(2, '0')}`;
-  const attendanceReport = await getTenantMonthlyAttendanceReportData(session, {
-    month: monthKey, live: true
-  });
-  const summaries = attendanceReport.rows.map(row => buildFrozenAttendanceSummaryFromReport(row, period));
+  // Attendance comes from the saved attendance report (with HR adjustments applied), not from a
+  // fresh live calculation. The report is brought up to date first while the payroll month is open.
+  const reportRows = (await getSavedAttendanceReportRowsForPayroll(session, {
+    month: monthKey,
+    refresh: period.status === 'open',
+    lock: lockReport
+  })) as unknown as PayrollReportRow[];
+  const summaries = reportRows.map(row => buildFrozenAttendanceSummaryFromReport(row, period));
   if (requireClosedAttendance || period.status !== 'open') {
-    ensurePayrollAttendanceSessionsClosed(attendanceReport.rows);
+    ensurePayrollAttendanceSessionsClosed(reportRows);
   }
 
   await prisma.$transaction(async (tx) => {
@@ -3398,12 +3533,12 @@ export const preparePayrollAttendanceSummary = async (
     }
   });
 
-  logAuditEvent('payroll attendance summary prepared', {
+  await logAuditEvent('payroll attendance summary prepared', {
     tenantId: session.tenantId,
     periodId,
     membershipId: session.membershipId,
     employeeCount: summaries.length
-  });
+  }, session);
 
   return summaries;
 };
@@ -3413,24 +3548,41 @@ export const freezePayrollAttendance = async (periodId: string, session: TenantS
   ensureTenantScope(period.tenantId, session);
   ensureAttendanceSummaryRefreshable(period.status);
 
-  const summaries = await preparePayrollAttendanceSummary(periodId, session, true);
+  let summaries: Awaited<ReturnType<typeof preparePayrollAttendanceSummary>>;
 
-  await prisma.payrollPeriod.update({
-    where: {
-      id: period.id
-    },
-    data: {
-      status: 'attendance_frozen',
-      attendanceFrozenAt: new Date()
+  try {
+    // Brings the saved report up to date, locks it, and stores payroll's totals from it.
+    summaries = await preparePayrollAttendanceSummary(periodId, session, true, true);
+
+    await prisma.payrollPeriod.update({
+      where: {
+        id: period.id
+      },
+      data: {
+        status: 'attendance_frozen',
+        attendanceFrozenAt: new Date()
+      }
+    });
+  } catch (error) {
+    // The freeze did not complete, so the report must not stay locked.
+    if (period.status === 'open') {
+      await reopenAttendanceReportPeriod(prisma, {
+        tenantId: period.tenantId,
+        periodYear: period.periodYear,
+        periodMonth: period.periodMonth,
+        membershipId: session.membershipId
+      });
     }
-  });
 
-  logAuditEvent('payroll attendance frozen', {
+    throw error;
+  }
+
+  await logAuditEvent('payroll attendance frozen', {
     tenantId: session.tenantId,
     periodId,
     membershipId: session.membershipId,
     employeeCount: summaries.length
-  });
+  }, session);
 
   return summaries;
 };
@@ -3454,12 +3606,12 @@ export const recalculatePayrollAttendance = async (periodId: string, session: Te
         })
       : await getPayrollPeriodOrThrow(period.id, session.tenantId);
 
-  logAuditEvent('payroll attendance recalculated', {
+  await logAuditEvent('payroll attendance recalculated', {
     tenantId: session.tenantId,
     periodId,
     membershipId: session.membershipId,
     employeeCount: summaries.length
-  });
+  }, session);
 
   return {
     period: formatPayrollPeriod(updatedPeriod),
@@ -3486,11 +3638,11 @@ export const freezePayrollInputs = async (periodId: string, session: TenantScope
     }
   });
 
-  logAuditEvent('payroll inputs frozen', {
+  await logAuditEvent('payroll inputs frozen', {
     tenantId: session.tenantId,
     periodId,
     membershipId: session.membershipId
-  });
+  }, session);
 
   return formatPayrollPeriod(updated);
 };
@@ -3520,6 +3672,7 @@ export const capturePayrollInput = async (
   }
 
   const inputType = normalizeCode(parsed.inputType).toLowerCase();
+  assertInputTypeNotReserved(inputType);
   const existingPayrollInput = await prisma.payrollInput.findFirst({
     where: {
       tenantId: parsed.tenantId,
@@ -3550,6 +3703,23 @@ export const capturePayrollInput = async (
         }
       });
 
+  await logAuditEvent(
+    existingPayrollInput ? 'payroll input updated' : 'payroll input added',
+    {
+      tenantId: parsed.tenantId,
+      periodId: parsed.payrollPeriodId,
+      inputId: payrollInput.id,
+      employeeId: parsed.employeeId,
+      inputType,
+      membershipId: session.membershipId,
+      before: existingPayrollInput
+        ? { amountOrValue: Number(existingPayrollInput.amountOrValue), notes: existingPayrollInput.notes }
+        : null,
+      after: { amountOrValue: parsed.amountOrValue, notes: parsed.notes?.trim() || null }
+    },
+    session
+  );
+
   return formatPayrollInput(payrollInput);
 };
 
@@ -3564,6 +3734,7 @@ export const deletePayrollInput = async (
   ensurePeriodMutable(period.status);
 
   const inputType = normalizeCode(parsed.inputType).toLowerCase();
+  assertInputTypeNotReserved(inputType);
   const existingPayrollInput = await prisma.payrollInput.findFirst({
     where: {
       tenantId: parsed.tenantId,
@@ -3583,26 +3754,67 @@ export const deletePayrollInput = async (
     }
   });
 
+  await logAuditEvent(
+    'payroll input deleted',
+    {
+      tenantId: parsed.tenantId,
+      periodId: parsed.payrollPeriodId,
+      inputId: existingPayrollInput.id,
+      employeeId: parsed.employeeId,
+      inputType,
+      membershipId: session.membershipId,
+      before: { amountOrValue: Number(existingPayrollInput.amountOrValue), notes: existingPayrollInput.notes }
+    },
+    session
+  );
+
   return { deleted: true };
 };
 
-export const runPayrollCalculation = async (periodId: string, session: TenantScopedSession) => {
-  const period = await getPayrollPeriodOrThrow(periodId, session.tenantId);
+/**
+ * Calculates payroll for a month. The whole calculation is one transaction that first locks the month,
+ * so a repeated or double-submitted request waits, then replaces the earlier draft run instead of
+ * adding another or deleting it half-built. Inputs and summaries are read after the lock, so a change
+ * made just before it is included.
+ */
+export const runPayrollCalculation = (periodId: string, session: TenantScopedSession) =>
+  prisma.$transaction((tx) => runPayrollCalculationLocked(tx, periodId, session), {
+    maxWait: 15_000,
+    timeout: 120_000
+  });
+
+const runPayrollCalculationLocked = async (
+  tx: Prisma.TransactionClient,
+  periodId: string,
+  session: TenantScopedSession
+) => {
+  await tx.$queryRaw`SELECT id FROM payroll_periods WHERE id = ${periodId} AND tenant_id = ${session.tenantId} FOR UPDATE`;
+
+  const period = await tx.payrollPeriod.findFirst({ where: { id: periodId, tenantId: session.tenantId } });
+
+  if (!period) {
+    throw new NotFoundError('Payroll period', periodId);
+  }
+
   ensureTenantScope(period.tenantId, session);
   ensurePeriodMutable(period.status);
+
+  if (period.status !== 'input_frozen' && period.status !== 'draft_calculated') {
+    throw new ConflictError('Payroll can only be calculated while inputs are frozen and no run is reviewed yet.');
+  }
 
   if (!period.attendanceFrozenAt || !period.variableInputFrozenAt) {
     throw new ConflictError('Attendance and inputs must be frozen before payroll calculation');
   }
 
   const [frozenSummaries, variableInputs] = await Promise.all([
-    prisma.payrollInput.findMany({
+    tx.payrollInput.findMany({
       where: {
         payrollPeriodId: period.id,
         inputType: 'attendance_summary'
       }
     }),
-    prisma.payrollInput.findMany({
+    tx.payrollInput.findMany({
       where: {
         payrollPeriodId: period.id,
         inputType: {
@@ -3624,7 +3836,7 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
   );
 
   const employeeIds = Array.from(summariesByEmployee.keys());
-  const employees = await prisma.employee.findMany({
+  const employees = await tx.employee.findMany({
     where: {
       tenantId: session.tenantId,
       id: {
@@ -3638,7 +3850,7 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
     }
   });
 
-  const runsCompany = await prisma.tenantSettings.findUnique({
+  const runsCompany = await tx.tenantSettings.findUnique({
     where: {
       tenantId: session.tenantId
     },
@@ -3657,7 +3869,10 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
   });
   const runCompanySnapshot = buildPayslipCompanySnapshot(runsCompany);
 
-  const run = await prisma.payrollRun.create({
+  // A repeat calculation replaces the earlier draft run; a reviewed run already blocked it above.
+  await tx.payrollRun.deleteMany({ where: { payrollPeriodId: period.id, status: 'draft' } });
+
+  const run = await tx.payrollRun.create({
     data: {
       tenantId: session.tenantId,
       payrollPeriodId: period.id,
@@ -3671,7 +3886,7 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
       const summary = summariesByEmployee.get(employee.id);
 
       if (!summary) {
-        return prisma.payrollRunEmployee.create({
+        return tx.payrollRunEmployee.create({
           data: {
             payrollRunId: run.id,
             employeeId: employee.id,
@@ -3690,7 +3905,7 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
       const assignment = await getEffectiveAssignment(session.tenantId, employee.id, period.endDate);
 
       if (!assignment) {
-        return prisma.payrollRunEmployee.create({
+        return tx.payrollRunEmployee.create({
           data: {
             payrollRunId: run.id,
             employeeId: employee.id,
@@ -3818,7 +4033,7 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
       );
       const netPay = Number((earningsTotal - deductionsTotal).toFixed(2));
 
-      return prisma.payrollRunEmployee.create({
+      return tx.payrollRunEmployee.create({
         data: {
           payrollRunId: run.id,
           employeeId: employee.id,
@@ -3843,7 +4058,7 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
     })
   );
 
-  await prisma.payrollPeriod.update({
+  await tx.payrollPeriod.update({
     where: {
       id: period.id
     },
@@ -3852,13 +4067,13 @@ export const runPayrollCalculation = async (periodId: string, session: TenantSco
     }
   });
 
-  logAuditEvent('payroll run calculated', {
+  await logAuditEvent('payroll run calculated', {
     tenantId: session.tenantId,
     periodId,
     runId: run.id,
     membershipId: session.membershipId,
     employeeCount: runEmployees.length
-  });
+  }, session, tx);
 
   return {
     id: run.id,
@@ -4028,6 +4243,16 @@ export const reviewPayrollRun = async (runId: string, session: TenantScopedSessi
     throw new ConflictError('Only draft payroll runs can be reviewed');
   }
 
+  const latestRun = await prisma.payrollRun.findFirst({
+    where: { payrollPeriodId: run.payrollPeriodId },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true }
+  });
+
+  if (latestRun && latestRun.id !== run.id) {
+    throw new ConflictError('Only the latest payroll run of the month can be reviewed');
+  }
+
   const [updatedRun] = await prisma.$transaction([
     prisma.payrollRun.update({
       where: {
@@ -4048,11 +4273,11 @@ export const reviewPayrollRun = async (runId: string, session: TenantScopedSessi
     })
   ]);
 
-  logAuditEvent('payroll run reviewed', {
+  await logAuditEvent('payroll run reviewed', {
     tenantId: session.tenantId,
     runId,
     membershipId: session.membershipId
-  });
+  }, session);
 
   return {
     id: updatedRun.id,
@@ -4255,12 +4480,12 @@ export const finalizePayrollRun = async (runId: string, session: TenantScopedSes
     )
   );
 
-  logAuditEvent('payroll run finalized', {
+  await logAuditEvent('payroll run finalized', {
     tenantId: session.tenantId,
     runId,
     periodId: period.id,
     membershipId: session.membershipId
-  });
+  }, session);
 
   return {
     id: run.id,

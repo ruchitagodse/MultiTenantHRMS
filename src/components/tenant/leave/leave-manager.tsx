@@ -377,6 +377,8 @@ export function LeaveManager({
   const [createLeaveTypes, setCreateLeaveTypes] = useState<LeaveTypeOption[]>([]);
   const [createState, setCreateState] = useState<TenantLeaveCreateState>(DEFAULT_CREATE_STATE);
   const [createEmployeeSearch, setCreateEmployeeSearch] = useState('');
+  const [createEmployeeSearchSubmitted, setCreateEmployeeSearchSubmitted] = useState(false);
+  const [createEmployeeSearchLoading, setCreateEmployeeSearchLoading] = useState(false);
   const [createPreview, setCreatePreview] = useState<LeavePreview | null>(null);
   const [createPreviewPending, startCreatePreviewTransition] = useTransition();
   const createPreviewRequestIdRef = useRef(0);
@@ -560,7 +562,9 @@ export function LeaveManager({
         ? leaveTypesResponse.leaveTypes
         : leaveTypesResponse.seedLeaveTypes;
       const activeLeaveTypes = leaveTypes.filter((leaveType) => leaveType.status === 'active');
-      setCreateEmployees(employeesResponse.employees);
+      setCreateEmployees(
+        employeesResponse.employees.filter((employee) => employee.employmentStatus === 'active')
+      );
       setCreateLeaveTypes(activeLeaveTypes);
       setLeaveTypeColors((current) => ({
         ...current,
@@ -599,67 +603,6 @@ export function LeaveManager({
     void loadCreateFormData();
     return () => createFormAbortControllerRef.current?.abort();
   }, [createDrawerOpen, loadCreateFormData]);
-
-  useEffect(() => {
-    if (!createDrawerOpen || !canCreateLeaveOnBehalf) {
-      return;
-    }
-
-    const search = createEmployeeSearch.trim();
-    if (!search) {
-      return;
-    }
-
-    const selectedEmployee = createEmployees.find(
-      (employee) => employee.id === createState.employeeId
-    );
-    if (
-      selectedEmployee &&
-      search.toLowerCase() === getEmployeeDisplayLabel(selectedEmployee).toLowerCase()
-    ) {
-      return;
-    }
-
-    const timeoutId = window.setTimeout(() => {
-      createEmployeeSearchAbortControllerRef.current?.abort();
-      const abortController = new AbortController();
-      createEmployeeSearchAbortControllerRef.current = abortController;
-      const requestSequence = createEmployeeSearchRequestSequenceRef.current + 1;
-      createEmployeeSearchRequestSequenceRef.current = requestSequence;
-
-      void requestJson<{ employees: EmployeeOption[] }>(
-        `/api/tenant/employees?search=${encodeURIComponent(search)}&page=1&pageSize=50`,
-        { signal: abortController.signal }
-      )
-        .then((response) => {
-          if (createEmployeeSearchRequestSequenceRef.current !== requestSequence) {
-            return;
-          }
-
-          setCreateEmployees(response.employees);
-        })
-        .catch((searchError: unknown) => {
-          if (searchError instanceof DOMException && searchError.name === 'AbortError') {
-            return;
-          }
-
-          setCreateError(
-            searchError instanceof Error ? searchError.message : 'Unable to search employees'
-          );
-        });
-    }, 250);
-
-    return () => {
-      window.clearTimeout(timeoutId);
-      createEmployeeSearchAbortControllerRef.current?.abort();
-    };
-  }, [
-    canCreateLeaveOnBehalf,
-    createDrawerOpen,
-    createEmployeeSearch,
-    createEmployees,
-    createState.employeeId
-  ]);
 
   useEffect(() => {
     if (!canCreateLeaveOnBehalf) {
@@ -796,23 +739,7 @@ export function LeaveManager({
     return leaveRequests;
   }, [leaveRequests]);
 
-  const filteredCreateEmployees = useMemo(() => {
-    const search = createEmployeeSearch.trim().toLowerCase();
-
-    if (!search) {
-      return createEmployees;
-    }
-
-    return createEmployees.filter((employee) => {
-      const label = getEmployeeDisplayLabel(employee).toLowerCase();
-      return (
-        label.includes(search) ||
-        employee.displayName.toLowerCase().includes(search) ||
-        employee.email.toLowerCase().includes(search) ||
-        (employee.employeeCode?.toLowerCase().includes(search) ?? false)
-      );
-    });
-  }, [createEmployeeSearch, createEmployees]);
+  const filteredCreateEmployees = createEmployees;
 
   const selectedCreateEmployee = useMemo(
     () => createEmployees.find((employee) => employee.id === createState.employeeId) ?? null,
@@ -1118,6 +1045,49 @@ export function LeaveManager({
     setCreateError(null);
   };
 
+  const searchCreateEmployees = async () => {
+    const search = createEmployeeSearch.trim();
+    if (!search) {
+      setCreateError('Enter an employee name, email, or code to search.');
+      return;
+    }
+
+    createEmployeeSearchAbortControllerRef.current?.abort();
+    const abortController = new AbortController();
+    createEmployeeSearchAbortControllerRef.current = abortController;
+    const requestSequence = createEmployeeSearchRequestSequenceRef.current + 1;
+    createEmployeeSearchRequestSequenceRef.current = requestSequence;
+    setCreateEmployeeSearchLoading(true);
+    setCreateEmployeeSearchSubmitted(false);
+    setCreateError(null);
+
+    try {
+      const response = await requestJson<{ employees: EmployeeOption[] }>(
+        `/api/tenant/employees?search=${encodeURIComponent(search)}&includeOtherStatuses=1&page=1&pageSize=50`,
+        { signal: abortController.signal }
+      );
+      if (createEmployeeSearchRequestSequenceRef.current === requestSequence) {
+        setCreateEmployees(
+          response.employees.filter((employee) => employee.employmentStatus === 'active')
+        );
+        setCreateEmployeeSearchSubmitted(true);
+      }
+    } catch (searchError) {
+      if (searchError instanceof DOMException && searchError.name === 'AbortError') {
+        return;
+      }
+      if (createEmployeeSearchRequestSequenceRef.current === requestSequence) {
+        setCreateError(
+          searchError instanceof Error ? searchError.message : 'Unable to search employees'
+        );
+      }
+    } finally {
+      if (createEmployeeSearchRequestSequenceRef.current === requestSequence) {
+        setCreateEmployeeSearchLoading(false);
+      }
+    }
+  };
+
   const closeCreateDrawer = () => {
     if (createPending) {
       return;
@@ -1130,6 +1100,8 @@ export function LeaveManager({
     setCreatePreview(null);
     setCreateError(null);
     setCreateEmployeeSearch('');
+    setCreateEmployeeSearchSubmitted(false);
+    setCreateEmployeeSearchLoading(false);
     setCreateState({
       ...DEFAULT_CREATE_STATE,
       startDate: new Date().toISOString().slice(0, 10),
@@ -1832,13 +1804,18 @@ export function LeaveManager({
                 <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-[color:var(--text-muted)]">
                   Employee
                 </p>
-                <label className="mt-3 grid gap-1.5 text-[11px] font-medium text-[color:var(--text-muted)]">
-                  Search employee
-                  <div className="relative">
+                <div className="mt-3 grid gap-1.5 text-[11px] font-medium text-[color:var(--text-muted)]">
+                  <label htmlFor="create-leave-employee-search">Search employee</label>
+                  <div className="flex gap-2">
                     <input
+                      id="create-leave-employee-search"
                       value={createEmployeeSearch}
                       onChange={(event) => {
                         const nextSearch = event.target.value;
+                        createEmployeeSearchAbortControllerRef.current?.abort();
+                        createEmployeeSearchRequestSequenceRef.current += 1;
+                        setCreateEmployeeSearchSubmitted(false);
+                        setCreateEmployeeSearchLoading(false);
                         setCreateEmployeeSearch(nextSearch);
                         setCreateState((current) => ({
                           ...current,
@@ -1850,19 +1827,28 @@ export function LeaveManager({
                           setCreateEmployeeSearch(getEmployeeDisplayLabel(selectedCreateEmployee));
                         }
                       }}
-                      className="control-input !h-9 !rounded-lg !pr-9 !text-xs"
+                      className="control-input !h-9 min-w-0 flex-1 !rounded-lg !text-xs"
                       placeholder="Search employees"
                       autoComplete="off"
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          void searchCreateEmployees();
+                        }
+                      }}
                     />
-                    <svg
-                      viewBox="0 0 20 20"
-                      className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[color:var(--text-muted)]"
-                      aria-hidden="true"
+                    <button
+                      type="button"
+                      onClick={() => void searchCreateEmployees()}
+                      disabled={createEmployeeSearchLoading || !createEmployeeSearch.trim()}
+                      className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg bg-[color:var(--brand)] px-3 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      <circle cx="8.5" cy="8.5" r="5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-                      <path d="m12.2 12.2 4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-                    </svg>
+                      {createEmployeeSearchLoading ? 'Searching…' : 'Search'}
+                    </button>
+                  </div>
+                  <div className="relative">
                     {createEmployeeSearch.trim() &&
+                    createEmployeeSearchSubmitted &&
                     (!selectedCreateEmployee ||
                       createEmployeeSearch.trim().toLowerCase() !==
                         getEmployeeDisplayLabel(selectedCreateEmployee).toLowerCase()) ? (
@@ -1896,7 +1882,7 @@ export function LeaveManager({
                       </div>
                     ) : null}
                   </div>
-                </label>
+                </div>
 
                 {selectedCreateEmployee ? (
                   <div className="mt-2 flex items-center gap-2.5 rounded-lg border border-[color:var(--border)] bg-[color:var(--surface-muted)] px-2.5 py-2">
@@ -1942,7 +1928,7 @@ export function LeaveManager({
                           leaveType: event.target.value
                         }));
                       }}
-                      className="control-input !h-9 !rounded-lg !px-2 !text-[10px]"
+                      className="control-input !h-9 !rounded-lg !px-2 !py-0 !text-xs !leading-normal"
                     >
                       <option value="">Select leave type</option>
                       {createLeaveTypes.map((leaveType) => (
@@ -1963,7 +1949,7 @@ export function LeaveManager({
                           halfDayPlacement: event.target.value as TenantLeaveCreateState['halfDayPlacement']
                         }));
                       }}
-                      className="control-input !h-9 !rounded-lg !px-2 !text-[10px]"
+                      className="control-input !h-9 !rounded-lg !px-2 !py-0 !text-xs !leading-normal"
                     >
                       <option value="none">All full days</option>
                       <option value="start">First day half-day</option>

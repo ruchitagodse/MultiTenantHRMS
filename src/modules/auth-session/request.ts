@@ -1,4 +1,4 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { NextRequest } from 'next/server';
 import {
@@ -31,7 +31,9 @@ export const getCurrentServerSession = async (): Promise<AppSession | null> => {
   const session = await resolveSessionFromCookieValue(rawCookie);
 
   if (!session) {
-    redirect('/api/auth/logout?returnTo=/');
+    const requestHeaders = await headers();
+    const returnTo = requestHeaders.get('x-current-path') ?? '/';
+    redirect(`/api/auth/logout?returnTo=${encodeURIComponent(returnTo)}`);
   }
 
   return session;
