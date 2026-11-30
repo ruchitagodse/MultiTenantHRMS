@@ -7,6 +7,7 @@ import { logger } from '@/shared/logging/logger';
 export type EmailDeliveryResult = {
   status: 'sent' | 'failed';
   provider: string;
+  statusCode?: number;
   errorMessage?: string;
 };
 
@@ -80,6 +81,7 @@ export const sendEmailJsTemplate = async (input: {
       return {
         status: 'failed',
         provider: env.EMAIL_PROVIDER_NAME,
+        statusCode: response.status,
         errorMessage: await response.text().catch(() => 'Email provider request failed')
       } satisfies EmailDeliveryResult;
     }

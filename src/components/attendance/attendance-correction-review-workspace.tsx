@@ -225,7 +225,7 @@ function EditCorrectionDetails({
               <button
                 key={historyRequest.id}
                 type="button"
-                onClick={() => onSelectHistoryRequest(historyRequest)}
+                onClick={() => { onSelectHistoryRequest(historyRequest); }}
                 className={`w-full rounded-xl border px-3 py-2 text-left transition ${historyRequest.id === selectedRequestId ? 'border-blue-400 bg-blue-50' : 'border-[color:var(--border)] bg-white hover:bg-[color:var(--surface-muted)]'}`}
               >
                 <div className="flex items-center justify-between gap-3 text-sm">
@@ -273,7 +273,7 @@ function EditCorrectionDetails({
             Decline reason
             <textarea
               value={rejectRemarks}
-              onChange={(event) => onRejectRemarksChange(event.target.value)}
+              onChange={(event) => { onRejectRemarksChange(event.target.value); }}
               placeholder="Explain why this is being declined"
               className="mt-2 min-h-24 w-full rounded-2xl border border-[color:var(--border)] px-3 py-2 text-sm"
             />
@@ -370,7 +370,7 @@ export function AttendanceCorrectionReviewWorkspace({
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => { window.removeEventListener('keydown', handleKeyDown); };
   }, [actionPending, modalMode, selectedRequestSummary]);
 
   const closeReviewDialog = () => {
@@ -450,8 +450,8 @@ export function AttendanceCorrectionReviewWorkspace({
     navigateWithQuery({ search: null, fromDate: null, toDate: null, page: null });
   };
 
-  const changePage = (page: number) => navigateWithQuery({ page: String(page) });
-  const changePageSize = (pageSize: number) => navigateWithQuery({ page: '1', pageSize: String(pageSize) });
+  const changePage = (page: number) => { navigateWithQuery({ page: String(page) }); };
+  const changePageSize = (pageSize: number) => { navigateWithQuery({ page: '1', pageSize: String(pageSize) }); };
 
   const pending = actionPending || isTransitionPending;
 
@@ -588,15 +588,15 @@ export function AttendanceCorrectionReviewWorkspace({
         <div className="mt-5 grid items-start gap-3 lg:grid-cols-[minmax(0,1.4fr)_repeat(2,minmax(0,1fr))]">
           <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
             Search
-            <input value={search} disabled={pending} onChange={(event) => setSearch(event.target.value)} placeholder="Employee name or ID" className="control-input" />
+            <input value={search} disabled={pending} onChange={(event) => { setSearch(event.target.value); }} placeholder="Employee name or ID" className="control-input" />
           </label>
           <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
             From date
-            <FormattedDateInput value={fromDate} disabled={pending} onChange={(event) => setFromDate(event.target.value)} className="control-input" aria-label="From date" settings={dateDisplaySettings} />
+            <FormattedDateInput value={fromDate} disabled={pending} onChange={(event) => { setFromDate(event.target.value); }} className="control-input" aria-label="From date" settings={dateDisplaySettings} />
           </label>
           <label className="grid min-w-0 gap-1 text-xs font-semibold uppercase tracking-[0.1em] text-[color:var(--text-muted)]">
             To date
-            <FormattedDateInput value={toDate} disabled={pending} onChange={(event) => setToDate(event.target.value)} className="control-input" aria-label="To date" settings={dateDisplaySettings} />
+            <FormattedDateInput value={toDate} disabled={pending} onChange={(event) => { setToDate(event.target.value); }} className="control-input" aria-label="To date" settings={dateDisplaySettings} />
           </label>
         </div>
         <div className="mt-3 flex flex-wrap items-center justify-start gap-2">
@@ -705,8 +705,8 @@ export function AttendanceCorrectionReviewWorkspace({
                     rejectRemarks={rejectRemarks}
                     actionPending={actionPending}
                     onRejectRemarksChange={setRejectRemarks}
-                    onReject={() => requestReviewAction('reject')}
-                    onApprove={() => requestReviewAction('approve')}
+                    onReject={() => { requestReviewAction('reject'); }}
+                    onApprove={() => { requestReviewAction('approve'); }}
                     onClose={closeReviewDialog}
                   />
                 </div>
@@ -815,7 +815,7 @@ export function AttendanceCorrectionReviewWorkspace({
                     <div className="mt-4 flex flex-wrap justify-end gap-3">
                       <button
                         type="button"
-                        onClick={() => requestReviewAction('reject')}
+                        onClick={() => { requestReviewAction('reject'); }}
                         disabled={actionPending}
                         className="rounded-2xl border border-rose-200 px-5 py-2 text-sm font-semibold text-rose-700 transition hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-60"
                       >
@@ -823,7 +823,7 @@ export function AttendanceCorrectionReviewWorkspace({
                       </button>
                       <button
                         type="button"
-                        onClick={() => requestReviewAction('approve')}
+                        onClick={() => { requestReviewAction('approve'); }}
                         disabled={actionPending}
                         className="btn-accent disabled:cursor-not-allowed disabled:opacity-60"
                       >

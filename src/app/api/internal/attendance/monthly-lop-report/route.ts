@@ -3,6 +3,8 @@ import { runMonthlyLopReportJob } from '@/modules/lop-report';
 import { toErrorResponse } from '@/shared/http/error-response';
 import { assertInternalSchedulerRequest } from '@/shared/http/internal-scheduler-auth';
 
+export const maxDuration = 60;
+
 const handleRequest = async (request: NextRequest) => {
   try {
     assertInternalSchedulerRequest(request);

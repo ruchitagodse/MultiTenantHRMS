@@ -1190,7 +1190,8 @@ const getPayrollMonthState = async (tenantId: string, periodYear: number, period
 
 /**
  * The saved daily rows (with HR adjustments applied) for the loss-of-pay report, so it matches what the
- * attendance report shows and what payroll pays. Returns null when the month has no saved report, or
+ * attendance report shows and what payroll pays, with the time the report was last synced (null when it
+ * never was). Returns null when the month has no saved report, or
  * when payroll froze it with its own stored copy (older months), so callers keep their existing source.
  */
 export const getSavedRowsForLopReport = async (tenantId: string, month: string) => {
@@ -1203,7 +1204,9 @@ export const getSavedRowsForLopReport = async (tenantId: string, month: string) 
 
   const saved = await getSavedAttendanceReportData({ tenantId }, { month, all: true });
 
-  return saved.meta.hasSavedReport ? { rows: saved.data.rows, isFrozen: state.isFrozen } : null;
+  return saved.meta.hasSavedReport
+    ? { rows: saved.data.rows, isFrozen: state.isFrozen, lastSyncedAt: saved.meta.lastSyncedAt }
+    : null;
 };
 
 /**

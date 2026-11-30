@@ -138,18 +138,15 @@ type UpdateEmployeeBody = {
   loginPassword?: string;
 };
 
-const updateTabs = [
-  'general',
-  'personal',
-  'health',
-  'employment',
-  'compliance',
-  'banking',
-  'exit',
-  'settings'
-] as const;
-
-type UpdateEmployeeTab = (typeof updateTabs)[number];
+type UpdateEmployeeTab =
+  | 'general'
+  | 'personal'
+  | 'health'
+  | 'employment'
+  | 'compliance'
+  | 'banking'
+  | 'exit'
+  | 'settings';
 
 const generalFields = [
   'professionalReferences',

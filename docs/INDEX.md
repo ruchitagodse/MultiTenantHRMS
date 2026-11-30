@@ -87,7 +87,8 @@ Implementation rule:
 63. `module/ssot/05_SSOT_performance-contribution.md` (Code-backed - Contribution attribute boundary)
 64. `module/ssot/05_SSOT_performance-attributes.md` (Code-backed - Alignment, Teamwork, Enhancement, Empowerment)
 65. `module/ssot/05_SSOT_performance-dashboards.md` (Code-backed - role dashboards and portal surfaces)
-66. `PLAN.md`
+66. `module/ssot/05_SSOT_lop-report.md` (Current delivery implemented; scheduling settings, run record and send snapshots proposed)
+67. `PLAN.md`
 
 ## Reading Order
 - For project setup: `00_START_HERE.md`, `03_TECH_STACK.md`, `03B_CROSS_CUTTING.md`
@@ -101,7 +102,7 @@ Implementation rule:
 - For tenant and employee foundation contracts: `module/ssot/05_SSOT_tenant-settings.md`, `module/ssot/05_SSOT_offices.md`, `module/ssot/05_SSOT_departments.md`, `module/ssot/05_SSOT_job-titles.md`, `module/ssot/05_SSOT_work-schedules.md`, `module/ssot/05_SSOT_memberships-users.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_employees-rejoin-improvement.md`, `module/ssot/05_SSOT_ess-portal.md`
 - For hire lifecycle contracts: `module/ssot/05_SSOT_hire.md`, `module/ssot/05_SSOT_hire-masters.md`, `module/ssot/05_SSOT_hire-recruitment.md`, `module/ssot/05_SSOT_hire-onboarding.md`, `module/ssot/05_SSOT_hire-contracts.md`, `module/ssot/05_SSOT_hire-finance.md`
 - For document contracts (employee docs + HR Policies backbone): `module/ssot/05_SSOT_document-management.md`, `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_hr-documents.md`
-- For HR operations contracts: `module/ssot/05_SSOT_holidays.md`, `module/ssot/05_SSOT_attendance.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_announcements.md`, `module/ssot/05_SSOT_notification-preferences.md`, `module/ssot/05_SSOT_subscription-billing.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_asset-category-master.md`, `module/ssot/05_SSOT_vendor-master.md`, `module/ssot/05_SSOT_inventory-management.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_exit.md`, `module/ssot/05_SSOT_exit-dashboard.md`, `module/ssot/05_SSOT_exit-cases.md`, `module/ssot/05_SSOT_exit-clearance-recovery.md`, `module/ssot/05_SSOT_exit-settlement-payroll.md`, `module/ssot/05_SSOT_exit-documents.md`, `module/ssot/05_SSOT_reports.md`
+- For HR operations contracts: `module/ssot/05_SSOT_holidays.md`, `module/ssot/05_SSOT_attendance.md`, `module/ssot/05_SSOT_lop-report.md`, `module/ssot/05_SSOT_leave.md`, `module/ssot/05_SSOT_notifications.md`, `module/ssot/05_SSOT_announcements.md`, `module/ssot/05_SSOT_notification-preferences.md`, `module/ssot/05_SSOT_subscription-billing.md`, `module/ssot/05_SSOT_hr-documents.md`, `module/ssot/05_SSOT_asset-category-master.md`, `module/ssot/05_SSOT_vendor-master.md`, `module/ssot/05_SSOT_inventory-management.md`, `module/ssot/05_SSOT_asset-management.md`, `module/ssot/05_SSOT_exit.md`, `module/ssot/05_SSOT_exit-dashboard.md`, `module/ssot/05_SSOT_exit-cases.md`, `module/ssot/05_SSOT_exit-clearance-recovery.md`, `module/ssot/05_SSOT_exit-settlement-payroll.md`, `module/ssot/05_SSOT_exit-documents.md`, `module/ssot/05_SSOT_reports.md`
 - For Exit (separation) contracts: `module/ssot/05_SSOT_exit.md`, `module/ssot/05_SSOT_exit-cases.md`, `module/ssot/05_SSOT_exit-clearance-recovery.md`, `module/ssot/05_SSOT_exit-settlement-payroll.md`, `module/ssot/05_SSOT_exit-documents.md`, `module/ssot/05_SSOT_exit-dashboard.md`
 - For employee rejoin / rehire improvement contracts: `module/ssot/05_SSOT_employees.md`, `module/ssot/05_SSOT_employees-rejoin-improvement.md`, `module/ssot/05_SSOT_exit.md`
 - For Scrum project execution contracts: `scrum-task-management-prd.md`, `module/ssot/05_SSOT_scrum-task-management.md`

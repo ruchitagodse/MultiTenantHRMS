@@ -335,6 +335,15 @@ Recommended route direction in MVP:
 - a finalized payroll period must be treated as locked in MVP
 - source changes after finalization must not silently mutate finalized payroll results
 - attendance freeze and variable-input freeze are explicit payroll workflow checkpoints
+- payroll attendance comes from the saved attendance report (`attendance_report_days`, with HR adjustments applied), not from a fresh live calculation; the report rules are owned by `module/ssot/05_SSOT_reports-attendance.md`
+- the saved report is read only after the payroll month has ended; before that, approving or freezing attendance is a conflict
+- approving attendance from the report page (`finalizePayrollAttendanceForMonth`) creates the payroll period if needed, brings the saved report up to date with a full sync (every employee, so nobody such as a new joiner is missed), and stores the attendance summaries; it does not lock the report
+- freezing attendance (`freezePayrollAttendance`) brings the saved report up to date with a full sync, locks it (`attendance_report_periods.status = finalized`), re-checks that no change arrived during the sync (unlock and retry up to three times, then conflict), and stores the attendance summaries; it also fails while any attendance session is still open (missing checkout), naming the employees and dates
+- if freezing attendance fails after the report was locked, the report is reopened so it never stays locked without a frozen payroll period
+- restoring the checkpoint, deleting a payroll period, and a failed freeze reopen the saved report; reopening marks the month as changed for everyone so the next sync recalculates all employees
+- a locked report takes no updates; attendance, leave, holiday, or schedule changes made while it is locked only mark the month as changed, and if the month is marked changed after being locked, payroll refuses to continue until the checkpoint is restored
+- the attendance report may be synced, adjusted, and have adjustments removed only while the payroll period for that month is `open`
+- `payroll_periods.has_stored_attendance_grid` is true when payroll kept its own copy of the attendance grid for a frozen month (older months); such months are displayed from that copy, and newer frozen months are displayed from the locked saved report
 - employee recurring input-based component values must be read from assignment-owned data and shown read only in payroll UI
 - per payroll manual input capture must remain period-specific and separate from assignment-owned recurring values
 - payslip data must reflect the finalized payroll result for the employee and period

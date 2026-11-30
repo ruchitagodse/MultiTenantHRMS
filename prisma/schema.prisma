@@ -1164,6 +1164,8 @@ model Tenant {
   leaveAccrualRuns                       LeaveAccrualRun[]
   emailTemplates                         EmailTemplate[]
   lopReportDeliveries                    LopReportDelivery[]
+  lopReportSettings                      LopReportSettings?
+  lopReportRuns                          LopReportRun[]
   attendanceReportPeriods                AttendanceReportPeriod[]
   attendanceReportDays                   AttendanceReportDay[]
   attendanceReportAdjustments            AttendanceReportAdjustment[]
@@ -1731,6 +1733,8 @@ model Membership {
   cancelledLeaveRequests            LeaveRequest[]                    @relation("LeaveRequestCancelledByMembership")
   updatedEmailTemplates             EmailTemplate[]
   requestedLopReportDeliveries      LopReportDelivery[]               @relation("LopReportRequestedBy")
+  updatedLopReportSettings          LopReportSettings[]               @relation("LopReportSettingsUpdatedBy")
+  requestedLopReportRuns            LopReportRun[]                    @relation("LopReportRunRequestedBy")
   syncedAttendanceReportPeriods     AttendanceReportPeriod[]          @relation("AttendanceReportPeriodSyncedBy")
   finalizedAttendanceReportPeriods  AttendanceReportPeriod[]          @relation("AttendanceReportPeriodFinalizedBy")
   reopenedAttendanceReportPeriods   AttendanceReportPeriod[]          @relation("AttendanceReportPeriodReopenedBy")
@@ -5940,6 +5944,7 @@ model EmailTemplate {
 model LopReportDelivery {
   id                      String    @id @default(cuid())
   tenantId                String    @map("tenant_id")
+  runId                   String?   @map("run_id")
   managerEmployeeId       String    @map("manager_employee_id")
   requestedByMembershipId String?   @map("requested_by_membership_id")
   periodYear              Int       @map("period_year")
@@ -5947,6 +5952,7 @@ model LopReportDelivery {
   triggerType             String    @map("trigger_type")
   reportSource            String    @map("report_source")
   status                  String
+  attemptCount            Int?      @map("attempt_count")
   idempotencyKey          String    @unique @map("idempotency_key")
   managerEmail            String    @map("manager_email")
   teamName                String    @map("team_name")
@@ -5958,14 +5964,65 @@ model LopReportDelivery {
   createdAt               DateTime  @default(now()) @map("created_at")
   updatedAt               DateTime  @updatedAt @map("updated_at")
 
-  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  manager     Employee    @relation("LopReportManager", fields: [managerEmployeeId], references: [id], onDelete: Cascade)
-  requestedBy Membership? @relation("LopReportRequestedBy", fields: [requestedByMembershipId], references: [id], onDelete: SetNull)
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  run         LopReportRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+  manager     Employee      @relation("LopReportManager", fields: [managerEmployeeId], references: [id], onDelete: Cascade)
+  requestedBy Membership?   @relation("LopReportRequestedBy", fields: [requestedByMembershipId], references: [id], onDelete: SetNull)
 
+  @@index([tenantId, runId])
   @@index([tenantId, periodYear, periodMonth, createdAt])
   @@index([tenantId, managerEmployeeId, createdAt])
   @@index([status, createdAt])
   @@map("lop_report_deliveries")
+}
+
+model LopReportRun {
+  id                       String    @id @default(cuid())
+  tenantId                 String    @map("tenant_id")
+  periodYear               Int       @map("period_year")
+  periodMonth              Int       @map("period_month")
+  triggerType              String    @map("trigger_type")
+  recipientMode            String    @map("recipient_mode")
+  requestedByMembershipId  String?   @map("requested_by_membership_id")
+  scheduleKey              String?   @unique @map("schedule_key")
+  status                   String
+  freshness                String?
+  recipientsTotal          Int       @default(0) @map("recipients_total")
+  recipientsSent           Int       @default(0) @map("recipients_sent")
+  recipientsFailed         Int       @default(0) @map("recipients_failed")
+  recipientsSkipped        Int       @default(0) @map("recipients_skipped")
+  errorMessage             String?   @map("error_message")
+  leaseExpiresAt           DateTime? @map("lease_expires_at")
+  startedAt                DateTime  @default(now()) @map("started_at")
+  finishedAt               DateTime? @map("finished_at")
+  createdAt                DateTime  @default(now()) @map("created_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
+
+  tenant      Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  requestedBy Membership? @relation("LopReportRunRequestedBy", fields: [requestedByMembershipId], references: [id], onDelete: SetNull)
+  deliveries  LopReportDelivery[]
+
+  @@index([tenantId, periodYear, periodMonth, status])
+  @@index([tenantId, status, startedAt])
+  @@index([leaseExpiresAt])
+  @@map("lop_report_runs")
+}
+
+model LopReportSettings {
+  id                       String    @id @default(cuid())
+  tenantId                 String    @unique @map("tenant_id")
+  automaticDeliveryEnabled Boolean   @map("automatic_delivery_enabled")
+  sendDayOfMonth           Int?      @map("send_day_of_month")
+  sendOnMonthEnd           Boolean   @default(false) @map("send_on_month_end")
+  updatedByMembershipId    String?   @map("updated_by_membership_id")
+  createdAt                DateTime  @default(now()) @map("created_at")
+  updatedAt                DateTime  @updatedAt @map("updated_at")
+
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  updatedBy Membership? @relation("LopReportSettingsUpdatedBy", fields: [updatedByMembershipId], references: [id], onDelete: SetNull)
+
+  @@index([updatedByMembershipId])
+  @@map("lop_report_settings")
 }
 
 model Department {

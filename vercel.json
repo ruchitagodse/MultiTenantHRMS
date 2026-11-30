@@ -10,7 +10,7 @@
     },
     {
       "path": "/api/internal/attendance/monthly-lop-report",
-      "schedule": "30 19 * * *"
+      "schedule": "0 11 * * *"
     }
   ]
 }

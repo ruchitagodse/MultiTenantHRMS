@@ -216,6 +216,9 @@ Live HTTP surfaces:
   - their own schedule
   - a direct report schedule when manager capability applies
 - tenant admins may resolve any employee schedule inside their tenant
+- creating, updating, archiving, restoring, or setting as default a work schedule, and creating, updating, or ending a schedule assignment, marks every saved attendance report month of the tenant as changed for all employees (`changed_all_employees`); the next report sync then recalculates every employee
+- the marking is not narrowed to the office, department, or employee the change applies to; the report cannot yet tell who is affected, so it recalculates everyone (safe, but slower for large tenants)
+- failing to mark the saved report never fails the schedule or assignment change
 
 ## 6. Failure Cases
 - duplicate schedule name in tenant -> conflict

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useRef, useState, useTransition } from 'react';
+import { useEffect, useMemo, useRef, useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { ActionFeedbackModal } from '@/components/ui/action-feedback-modal';
@@ -13,7 +13,9 @@ import {
 import type { getTenantMonthlyAttendanceReportData } from '@/modules/attendance';
 import type { AttendanceReportPageMeta } from '@/modules/attendance/attendance-report-store.service';
 import { getAvailableAdjustments } from '@/modules/attendance/attendance-report-store.logic';
-import { LopReportSendButton } from '@/components/tenant/lop-report-send-button';
+import { LopReportTabPanel } from '@/components/tenant/lop-report-tab-panel';
+import { AttendanceReportTabs, type AttendanceReportTab } from '@/components/tenant/attendance-report-tabs';
+import { AttendanceReportSyncSettingsPanel } from '@/components/tenant/attendance-report-sync-settings-panel';
 import {
   DEFAULT_REPORT_PAGE_SIZE,
   REPORT_PAGE_SIZES
@@ -31,6 +33,7 @@ import type {
 type TenantAttendanceReportWorkspaceProps = {
   data: Awaited<ReturnType<typeof getTenantMonthlyAttendanceReportData>>;
   meta: AttendanceReportPageMeta;
+  initialTab?: AttendanceReportTab;
 };
 
 type AttendanceReportRow = TenantAttendanceReportWorkspaceProps['data']['rows'][number];
@@ -387,11 +390,18 @@ function EmployeePagination({
 }
 
 export function TenantAttendanceReportWorkspace({
-  data,
-  meta
+  data: initialData,
+  meta: initialMeta,
+  initialTab
 }: TenantAttendanceReportWorkspaceProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const [reportPayload, setReportPayload] = useState({ data: initialData, meta: initialMeta });
+  const [activeTab, setActiveTab] = useState<AttendanceReportTab>(initialTab ?? (initialMeta.source === 'live' ? 'live' : 'report'));
+  const [loadingTab, setLoadingTab] = useState<AttendanceReportTab | null>(null);
+
+  const reportCache = useRef(new Map<string, TenantAttendanceReportWorkspaceProps>());
+  const { data, meta } = reportPayload;
   const [adjustTarget, setAdjustTarget] = useState<AttendanceReportAdjustTarget | null>(null);
   const [historyTarget, setHistoryTarget] = useState<AttendanceReportHistoryTarget | null>(null);
   const [staleDismissed, setStaleDismissed] = useState(false);
@@ -401,6 +411,15 @@ export function TenantAttendanceReportWorkspace({
   const [month, setMonth] = useState(data.filters.month);
   const [search, setSearch] = useState(paging.q);
   const [department, setDepartment] = useState(paging.department);
+
+  useEffect(() => {
+    setReportPayload({ data: initialData, meta: initialMeta });
+    if (initialTab) setActiveTab(initialTab);
+    setMonth(initialData.filters.month);
+    setSearch(initialMeta.paging.q);
+    setDepartment(initialMeta.paging.department);
+  }, [initialData, initialMeta, initialTab]);
+
   const [legendOpen, setLegendOpen] = useState(false);
   const [readOnlyTooltipCell, setReadOnlyTooltipCell] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -431,7 +450,6 @@ export function TenantAttendanceReportWorkspace({
   const isOutOfDate = isSavedReport && meta.hasSavedReport && meta.outOfDate && !isAttendanceReadOnly;
   const changedAfterFreeze = isSavedReport && meta.hasSavedReport && meta.outOfDate && isAttendanceReadOnly;
   // Done once the sync has saved a newer "last synced" time (or the automatic attempt failed).
-  const liveHref = `/app/attendance/report?month=${data.filters.month}&live=1`;
   const adjustedDayCount = paging.adjustedDayCount;
   const adjustmentNotice =
     adjustedDayCount > 0 ? (
@@ -457,11 +475,12 @@ export function TenantAttendanceReportWorkspace({
     pageSize?: number;
     q?: string;
     department?: string;
+    live?: boolean;
   }) => {
     const params = new URLSearchParams();
     params.set('month', overrides.month ?? data.filters.month);
 
-    if (meta.source === 'live' && !meta.fallbackReason) {
+    if ((overrides.live ?? meta.source === 'live') && !meta.fallbackReason) {
       params.set('live', '1');
     }
 
@@ -489,9 +508,45 @@ export function TenantAttendanceReportWorkspace({
   };
 
   const navigateReport = (overrides: Parameters<typeof reportHref>[0]) => {
-    startTransition(() => {
-      router.push(reportHref(overrides));
+    const href = reportHref(overrides);
+    const query = new URL(href, window.location.origin).searchParams;
+    const source = query.get('live') === '1' ? 'live' : 'report';
+    const cacheKey = `${source}:${query.toString()}`;
+    const cached = reportCache.current.get(cacheKey);
+
+    if (cached) {
+      setReportPayload(cached);
+      setActiveTab(source);
+      window.history.replaceState(null, '', href);
+      return;
+    }
+
+    setActiveTab(source);
+    setLoadingTab(source);
+    startTransition(async () => {
+      try {
+        const result = await requestJson<TenantAttendanceReportWorkspaceProps>(`/api/tenant/attendance/report/workspace?${query.toString()}`);
+        reportCache.current.set(cacheKey, result);
+        setReportPayload(result);
+        setActiveTab(source);
+        window.history.replaceState(null, '', href);
+      } catch (loadError) {
+        setError(loadError instanceof Error ? loadError.message : 'Unable to load the attendance report');
+      } finally {
+        setLoadingTab(null);
+      }
     });
+  };
+
+  const changeTab = (tab: AttendanceReportTab) => {
+    if (tab === activeTab) return;
+    if (tab === 'live' || tab === 'report') {
+      navigateReport({ page: 1, live: tab === 'live' });
+      return;
+    }
+    setActiveTab(tab);
+    const params = new URLSearchParams({ month: data.filters.month, tab });
+    window.history.replaceState(null, '', `/app/attendance/report?${params.toString()}`);
   };
 
   const applyMonth = () => {
@@ -583,6 +638,28 @@ export function TenantAttendanceReportWorkspace({
     window.location.assign(`/api/tenant/attendance/report/export?${params.toString()}`);
   };
 
+  if (activeTab === 'lop' || activeTab === 'settings') {
+    return (
+      <div className="space-y-4">
+        {activeTab === 'settings' ? <PageHeader label="Attendance" title="Attendance settings" subtitle="Configure LOP delivery and attendance report synchronization." /> : null}
+        <AttendanceReportTabs activeTab={activeTab} onTabChange={changeTab} />
+        {activeTab === 'lop' ? (
+          <LopReportTabPanel
+            month={data.filters.month}
+            monthLabel={data.filters.monthLabel}
+            hasSavedReport={meta.hasSavedReport}
+            outOfDate={meta.outOfDate}
+            lastSyncedAt={meta.lastSyncedAt}
+          />
+        ) : (
+          <section id="attendance-settings-panel" role="tabpanel">
+            <AttendanceReportSyncSettingsPanel />
+          </section>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4">
       <PageHeader
@@ -594,16 +671,8 @@ export function TenantAttendanceReportWorkspace({
             : `Month-wise attendance matrix for ${data.filters.monthLabel}.`
         }
         actions={
-          isAttendanceReadOnly ? (
-            <div className="flex flex-wrap gap-3">
-              <LopReportSendButton month={data.filters.month} />
-              <Link href={payrollPeriodsHref} className="btn-secondary no-underline">
-                Payroll months
-              </Link>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-3">
-              {isSavedReport && !isAttendanceReadOnly ? (
+          <div className="flex flex-wrap gap-3">
+            {activeTab === 'report' && isSavedReport && !isAttendanceReadOnly ? (
                 <button
                   type="button"
                   className="btn-primary"
@@ -614,10 +683,10 @@ export function TenantAttendanceReportWorkspace({
                 >
                   {pending ? 'Working...' : meta.hasSavedReport ? 'Sync report' : 'Generate report'}
                 </button>
-              ) : null}
-              <button
+            ) : null}
+            <button
                 type="button"
-                className={isSavedReport ? 'btn-secondary' : 'btn-primary'}
+                className={activeTab === 'report' && isSavedReport ? 'btn-secondary' : 'btn-primary'}
                 disabled={isUnsavedMonth}
                 onClick={() => {
                   downloadCsv();
@@ -625,16 +694,24 @@ export function TenantAttendanceReportWorkspace({
               >
                 Export
               </button>
-              <LopReportSendButton month={data.filters.month} />
+            {activeTab === 'report' ? (
               <Link href={payrollPeriodsHref} className="btn-secondary no-underline">
                 Payroll months
               </Link>
-            </div>
-          )
+            ) : null}
+          </div>
         }
       />
 
-      {isAttendanceReadOnly ? (
+      <AttendanceReportTabs activeTab={activeTab} onTabChange={changeTab} />
+
+      {loadingTab ? (
+        <section className="surface-card p-6 text-sm text-[color:var(--text-muted)]" aria-live="polite">
+          Loading {loadingTab === 'live' ? 'live calculation' : 'saved report'}…
+        </section>
+      ) : null}
+
+      {!loadingTab && isAttendanceReadOnly ? (
         <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
           {data.dailyDetailsAvailable
             ? 'Attendance and totals are shown from the saved payroll checkpoint.'
@@ -643,7 +720,7 @@ export function TenantAttendanceReportWorkspace({
       ) : null}
 
       {isSavedReport && meta.hasSavedReport ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[color:var(--border)] bg-slate-50 px-4 py-3 text-sm text-slate-700">
+        <div className="rounded-2xl border border-[color:var(--border)] bg-slate-50 px-4 py-3 text-sm text-slate-700">
           <p>
             Saved report. By default attendance is saved up to yesterday; you can choose to include today when
             you sync. Last synced{' '}
@@ -653,12 +730,6 @@ export function TenantAttendanceReportWorkspace({
             {meta.lastSyncedBy ? ` by ${meta.lastSyncedBy}` : ''}. Changes to attendance, leave, holidays or
             schedules made after that appear after the next sync.
           </p>
-          <Link
-            href={`/app/attendance/report?month=${data.filters.month}&live=1`}
-            className="btn-secondary no-underline"
-          >
-            View live calculation
-          </Link>
         </div>
       ) : null}
 
@@ -676,14 +747,9 @@ export function TenantAttendanceReportWorkspace({
             <span className="font-semibold">This report is out of date.</span> Attendance, leave, holiday or
             schedule data changed after the last sync.
           </p>
-          <div className="flex flex-wrap gap-3">
-            <button type="button" className="btn-primary" disabled={pending} onClick={syncReport}>
-              {pending ? 'Syncing...' : 'Sync report'}
-            </button>
-            <Link href={liveHref} className="btn-secondary no-underline">
-              View live calculation
-            </Link>
-          </div>
+          <button type="button" className="btn-primary" disabled={pending} onClick={syncReport}>
+            {pending ? 'Syncing...' : 'Sync report'}
+          </button>
         </div>
       ) : null}
 
@@ -693,38 +759,22 @@ export function TenantAttendanceReportWorkspace({
             The report for {data.filters.monthLabel} has not been generated yet. Generate it to calculate and
             save attendance for every employee. Nothing is calculated until you do.
           </p>
-          <div className="flex flex-wrap gap-3">
-            <button
-              type="button"
-              className="btn-primary"
-              disabled={pending}
-              onClick={() => {
-                setIncludeTodayOpen(true);
-              }}
-            >
-              {pending ? 'Generating...' : 'Generate report'}
-            </button>
-            <Link
-              href={`/app/attendance/report?month=${data.filters.month}&live=1`}
-              className="btn-secondary no-underline"
-            >
-              View live calculation
-            </Link>
-          </div>
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={pending}
+            onClick={() => {
+              setIncludeTodayOpen(true);
+            }}
+          >
+            {pending ? 'Generating...' : 'Generate report'}
+          </button>
         </div>
       ) : null}
 
-      {meta.source === 'live' ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
-          <p>{meta.fallbackReason ?? 'Showing the live calculation. Nothing on this page is saved.'}</p>
-          {!meta.fallbackReason ? (
-            <Link
-              href={`/app/attendance/report?month=${data.filters.month}`}
-              className="btn-secondary no-underline"
-            >
-              Back to saved report
-            </Link>
-          ) : null}
+      {meta.source === 'live' && meta.fallbackReason ? (
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
+          {meta.fallbackReason}
         </div>
       ) : null}
 
@@ -1492,7 +1542,6 @@ export function TenantAttendanceReportWorkspace({
         lastSyncedAt={meta.lastSyncedAt}
         changedAt={meta.changedAt}
         busy={pending}
-        liveHref={liveHref}
         onSync={syncReport}
         onDismiss={() => {
           setStaleDismissed(true);
