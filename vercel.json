@@ -9,8 +9,12 @@
       "schedule": "35 3 * * *"
     },
     {
+      "path": "/api/internal/attendance/report-sync",
+      "schedule": "0 0 * * *"
+    },
+    {
       "path": "/api/internal/attendance/monthly-lop-report",
-      "schedule": "0 11 * * *"
+      "schedule": "0 2 * * *"
     }
   ]
 }

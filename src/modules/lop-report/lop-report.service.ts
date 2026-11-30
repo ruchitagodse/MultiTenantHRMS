@@ -28,8 +28,8 @@ const MAX_SCHEDULED_DELIVERY_ATTEMPTS = 3;
 const UNFINISHED_RUN_LOOKBACK_MS = 40 * 24 * 60 * 60_000;
 // Must match the schedule of /api/internal/attendance/monthly-lop-report in vercel.json. It lives here, not read from
 // vercel.json at run time, because that file is not part of the deployed page. Change both together.
-// TEMPORARY test time (11:00 UTC = 16:30 IST on 2026-11-30). Put the real schedule back in both places after the staging test.
-export const LOP_REPORT_CRON_SCHEDULE = '0 11 * * *';
+// 02:00 UTC = 07:30 to 08:29 IST. It runs after the attendance report sync (00:00 UTC = 05:30 to 06:29 IST) and before 09:00 IST.
+export const LOP_REPORT_CRON_SCHEDULE = '0 2 * * *';
 
 const sleep = (milliseconds: number) => new Promise<void>((resolve) => {
   setTimeout(resolve, milliseconds);

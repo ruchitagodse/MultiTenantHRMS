@@ -546,20 +546,41 @@ export const reopenAttendanceReportPeriod = async (
  * Active adjustments are passed to the calculator, so late-mark numbering and penalties are
  * recalculated around them; any change to a saved day is recorded in history.
  */
-export const syncAttendanceReportForMonth = async (
-  session: TenantScopedSession,
-  input: {
-    month: string;
-    /** Also save today, which is still in progress. By default the sync stops at yesterday. */
-    includeToday?: boolean;
-    /**
-     * Recalculate every employee. By default, when the month was synced before and only some
-     * employees changed since, only those employees are recalculated.
-     */
-    full?: boolean;
-  }
-) => {
+type ReportSyncInput = {
+  month: string;
+  /** Also save today, which is still in progress. By default the sync stops at yesterday. */
+  includeToday?: boolean;
+  /**
+   * Recalculate every employee. By default, when the month was synced before and only some
+   * employees changed since, only those employees are recalculated.
+   */
+  full?: boolean;
+};
+
+/** Who is running a sync: a signed-in tenant admin, or the scheduled job (no person, no membership). */
+type ReportSyncActor = {
+  tenantId: string;
+  membershipId: string | null;
+  audit: { userId: string; membershipId: string | null; role: string };
+};
+
+export const syncAttendanceReportForMonth = (session: TenantScopedSession, input: ReportSyncInput) => {
   assertTenantAdmin(session);
+
+  return runAttendanceReportSync(
+    { tenantId: session.tenantId, membershipId: session.membershipId, audit: actorOf(session) },
+    input
+  );
+};
+
+/** The scheduled sync. It is recorded as "system": saved days and history have no person behind them. */
+export const syncAttendanceReportForMonthAsSystem = (tenantId: string, input: ReportSyncInput) =>
+  runAttendanceReportSync(
+    { tenantId, membershipId: null, audit: { userId: 'system', membershipId: null, role: 'system' } },
+    input
+  );
+
+const runAttendanceReportSync = async (session: ReportSyncActor, input: ReportSyncInput) => {
   const month = parseReportMonth(input.month);
   const { periodYear, periodMonth } = splitMonth(month);
 
@@ -768,7 +789,7 @@ export const syncAttendanceReportForMonth = async (
       entityType: 'attendance_report_period',
       entityId: period.id,
       summary: `Attendance report synced for ${month}`,
-      actor: actorOf(session),
+      actor: session.audit,
       metadata: { month, ...counts }
     });
 
