@@ -23,7 +23,7 @@ export function AttendanceReportTabs({
             role="tab"
             aria-selected={activeTab === tab.key}
             aria-controls={`attendance-${tab.key}-panel`}
-            onClick={() => onTabChange(tab.key)}
+            onClick={() => { onTabChange(tab.key); }}
             className={`tab-button ${activeTab === tab.key ? 'tab-button-active' : ''}`}
           >
             {tab.label}

@@ -329,6 +329,48 @@ type VisibleNavEntry = {
   }>;
 };
 
+type NavSearchResult = {
+  label: string;
+  href: string;
+  icon?: IconName;
+  badge?: string;
+  breadcrumb: string;
+};
+
+function getNavSearchResults(navGroups: NavGroup[]): NavSearchResult[] {
+  const results: NavSearchResult[] = [];
+
+  for (const group of navGroups) {
+    for (const item of group.items) {
+      if (hasHref(item.href)) {
+        results.push({
+          label: item.label,
+          href: item.href,
+          icon: item.icon,
+          badge: item.badge,
+          breadcrumb: group.label
+        });
+      }
+
+      for (const child of item.children ?? []) {
+        if (!hasHref(child.href)) {
+          continue;
+        }
+
+        results.push({
+          label: child.label,
+          href: child.href,
+          icon: child.icon,
+          badge: child.badge,
+          breadcrumb: [group.label, ...(item.label === group.label ? [] : [item.label])].join(' › ')
+        });
+      }
+    }
+  }
+
+  return results;
+}
+
 function groupIsExpandable(group: NavGroup) {
   return group.items.some((item) => Boolean(item.children?.length));
 }
@@ -455,6 +497,7 @@ export function UnifiedShell({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [selectedRailLabel, setSelectedRailLabel] = useState<string | null>(null);
+  const [navSearchQuery, setNavSearchQuery] = useState('');
   const [routePending, setRoutePending] = useState(false);
   const [pendingHref, setPendingHref] = useState<string | null>(null);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
@@ -500,6 +543,16 @@ export function UnifiedShell({
     () => railItems.find((item) => item.label === selectedRailLabel)?.group ?? null,
     [railItems, selectedRailLabel]
   );
+  const navSearchResults = useMemo(() => {
+    const query = navSearchQuery.trim().toLocaleLowerCase();
+    if (!query) {
+      return [];
+    }
+
+    return getNavSearchResults(expandedGroup ? [expandedGroup] : []).filter((item) =>
+      `${item.label} ${item.breadcrumb}`.toLocaleLowerCase().includes(query)
+    );
+  }, [expandedGroup, navSearchQuery]);
   const visibleExpandedItems = useMemo(() => {
     if (!expandedGroup) {
       return [] as VisibleNavEntry[];
@@ -542,6 +595,7 @@ export function UnifiedShell({
 
   useEffect(() => {
     setMobileOpen(false);
+    setNavSearchQuery('');
   }, [pathname]);
 
   useEffect(() => {
@@ -704,6 +758,7 @@ export function UnifiedShell({
     setPendingHref(href);
   };
   const closeNavigationAfterSelection = () => {
+    setNavSearchQuery('');
     setSelectedRailLabel(null);
     setMobileOpen(false);
   };
@@ -727,6 +782,7 @@ export function UnifiedShell({
             aria-label="Close navigation"
             onClick={() => {
               setMobileOpen(false);
+              setNavSearchQuery('');
             }}
           />
         ) : null}
@@ -855,6 +911,7 @@ export function UnifiedShell({
                     <button
                       type="button"
                       onClick={() => {
+                        setNavSearchQuery('');
                         if (mobileOpen) {
                           setMobileOpen(false);
                           return;
@@ -872,6 +929,78 @@ export function UnifiedShell({
                 <nav className="flex-1 overflow-y-auto px-5 py-6">
                   {expandedGroup ? (
                     <section className="space-y-5">
+                      <div className="relative">
+                        <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[color:var(--sidebar-muted)]">
+                          <ShellIcon icon="search" />
+                        </span>
+                        <input
+                          type="text"
+                          value={navSearchQuery}
+                          onChange={(event) => setNavSearchQuery(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === 'Escape' && navSearchQuery) {
+                              event.preventDefault();
+                              setNavSearchQuery('');
+                            }
+                          }}
+                          placeholder="Search menu"
+                          aria-label="Search navigation menu"
+                          aria-controls="shell-nav-search-results"
+                          className="w-full rounded-xl border border-[color:var(--border)] bg-white py-3 pl-10 pr-10 text-sm text-[color:var(--text)] outline-none transition placeholder:text-[color:var(--text-soft)] focus:border-[color:var(--brand)] focus:ring-2 focus:ring-[color:var(--brand-soft)]"
+                        />
+                        {navSearchQuery ? (
+                          <button
+                            type="button"
+                            onClick={() => setNavSearchQuery('')}
+                            className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[color:var(--sidebar-muted)] transition hover:bg-slate-100"
+                            aria-label="Clear navigation search"
+                          >
+                            <ShellIcon icon="close" />
+                          </button>
+                        ) : null}
+                      </div>
+
+                      {navSearchQuery.trim() ? (
+                        <div id="shell-nav-search-results" className="space-y-1.5" role="list">
+                          {navSearchResults.length ? navSearchResults.map((result) => {
+                            const active = result.href === activeHref;
+                            return (
+                              <Link
+                                key={`${result.breadcrumb}:${result.href}`}
+                                href={result.href}
+                                role="listitem"
+                                onClick={() => {
+                                  beginRouteNavigation(result.href);
+                                  startNavigationFeedback(result.href);
+                                  closeNavigationAfterSelection();
+                                }}
+                                className={[
+                                  'flex items-center gap-3 rounded-xl px-3 py-3 no-underline transition',
+                                  pendingHref === result.href ? 'opacity-70' : '',
+                                  active
+                                    ? 'bg-[color:var(--brand-soft)] text-[color:var(--brand-deep)]'
+                                    : 'text-[color:var(--text-muted)] hover:bg-slate-50 hover:text-[color:var(--text)]'
+                                ].join(' ')}
+                              >
+                                <span className="shrink-0 text-[color:var(--sidebar-muted)]">
+                                  <ShellIcon icon={result.icon ?? 'folder'} />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-sm font-semibold">{result.label}</span>
+                                  <span className="mt-0.5 block truncate text-xs text-[color:var(--text-soft)]">
+                                    {result.breadcrumb} › {result.label}
+                                  </span>
+                                </span>
+                                {result.badge ? <span className="status-pill-neutral">{result.badge}</span> : null}
+                              </Link>
+                            );
+                          }) : (
+                            <p className="px-3 py-5 text-center text-sm text-[color:var(--text-muted)]">
+                              No matching pages.
+                            </p>
+                          )}
+                        </div>
+                      ) : (
                       <div className="space-y-2">
                         {visibleExpandedItems.map((item) => {
                           const active = isItemActive(pathname, item, activeHref);
@@ -1008,6 +1137,7 @@ export function UnifiedShell({
                           );
                         })}
                       </div>
+                      )}
                     </section>
                   ) : (
                     <div className="flex h-full items-center justify-center px-4 text-center text-sm leading-7 text-[color:var(--text-muted)]">
