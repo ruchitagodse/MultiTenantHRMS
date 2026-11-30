@@ -28,6 +28,7 @@ It does not own:
 - subscription visibility or billing history
 - employee records
 - holiday records themselves
+- LOP report scheduling settings (`lop_report_settings`: automatic delivery on or off, send day or end of the month); these belong to the `lop-report` module (`module/ssot/05_SSOT_lop-report.md`). Tenant Settings only hosts the Attendance > LOP report screen and supplies `default_timezone`, which the LOP schedule uses as the tenant's local date
 
 ## 2. v1 Scope
 Tenant settings in v1 include:
@@ -172,4 +173,4 @@ Audit events required for:
 - saved exit-document policy is returned unchanged and determines exit-document readiness
 
 ## 9. SSOT Rule
-Tenant settings code must match this module contract. If new tenant-level settings affect other modules, update this SSOT and dependent SSOTs together.
+Tenant settings code must match this module contract. If new tenant-level settings affect other modules, update this SSOT and dependent SSOTs together. Changing `default_timezone` changes which local date the LOP report schedule uses (see `module/ssot/05_SSOT_lop-report.md`).

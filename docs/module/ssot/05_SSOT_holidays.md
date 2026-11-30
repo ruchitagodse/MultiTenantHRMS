@@ -77,6 +77,9 @@ Tenant admin UI surfaces implemented:
 - department-specific holiday requires a valid active department
 - holiday evaluation must use the tenant default timezone when converting timestamps to business dates
 - if multiple records conflict on same date and scope, validation should prevent ambiguous duplicates where practical
+- creating, updating, or deleting a holiday marks the saved attendance report as changed for the holiday's month, for all employees (`changed_all_employees`); when a holiday's date is updated, both the old and the new month are marked
+- the saved report is not recalculated automatically: the report page shows its last-synced date in red and a tenant admin runs the sync, which then recalculates every employee
+- failing to mark the saved report never fails the holiday change
 
 ## 6. Failure Cases
 - cross-tenant holiday access -> not found

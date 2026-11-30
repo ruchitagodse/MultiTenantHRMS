@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { useEffect } from 'react';
 
 type AttendanceReportStaleModalProps = {
@@ -8,7 +7,6 @@ type AttendanceReportStaleModalProps = {
   lastSyncedAt: string | null;
   changedAt: string | null;
   busy: boolean;
-  liveHref: string;
   onSync: () => void;
   onDismiss: () => void;
 };
@@ -21,7 +19,6 @@ export function AttendanceReportStaleModal({
   lastSyncedAt,
   changedAt,
   busy,
-  liveHref,
   onSync,
   onDismiss
 }: AttendanceReportStaleModalProps) {
@@ -99,9 +96,6 @@ export function AttendanceReportStaleModal({
             <button type="button" className="btn-secondary" disabled={busy} onClick={onDismiss}>
               Not now
             </button>
-            <Link href={liveHref} className="btn-secondary no-underline">
-              View live calculation
-            </Link>
             <button type="button" className="btn-primary" disabled={busy} onClick={onSync}>
               {busy ? 'Syncing...' : 'Sync now'}
             </button>

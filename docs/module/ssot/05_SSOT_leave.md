@@ -271,6 +271,11 @@ Implemented tenant-admin leave ledger surfaces:
 - leave import preview must warn that opening balance/carry-forward should already be present before import
 - tenant leave import must require an explicit tenant-selected Loss of Pay leave code mapping before preview or commit
 - the import LOP mapping is a tenant-provided accounting code selection, not a hardcoded system default
+- when a leave request becomes approved (submitted and approved at once, approved by a manager, or approved by a reviewer) or is cancelled, the employee's days in the saved attendance report are recalculated immediately for every month the leave covers
+- the first month is recalculated from the leave's own start date; later months from the 1st
+- if the employee's days cannot be recalculated, or the report is locked or past open in payroll, the employee is marked as changed on that month instead, so the next sync recalculates them and the page shows the report as out of date
+- the day history records such a change as "Changed because leave was approved or cancelled"
+- failing to update the saved report never fails the leave action
 
 ## 6. Failure Cases
 - cross-tenant leave access -> not found

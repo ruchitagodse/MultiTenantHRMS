@@ -199,6 +199,14 @@ Expected ESS surfaces:
   - correction request approve -> `correction_request_approve`
 - correction request reject -> `correction_request_reject`
 
+Saved attendance report (owned by this module; full rules in `module/ssot/05_SSOT_reports-attendance.md`):
+- the module also owns `attendance_report_periods`, `attendance_report_days`, `attendance_report_adjustments`, and `attendance_report_day_history`; they hold derived results and never replace the raw attendance tables
+- after a tenant-admin session or break create, correction, or cancellation, and after a correction request is approved, the employee's month in the saved report is recalculated immediately for the affected date
+- if that recalculation cannot be done, or the report is locked or past open in payroll, the employee is marked as changed on that month, so the next sync recalculates them and the report shows as out of date
+- a directly corrected login, logout, or break is recorded in the saved day's history as "Attendance corrected: ... X to Y"; an attendance change that only renumbers late marks on other days is recorded with a note saying so
+- failing to update or mark the saved report never fails the attendance action
+- audit actions added for the saved report: `report_sync`, `report_adjustment_create`, `report_adjustment_revoke`, `report_export`
+
 ## 6. Failure Cases
 - login without valid employee context -> forbidden/unauthorized
 - logout without active session -> conflict

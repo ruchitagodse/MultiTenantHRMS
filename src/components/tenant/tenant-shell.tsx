@@ -118,6 +118,7 @@ const navigationGroups = [
           { label: 'Job Titles', href: '/app/settings/job-titles', icon: 'folder' as const },
           { label: 'Employee Bands', href: '/app/settings/employee-bands', icon: 'folder' as const },
           { label: 'Work Schedule', href: '/app/settings/work-schedules', icon: 'clock' as const },
+          { label: 'Attendance', href: '/app/settings/attendance', icon: 'calendar' as const },
           { label: 'Work Management', href: '/app/settings/work-management', icon: 'settings' as const },
           { label: 'Holidays', href: '/app/settings/holidays', icon: 'calendar' as const },
           { label: 'Leave', href: '/app/settings/leave', icon: 'calendar' as const },

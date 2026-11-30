@@ -1,4 +1,5 @@
 import { TenantAttendanceReportWorkspace } from '@/components/tenant/tenant-attendance-report-workspace';
+import type { AttendanceReportTab } from '@/components/tenant/attendance-report-tabs';
 import { assertTenantSession } from '@/modules/auth-session';
 import { getCurrentServerSession } from '@/modules/auth-session/request';
 import { getTenantAttendanceReportPageData } from '@/modules/attendance/attendance-report-store.service';
@@ -11,6 +12,7 @@ type TenantAttendanceReportPageProps = {
     pageSize?: string;
     q?: string;
     department?: string;
+    tab?: string;
   }>;
 };
 
@@ -28,5 +30,10 @@ export default async function TenantAttendanceReportPage({
     department: params.department
   });
 
-  return <TenantAttendanceReportWorkspace data={data} meta={meta} />;
+  const requestedTab = params.tab;
+  const initialTab: AttendanceReportTab = requestedTab === 'live' || requestedTab === 'report' || requestedTab === 'lop'
+    ? requestedTab
+    : meta.source === 'live' ? 'live' : 'report';
+
+  return <TenantAttendanceReportWorkspace data={data} meta={meta} initialTab={initialTab} />;
 }
