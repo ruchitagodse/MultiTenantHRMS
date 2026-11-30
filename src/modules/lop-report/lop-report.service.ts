@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { EmailTemplateCategory, EmailTemplateVariant, Prisma } from '@prisma/client';
 import type { TenantScopedSession } from '@/modules/auth-session/types';
 import { attendanceUtils, getTenantMonthlyAttendanceReportData } from '@/modules/attendance';
-import { getSavedRowsForLopReport } from '@/modules/attendance/attendance-report-store.service';
+import { getSavedReportFreshnessForMonth, getSavedRowsForLopReport } from '@/modules/attendance/attendance-report-store.service';
 import { sendConfiguredEmail } from '@/modules/email/emailjs-runtime';
 import { getDefaultEmailTemplateContent } from '@/modules/email-templates';
 import { getBusinessDateKey } from '@/modules/work-schedule-resolution/business-date';
@@ -391,7 +391,8 @@ const finishRun = async (runId: string, input: {
   failed: number;
   skipped: number;
   // finished_with_failures: some managers failed and none can be retried any more; the run is not claimed again.
-  status: 'running' | 'completed' | 'completed_with_failures' | 'finished_with_failures' | 'no_recipients' | 'failed';
+  // waiting_for_sync: the saved attendance report is out of date, nothing was sent, and a later daily run checks again.
+  status: 'running' | 'completed' | 'completed_with_failures' | 'finished_with_failures' | 'no_recipients' | 'failed' | 'waiting_for_sync';
   errorMessage?: string | null;
 }) => prisma.lopReportRun.update({
   where: { id: runId },
@@ -807,15 +808,19 @@ export const runMonthlyLopReportJob = async (now = new Date()) => {
   const unfinishedRuns = await prisma.lopReportRun.findMany({
     where: {
       triggerType: 'scheduled',
-      status: { in: ['running', 'completed_with_failures', 'failed'] },
+      status: { in: ['running', 'completed_with_failures', 'failed', 'waiting_for_sync'] },
       startedAt: { gte: new Date(now.getTime() - UNFINISHED_RUN_LOOKBACK_MS) }
     },
-    select: { tenantId: true, startedAt: true },
+    select: { tenantId: true, startedAt: true, status: true, periodYear: true, periodMonth: true },
     orderBy: { startedAt: 'desc' }
   });
   const lastServedAt = new Map<string, number>();
+  // Tenants whose report was held back because the saved attendance report was not current. They are checked again
+  // each day until the end of the month, longer than the three-day window that is for failed sends.
+  const waitingForSync = new Set<string>();
   for (const run of unfinishedRuns) {
     if (!lastServedAt.has(run.tenantId)) lastServedAt.set(run.tenantId, run.startedAt.getTime());
+    if (run.status === 'waiting_for_sync') waitingForSync.add(`${run.tenantId}:${run.periodYear}-${String(run.periodMonth).padStart(2, '0')}`);
   }
   tenants.sort((left, right) => {
     const leftServed = lastServedAt.get(left.id);
@@ -845,9 +850,13 @@ export const runMonthlyLopReportJob = async (now = new Date()) => {
     const configuredDay = tenant.lopReportSettings.sendOnMonthEnd
       ? daysInMonth
       : tenant.lopReportSettings.sendDayOfMonth ?? 1;
-    const windowEndDay = tenant.lopReportSettings.sendOnMonthEnd
-      ? configuredDay
-      : Math.min(configuredDay + 2, daysInMonth);
+    const reportMonthDate = new Date(Date.UTC(Number(localDate.slice(0, 4)), Number(localDate.slice(5, 7)) - 2, 1));
+    const reportMonthKey = `${reportMonthDate.getUTCFullYear()}-${String(reportMonthDate.getUTCMonth() + 1).padStart(2, '0')}`;
+    const windowEndDay = waitingForSync.has(`${tenant.id}:${reportMonthKey}`)
+      ? daysInMonth
+      : tenant.lopReportSettings.sendOnMonthEnd
+        ? configuredDay
+        : Math.min(configuredDay + 2, daysInMonth);
     if (!tenant.lopReportSettings.automaticDeliveryEnabled || localDay < configuredDay || localDay > windowEndDay) { results.push({ tenantId: tenant.id, status: 'not_due' }); continue; }
     let claimedRunId: string | null = null;
     const deliveries: DeliveryOutcome[] = [];
@@ -862,6 +871,16 @@ export const runMonthlyLopReportJob = async (now = new Date()) => {
         continue;
       }
       claimedRunId = claim.run.id;
+      // The schedule never sends an out-of-date or never-synced report. It sends nothing, records why, and the next
+      // daily run checks again (the morning sync normally brings the report up to date in between).
+      const freshness = await getSavedReportFreshnessForMonth(tenant.id, month);
+      await prisma.lopReportRun.update({ where: { id: claim.run.id }, data: { freshness: freshness.state } });
+      if (freshness.state === 'never_synced' || freshness.state === 'out_of_date') {
+        await finishRun(claim.run.id, { total: 0, sent: 0, failed: 0, skipped: 0, status: 'waiting_for_sync', errorMessage: freshness.reason });
+        logger.warn({ tenantId: tenant.id, month, freshness: freshness.state }, 'LOP report held back: the saved attendance report is not current');
+        results.push({ tenantId: tenant.id, status: 'waiting_for_sync', month, freshness: freshness.state, reason: freshness.reason });
+        continue;
+      }
       const [prepared, emailContext] = await Promise.all([
         prepareLopReports(tenant.id, month),
         loadTenantEmailContext(tenant.id)

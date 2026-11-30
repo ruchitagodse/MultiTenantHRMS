@@ -142,7 +142,10 @@ Changes that affect the saved report are recorded on the month's row by `markAtt
 - Finalized months and months already approved for payroll are skipped, not treated as failures.
 - It runs the same sync as the manual button, recorded as "system" (no person): saved days and history entries have no membership, and the audit event actor is `system`.
 - Tenants are processed one after another, least recently synced first, and the job stops starting new syncs after 45 seconds (the route limit is 60). Tenants left over are logged and picked up first on the next run.
-- The scheduled-sync settings and run history on the Attendance settings screen are not built yet.
+- The scheduled sync has no tenant settings and no on/off switch: it always runs for every active tenant.
+- Decided (latest result only): each month's saved report record keeps the latest sync result in `sync_result_at`, `sync_result_status` (`synced`, `up_to_date`, `skipped`, `failed`), `sync_result_message` and `sync_result_source` (`scheduled` or `manual`). The nightly job records every month it looks at, including skipped and failed ones. A successful manual sync also records `synced` / `manual`, in the same update that sets the last-synced time, so an older failure is not left on screen. A failed manual sync is not recorded (the admin sees the error); this also stops a mistaken click from overwriting the nightly result. The next result replaces the previous one; there is no history table. A full per-night history can be added later if needed.
+- The Attendance settings screen (Attendance Report Sync tab) shows these results read-only for the three most recent months, through `GET /api/tenant/attendance/report/sync-status` (tenant admin only).
+- The LOP schedule reads the report's freshness through `getSavedReportFreshnessForMonth`: current when synced after the month ended with no unsynced changes; `never_synced` or `out_of_date` holds the LOP email back (see the LOP report SSOT).
 
 ## Business Rules
 
