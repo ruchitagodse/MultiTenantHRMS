@@ -54,8 +54,8 @@ Implemented scheduling and delivery behavior:
 
 Proposed freshness and content behavior:
 
-- the scheduled run depends on a scheduled attendance report sync job (to be specified in `reports-attendance`) that runs earlier the same day; until that job exists the LOP email can use an out-of-date report
-- the scheduled run checks that the saved report was synced after the report month ended and has no unsynced changes, and records the result as freshness; this check is a safety net for when the sync job fails or is late, not a replacement for the sync job
+- the scheduled run depends on a scheduled attendance report sync job (specified in `reports-attendance`, route `/api/internal/attendance/report-sync`) that runs first the same morning (sync 00:00 UTC = 05:30 to 06:29 IST, then this job 02:00 UTC = 07:30 to 08:29 IST, both before 09:00 IST and in that order); if that job fails or is late the LOP email can still use an out-of-date report until the freshness check is built
+- Implemented: the scheduled run checks that the saved report was synced after the report month ended and has no unsynced changes, records the result in the run's `freshness` (`current`, `out_of_date`, `never_synced`, `not_applicable` for months frozen with payroll's own copy), and when it is `out_of_date` or `never_synced` sends nothing and sets the run to `waiting_for_sync` with the reason; a tenant with a `waiting_for_sync` run is checked again on each daily run until the end of the calendar month. Not built yet: the `not_sent_out_of_date` end state at month end and the admin notification; this check is a safety net for when the sync job fails or is late, not a replacement for the sync job
 - the daily dispatcher cannot make day-1 attendance data final; whether the data is complete on the send day is a tenant policy choice (see Business Rules, "Data not final on the send day")
 - the rendered subject and body are saved before the provider call
 

@@ -134,6 +134,19 @@ Changes that affect the saved report are recorded on the month's row by `markAtt
 - When there is no sync time (live calculation, payroll's older stored copy, or a report never synced), no line is shown.
 - The delivery record does not store the sync time.
 
+### Scheduled report sync
+
+- One shared daily cron (`/api/internal/attendance/report-sync`, protected by the scheduler secret) brings the saved report up to date for every active tenant. It runs at 00:00 UTC (05:30 to 06:29 IST), after local midnight so yesterday is included, and always before the LOP report cron (02:00 UTC, 07:30 to 08:29 IST) so the LOP email reads a current report. Both finish before 09:00 IST. On the Hobby plan a cron starts anywhere inside its UTC hour, so keep at least one full hour between them; when the LOP schedule time changes, move this one with it.
+- It covers the previous month and the current month in each tenant's timezone, up to yesterday. Today is still in progress and is never saved by this job.
+- A month is synced only when it is behind: never synced, flagged as changed since the last sync, or last synced before the day it had to reach (today for the current month; the 1st of the next month for a past month, which means every day of it was finished).
+- Finalized months and months already approved for payroll are skipped, not treated as failures.
+- It runs the same sync as the manual button, recorded as "system" (no person): saved days and history entries have no membership, and the audit event actor is `system`.
+- Tenants are processed one after another, least recently synced first, and the job stops starting new syncs after 45 seconds (the route limit is 60). Tenants left over are logged and picked up first on the next run.
+- The scheduled sync has no tenant settings and no on/off switch: it always runs for every active tenant.
+- Decided (latest result only): each month's saved report record keeps the latest sync result in `sync_result_at`, `sync_result_status` (`synced`, `up_to_date`, `skipped`, `failed`), `sync_result_message` and `sync_result_source` (`scheduled` or `manual`). The nightly job records every month it looks at, including skipped and failed ones. A successful manual sync also records `synced` / `manual`, in the same update that sets the last-synced time, so an older failure is not left on screen. A failed manual sync is not recorded (the admin sees the error); this also stops a mistaken click from overwriting the nightly result. The next result replaces the previous one; there is no history table. A full per-night history can be added later if needed.
+- The Attendance settings screen (Attendance Report Sync tab) shows these results read-only for the three most recent months, through `GET /api/tenant/attendance/report/sync-status` (tenant admin only).
+- The LOP schedule reads the report's freshness through `getSavedReportFreshnessForMonth`: current when synced after the month ended with no unsynced changes; `never_synced` or `out_of_date` holds the LOP email back (see the LOP report SSOT).
+
 ## Business Rules
 
 - All rows are restricted to the authenticated tenant.
@@ -160,6 +173,6 @@ Known limits of the saved report:
 
 - A work schedule or assignment change recalculates everyone; it is not narrowed to the affected office, department or employee.
 - A partial sync does not add a new joiner; run a full sync (`full: true`) or wait for payroll's full sync.
-- No automatic or background sync exists; syncing is manual and the report shows when it is out of date.
+- A daily scheduled sync exists (see "Scheduled report sync"); a month the job has not reached yet still shows as out of date and can be synced by hand.
 - Behaviour when two syncs of the same month overlap (one retry, then a "try again" message) is implemented but has no automated test.
 - The saved-report calculation has not been load-tested at thousands of employees.

@@ -6430,6 +6430,12 @@ model AttendanceReportPeriod {
   // Goes up by one every time saved days are written under the month lock. A long calculation made
   // without the lock is only saved if this is still the number it started from.
   version                  Int                          @default(0)
+  // The latest sync result for this month: status synced, up_to_date, skipped or failed, and whether it came
+  // from the daily scheduled job or a successful manual sync. Only the latest is kept; the next one replaces it.
+  syncResultAt             DateTime?                    @map("sync_result_at")
+  syncResultStatus         String?                      @map("sync_result_status")
+  syncResultMessage        String?                      @map("sync_result_message")
+  syncResultSource         String?                      @map("sync_result_source")
   finalizedAt              DateTime?                    @map("finalized_at")
   finalizedByMembershipId  String?                      @map("finalized_by_membership_id")
   reopenedAt               DateTime?                    @map("reopened_at")

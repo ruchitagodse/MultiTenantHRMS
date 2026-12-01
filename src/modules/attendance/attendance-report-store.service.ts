@@ -546,20 +546,46 @@ export const reopenAttendanceReportPeriod = async (
  * Active adjustments are passed to the calculator, so late-mark numbering and penalties are
  * recalculated around them; any change to a saved day is recorded in history.
  */
-export const syncAttendanceReportForMonth = async (
-  session: TenantScopedSession,
-  input: {
-    month: string;
-    /** Also save today, which is still in progress. By default the sync stops at yesterday. */
-    includeToday?: boolean;
-    /**
-     * Recalculate every employee. By default, when the month was synced before and only some
-     * employees changed since, only those employees are recalculated.
-     */
-    full?: boolean;
-  }
-) => {
+type ReportSyncInput = {
+  month: string;
+  /** Also save today, which is still in progress. By default the sync stops at yesterday. */
+  includeToday?: boolean;
+  /**
+   * Recalculate every employee. By default, when the month was synced before and only some
+   * employees changed since, only those employees are recalculated.
+   */
+  full?: boolean;
+};
+
+/** Who is running a sync: a signed-in tenant admin, or the scheduled job (no person, no membership). */
+type ReportSyncActor = {
+  tenantId: string;
+  membershipId: string | null;
+  audit: { userId: string; membershipId: string | null; role: string };
+  /**
+   * A successful manual sync records its result on the month, so the sync status screen never keeps showing an
+   * older failure. The scheduled job records its own result (including skipped and failed) after the sync.
+   */
+  source: 'manual' | 'scheduled';
+};
+
+export const syncAttendanceReportForMonth = (session: TenantScopedSession, input: ReportSyncInput) => {
   assertTenantAdmin(session);
+
+  return runAttendanceReportSync(
+    { tenantId: session.tenantId, membershipId: session.membershipId, audit: actorOf(session), source: 'manual' },
+    input
+  );
+};
+
+/** The scheduled sync. It is recorded as "system": saved days and history have no person behind them. */
+export const syncAttendanceReportForMonthAsSystem = (tenantId: string, input: ReportSyncInput) =>
+  runAttendanceReportSync(
+    { tenantId, membershipId: null, audit: { userId: 'system', membershipId: null, role: 'system' }, source: 'scheduled' },
+    input
+  );
+
+const runAttendanceReportSync = async (session: ReportSyncActor, input: ReportSyncInput) => {
   const month = parseReportMonth(input.month);
   const { periodYear, periodMonth } = splitMonth(month);
 
@@ -727,7 +753,15 @@ export const syncAttendanceReportForMonth = async (
       data: {
         lastSyncedAt: syncedAt,
         lastSyncedByMembershipId: session.membershipId,
-        version: { increment: 1 }
+        version: { increment: 1 },
+        ...(session.source === 'manual'
+          ? {
+            syncResultAt: syncedAt,
+            syncResultStatus: 'synced',
+            syncResultMessage: 'Synced manually by an admin',
+            syncResultSource: 'manual'
+          }
+          : {})
       }
     });
 
@@ -768,7 +802,7 @@ export const syncAttendanceReportForMonth = async (
       entityType: 'attendance_report_period',
       entityId: period.id,
       summary: `Attendance report synced for ${month}`,
-      actor: actorOf(session),
+      actor: session.audit,
       metadata: { month, ...counts }
     });
 
@@ -1207,6 +1241,56 @@ export const getSavedRowsForLopReport = async (tenantId: string, month: string) 
   return saved.meta.hasSavedReport
     ? { rows: saved.data.rows, isFrozen: state.isFrozen, lastSyncedAt: saved.meta.lastSyncedAt }
     : null;
+};
+
+export type SavedReportFreshness = {
+  state: 'current' | 'out_of_date' | 'never_synced' | 'not_applicable';
+  /** A short reason for the admin when the state is not current. */
+  reason: string | null;
+};
+
+/**
+ * Whether the saved report for a past month can be trusted for the scheduled loss-of-pay email. It is current when
+ * it was synced after the month ended (so every day was finished) and nothing changed since. A month frozen with
+ * payroll's own stored copy is final and does not use the saved report, so the check does not apply to it.
+ */
+export const getSavedReportFreshnessForMonth = async (tenantId: string, month: string): Promise<SavedReportFreshness> => {
+  const { periodYear, periodMonth } = splitMonth(parseReportMonth(month));
+  const state = await getPayrollMonthState(tenantId, periodYear, periodMonth);
+
+  if (state.isFrozen && state.hasStoredGrid) {
+    return { state: 'not_applicable', reason: null };
+  }
+
+  const period = await prisma.attendanceReportPeriod.findUnique({
+    where: { tenantId_periodYear_periodMonth: { tenantId, periodYear, periodMonth } },
+    select: { status: true, lastSyncedAt: true, changedSinceSyncAt: true }
+  });
+
+  if (!period?.lastSyncedAt) {
+    return { state: 'never_synced', reason: 'The attendance report for this month has never been synced.' };
+  }
+
+  // A finalized report cannot change any more, so it is current once it has been synced.
+  if (period.status === 'finalized') {
+    return { state: 'current', reason: null };
+  }
+
+  if (period.changedSinceSyncAt) {
+    return { state: 'out_of_date', reason: 'The attendance report has changes that are not synced yet.' };
+  }
+
+  const settings = await prisma.tenantSettings.findUnique({ where: { tenantId }, select: { defaultTimezone: true } });
+  const timezone = settings?.defaultTimezone ?? 'Asia/Calcutta';
+  const syncedKey = attendanceUtils.getBusinessDateKey(period.lastSyncedAt, timezone);
+  const nextMonth = new Date(Date.UTC(periodYear, periodMonth, 1));
+  const nextMonthFirstKey = `${nextMonth.getUTCFullYear()}-${String(nextMonth.getUTCMonth() + 1).padStart(2, '0')}-01`;
+
+  if (syncedKey < nextMonthFirstKey) {
+    return { state: 'out_of_date', reason: 'The attendance report was last synced before the month ended.' };
+  }
+
+  return { state: 'current', reason: null };
 };
 
 /**
