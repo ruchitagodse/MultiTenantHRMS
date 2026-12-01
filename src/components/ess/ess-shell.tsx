@@ -9,6 +9,8 @@ import {
   EssAttendanceStatusProvider,
   useEssAttendanceStatus
 } from '@/components/ess/ess-attendance-status-context';
+import { useEssFloatingBreakTimer } from '@/components/ess/ess-floating-break-timer-context';
+import { EssFloatingBreakTimerProvider } from '@/components/ess/ess-floating-break-timer-context';
 import { TenantDateTimeFormatProvider } from '@/components/shared/tenant-date-time-format-provider';
 import { UnifiedShell } from '@/components/shared/unified-shell';
 import { getFirebaseMessagingServiceWorkerRegistration } from '@/lib/firebase-client';
@@ -146,6 +148,7 @@ const formatBreakTitle = (breakStartAt: string | null, now: Date, baseTitle: str
 
 function useEndBreakAction() {
   const { attendance, setAttendance } = useEssAttendanceStatus();
+  const { closeFloatingBreakTimer, registerEndBreakAction } = useEssFloatingBreakTimer();
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -168,11 +171,14 @@ function useEndBreakAction() {
         );
 
         setAttendance(response.attendance);
+        closeFloatingBreakTimer();
       } catch (actionError) {
         setError(actionError instanceof Error ? actionError.message : 'Unable to end break');
       }
     });
   };
+
+  useEffect(() => registerEndBreakAction(endBreak), [endBreak, registerEndBreakAction]);
 
   return { endBreak, pending, error };
 }
@@ -222,6 +228,7 @@ function EssBreakTitleManager() {
 
 function EssFloatingEndBreakButton() {
   const { attendance } = useEssAttendanceStatus();
+  const { isFloatingBreakTimerSupported, openFloatingBreakTimer } = useEssFloatingBreakTimer();
   const { endBreak, pending, error } = useEndBreakAction();
   const [currentTime, setCurrentTime] = useState<Date | null>(null);
   const breakNotificationRef = useRef<string | null>(null);
@@ -393,6 +400,20 @@ function EssFloatingEndBreakButton() {
               {pending ? 'Ending break...' : isOverdue ? 'End Break Now' : 'End Break'}
             </button>
           </div>
+          {isFloatingBreakTimerSupported ? (
+            <button
+              type="button"
+              onClick={() => {
+                void openFloatingBreakTimer({
+                  breakStartAt: activeBreak.breakStartAt,
+                  status: 'active'
+                });
+              }}
+              className="mt-3 text-sm font-semibold text-[color:var(--brand-deep)] underline underline-offset-4 hover:opacity-80"
+            >
+              Show floating timer
+            </button>
+          ) : null}
         </div>
       </section>
     </div>
@@ -499,49 +520,51 @@ export function EssShell({
   return (
     <TenantDateTimeFormatProvider initialSettings={initialDateTimeSettings}>
       <EssAttendanceStatusProvider initialAttendance={initialAttendance}>
-        <EssBreakTitleManager />
-        <EssFloatingEndBreakButton />
-        <UnifiedShell
-          workspaceLabel="ESS workspace"
-          title="Employee self service for daily work, time, and team flow"
-          subtitle="This workspace is shared by employees and reporting managers. Manager capability is layered into the same shell when direct reports exist."
-          showWorkspaceIntro={false}
-          user={{
-            displayName: user.displayName,
-            email: user.email,
-            profilePhotoUrl: user.profilePhotoUrl,
-            tertiary: user.isManager
-              ? `${user.designation ?? 'Employee'} / manager of ${String(user.directReportsCount)}`
-              : user.designation ?? 'Employee'
-          }}
-          navGroups={navigationGroups}
-          headerActions={
-            <Link
-              href="/ess/helpdesk"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
-              aria-label="Open helpdesk"
-            >
-              <svg viewBox="0 0 20 20" className="h-5 w-5" aria-hidden="true">
-                <path
-                  d="M4 5.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8l-3.5 2V5.5Z"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-            </Link>
-          }
-          notificationContext={{
-            tenantId: user.tenantId,
-            membershipId: user.membershipId,
-            href: '/ess/notifications'
-          }}
-          profileHref="/ess/profile"
-        >
-          {children}
-        </UnifiedShell>
+        <EssFloatingBreakTimerProvider>
+          <EssBreakTitleManager />
+          <EssFloatingEndBreakButton />
+          <UnifiedShell
+            workspaceLabel="ESS workspace"
+            title="Employee self service for daily work, time, and team flow"
+            subtitle="This workspace is shared by employees and reporting managers. Manager capability is layered into the same shell when direct reports exist."
+            showWorkspaceIntro={false}
+            user={{
+              displayName: user.displayName,
+              email: user.email,
+              profilePhotoUrl: user.profilePhotoUrl,
+              tertiary: user.isManager
+                ? `${user.designation ?? 'Employee'} / manager of ${String(user.directReportsCount)}`
+                : user.designation ?? 'Employee'
+            }}
+            navGroups={navigationGroups}
+            headerActions={
+              <Link
+                href="/ess/helpdesk"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-white text-[color:var(--sidebar-muted)] transition hover:bg-slate-50"
+                aria-label="Open helpdesk"
+              >
+                <svg viewBox="0 0 20 20" className="h-5 w-5" aria-hidden="true">
+                  <path
+                    d="M4 5.5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v6.5a2 2 0 0 1-2 2H8l-3.5 2V5.5Z"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </Link>
+            }
+            notificationContext={{
+              tenantId: user.tenantId,
+              membershipId: user.membershipId,
+              href: '/ess/notifications'
+            }}
+            profileHref="/ess/profile"
+          >
+            {children}
+          </UnifiedShell>
+        </EssFloatingBreakTimerProvider>
       </EssAttendanceStatusProvider>
     </TenantDateTimeFormatProvider>
   );
