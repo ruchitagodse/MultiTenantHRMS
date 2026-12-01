@@ -46,6 +46,17 @@ export const sendEmailJsTemplate = async (input: {
   const env = getEnv();
 
   if (!env.EMAILJS_SERVICE_ID || !env.EMAILJS_TEMPLATE_ID || !env.EMAILJS_PUBLIC_KEY) {
+    logger.warn({
+      service: 'email',
+      message: 'EmailJS configuration is incomplete',
+      toEmail: input.toEmail,
+      missing: [
+        !env.EMAILJS_SERVICE_ID ? 'EMAILJS_SERVICE_ID' : null,
+        !env.EMAILJS_TEMPLATE_ID ? 'EMAILJS_TEMPLATE_ID' : null,
+        !env.EMAILJS_PUBLIC_KEY ? 'EMAILJS_PUBLIC_KEY' : null
+      ].filter(Boolean)
+    });
+
     return {
       status: 'failed',
       provider: env.EMAIL_PROVIDER_NAME,
@@ -78,11 +89,21 @@ export const sendEmailJsTemplate = async (input: {
     });
 
     if (!response.ok) {
+      const errorMessage = await response.text().catch(() => 'Email provider request failed');
+
+      logger.warn({
+        service: 'email',
+        message: 'EmailJS rejected email delivery',
+        statusCode: response.status,
+        errorMessage,
+        toEmail: input.toEmail
+      });
+
       return {
         status: 'failed',
         provider: env.EMAIL_PROVIDER_NAME,
         statusCode: response.status,
-        errorMessage: await response.text().catch(() => 'Email provider request failed')
+        errorMessage
       } satisfies EmailDeliveryResult;
     }
 
@@ -91,10 +112,19 @@ export const sendEmailJsTemplate = async (input: {
       provider: env.EMAIL_PROVIDER_NAME
     } satisfies EmailDeliveryResult;
   } catch (error) {
+    const errorMessage = error instanceof Error ? error.message : 'Unknown email error';
+
+    logger.error({
+      service: 'email',
+      message: 'EmailJS request failed before receiving a response',
+      errorMessage,
+      toEmail: input.toEmail
+    });
+
     return {
       status: 'failed',
       provider: env.EMAIL_PROVIDER_NAME,
-      errorMessage: error instanceof Error ? error.message : 'Unknown email error'
+      errorMessage
     } satisfies EmailDeliveryResult;
   }
 };
@@ -130,14 +160,26 @@ export const sendConfiguredEmail = async (input: SendTemplateEmailInput) => {
     bodyHtml
   });
 
-  logger.info({
+  const logContext = {
     service: 'email',
     message: 'Email template delivery attempted',
     category: input.category,
     variant: input.variant ?? null,
     toEmail: input.toEmail,
-    status: result.status
-  });
+    status: result.status,
+    ...(result.status === 'failed'
+      ? {
+          statusCode: result.statusCode,
+          errorMessage: result.errorMessage
+        }
+      : {})
+  };
+
+  if (result.status === 'failed') {
+    logger.warn(logContext);
+  } else {
+    logger.info(logContext);
+  }
 
   return result;
 };

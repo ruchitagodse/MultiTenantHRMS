@@ -149,6 +149,7 @@ Expected ESS surfaces:
 - employees can apply a missing eligible scheduled break at logout or skip it with a recorded reason
 - starting a break requires an active session with no active break
 - ending a break requires an active break
+- the ESS floating break timer window may end a break through the same employee self-service end-break action (`break_end` audit); closing that window while the ESS page is open counts as an employee end-break request, and the break ends only once even if several end triggers fire; this changes no break calculation or credit rule
 - break durations and session/day calculations use UTC timestamps, but business date assignment uses the resolved schedule timezone
 - attendance must resolve work schedule by target date, not by the employee's current schedule
 - if no employee, department, or office assignment exists, attendance falls back to the tenant default schedule
@@ -263,6 +264,7 @@ Audit viewer rules:
 - historical attendance resolution respects effective-dated schedule assignment changes
 - ESS dashboard and `/ess/attendance` show the same day state and business-date timezone
 - shared ESS shell banner shows the current active break state consistently across `/ess` and nested ESS pages
+- floating break timer: opens only after the break starts successfully, shows the same elapsed time as the banner, shows "Break overdue" from 30 minutes, ends the break once when "End break" is pressed or the window is closed, keeps the break active when the ESS tab is closed or refreshed, and is hidden where the browser lacks support
 - manager team attendance summary derives visibility from real direct reports only
 - tenant attendance export modal can export all employees by default or a selected employee subset without relying on page filters
 - tenant-side attendance actions write an audit event into `audit_events`

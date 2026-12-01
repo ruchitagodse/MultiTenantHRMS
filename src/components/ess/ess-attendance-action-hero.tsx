@@ -1,10 +1,10 @@
 'use client';
 
 import Image from 'next/image';
-import { useEffect, useMemo, useState, useTransition } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { getTodayAttendance } from '@/modules/attendance';
 import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
-import { withAttendanceDeviceSignals } from '@/components/ess/attendance-device-signals';
+import { useEssAttendanceActionController } from '@/components/ess/use-ess-attendance-action-controller';
 import { ConfirmModal } from '@/components/ui/confirm-modal';
 import { DateInputAssist } from '@/components/shared/date-input-assist';
 import { useTenantDateTimeFormat } from '@/components/shared/use-tenant-date-time-format';
@@ -54,25 +54,6 @@ type LogoutDayCountPreview = {
   workedLabel: string;
   className: string;
   message: string;
-};
-
-const requestJson = async <T,>(input: RequestInfo, init?: RequestInit): Promise<T> => {
-  const headers = new Headers(init?.headers);
-  headers.set('Content-Type', 'application/json');
-
-  const response = await fetch(input, {
-    ...init,
-    credentials: 'include',
-    headers
-  });
-  const payload: unknown = await response.json().catch(() => null);
-  const errorPayload = payload as { error?: { message?: string } } | null;
-
-  if (!response.ok) {
-    throw new Error(errorPayload?.error?.message ?? 'Request failed');
-  }
-
-  return payload as T;
 };
 
 const formatDateTime = (
@@ -367,19 +348,17 @@ export function EssAttendanceActionHero({
   employeeProfilePhotoUrl = null,
   celebrationGreeting = null
 }: EssAttendanceActionHeroProps) {
-  const { attendance: sharedAttendance, setAttendance } = useEssAttendanceStatus();
+  const { attendance: sharedAttendance } = useEssAttendanceStatus();
+  const { error, pending, runAction, statusMessage } = useEssAttendanceActionController();
   const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
   const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
   const dateTimeHint = getDisplayDateTimeFormatLabel(dateDisplaySettings);
   const [today, setToday] = useState(initialToday);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [checkoutWarningOpen, setCheckoutWarningOpen] = useState(false);
   const [missingBreakModalOpen, setMissingBreakModalOpen] = useState(false);
   const [logoutBreaks, setLogoutBreaks] = useState<LogoutBreakForm[]>([]);
   const [skipBreakReason, setSkipBreakReason] = useState('');
   const [skipBreakReasonOpen, setSkipBreakReasonOpen] = useState(false);
-  const [pending, startTransition] = useTransition();
   const [currentTime, setCurrentTime] = useState(() => new Date(initialNowIso));
   const [selectedWorkMode, setSelectedWorkMode] = useState<DailyWorkMode | null>(
     toDailyWorkMode(initialToday.workMode)
@@ -418,28 +397,6 @@ export function EssAttendanceActionHero({
       activeSession
     };
   }, [currentTime, today.sessions]);
-
-  const runAction = (path: string, successMessage: string, init?: RequestInit) => {
-    setError(null);
-    setStatusMessage(null);
-
-    const executeAction = async () => {
-      const response = await requestJson<{ attendance: AttendanceEntry }>(path, withAttendanceDeviceSignals({
-        method: 'POST',
-        ...init
-      }));
-      setToday(response.attendance);
-      setAttendance(response.attendance);
-      setSelectedWorkMode(toDailyWorkMode(response.attendance.workMode));
-      setStatusMessage(successMessage);
-    };
-
-    startTransition(() => {
-      executeAction().catch((actionError: unknown) => {
-        setError(actionError instanceof Error ? actionError.message : 'Attendance action failed');
-      });
-    });
-  };
 
   const handleWorkModeChange = (workMode: DailyWorkMode) => {
     setSelectedWorkMode(workMode);

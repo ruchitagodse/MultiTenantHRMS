@@ -15,6 +15,7 @@ It owns:
 - post-login destination rules for tenant-scoped employee users
 - ESS dashboard home
 - shared ESS shell status surfaces such as the current attendance/break banner
+- the floating break timer window and the browser tab title break counter
 
 It does not own:
 - tenant admin workspace behavior
@@ -69,6 +70,9 @@ Live UI surfaces:
 - `/ess/team-attendance`
 - `/ess/approvals`
 - shared sticky status/banner region that is visible across authenticated ESS pages
+- floating break timer window (Document Picture-in-Picture) opened from the "Take break" action; laptop and desktop Chrome and Edge only in v1
+- "Show floating timer" action in the active-break banner
+- browser tab title break counter ("On Break" with elapsed minutes; "Break Overdue" from 30 minutes)
 
 Implemented cross-surface behavior:
 - tenant admins are redirected to `/app` and unauthenticated users are redirected to `/`
@@ -97,12 +101,29 @@ Cross-module ESS surfaces:
 - Scrum project-member navigation must be derived from `scrum-task-management` project membership, not from HR reporting-manager status
 - the ESS shell may render attendance-derived banners or badges, but the attendance module remains the source of truth for current break/session state
 
+Floating break timer (v1, laptop and desktop only):
+- the floating window opens only inside the user's own click on "Take break" (or "Show floating timer"), because browsers refuse to open it otherwise; it opens only after the break has been started successfully
+- it is shown only where the browser supports Document Picture-in-Picture (Chrome and Edge); where unsupported, the action is hidden and the break works as before with the banner and tab title counter
+- the elapsed time is always calculated from the stored break start time, never from a counter kept on screen, so it stays correct after tab switches, sleep, and refreshes
+- normal content: "On break" with an icon, the elapsed time as the largest item (`MM:SS`, or `H:MM:SS` after one hour), "Since <start time>", an "End break" button, and an always-visible line "Closing this window also ends your break"
+- overdue content from 30 minutes: the title becomes "Break overdue" and the colour becomes a warning colour; the 30-minute limit is fixed for all employees and is the same as the tab title rule
+- not shown: allowed break length, progress bar, employee name, date, work schedule, attendance totals
+- ending the break from the "End break" button, from the app banner, or by closing the floating window all use the same end-break action and the break ends only once
+- closing the floating window while the ESS page is still open ends the break automatically
+- the window also closes when the ESS tab is closed or refreshed; that must not end the break, and the break stays active
+- if ending the break fails, the user sees a message in the app and the break stays active with "End Break" available
+- the employee can correct a wrongly ended break through an attendance correction request
+- phones and tablets are out of scope for v1 and keep the banner and tab title counter; a later decision depends on a real-device test of a floating video counter
+
 ## 5. Failure Cases
 - tenant-scoped employee user without a linked employee record -> redirected back to tenant login with a recoverable error message
 - employee access to manager-only ESS route without direct reports -> forbidden
 - tenant admin access to `/ess` -> redirected to `/app`
 - unauthenticated ESS access -> redirected to `/`
 - shared ESS shell status region is missing or stale while the employee is on break
+- browser does not support the floating window, or refuses to open it -> the break still starts normally and the user sees a short message instead of an error
+- ESS page refreshed or reopened mid-break -> the floating window does not reopen by itself; the banner offers "Show floating timer"
+- ending the break from the floating window fails (for example no network) -> the break stays active and the user sees a message in the app
 
 ## 6. SSOT Rule
 ESS portal code must preserve one tenant login page, one employee-side workspace, and derived manager capability unless this SSOT is updated first.
