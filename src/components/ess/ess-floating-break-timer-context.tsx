@@ -58,7 +58,7 @@ const readMarker = (key: string): LifecycleMarker | null => {
 
     const marker = JSON.parse(value) as Partial<LifecycleMarker>;
     return typeof marker.sessionId === 'string' && typeof marker.timestamp === 'number'
-      ? marker
+      ? { sessionId: marker.sessionId, timestamp: marker.timestamp }
       : null;
   } catch {
     return null;
