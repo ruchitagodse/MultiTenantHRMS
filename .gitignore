@@ -16,6 +16,8 @@ db-sync
 tsconfig.tsbuildinfo
 next-env.d.ts
 /prisma/migrations/*
+!/prisma/migrations/00000000000000_baseline/
+!/prisma/migrations/00000000000000_baseline/migration.sql
 !/prisma/migrations/20261001000000_add_work_category_color/
 !/prisma/migrations/20261001000000_add_work_category_color/migration.sql
 !/prisma/migrations/20261015000000_add_celebration_events/
