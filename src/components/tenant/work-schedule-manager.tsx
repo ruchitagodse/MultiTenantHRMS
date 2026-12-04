@@ -62,6 +62,7 @@ type WorkSchedule = {
   scheduleType: 'duration_based' | 'clock_based';
   lateMarkEnabled?: boolean;
   lateMarkGraceMinutes?: number | null;
+  logoutGraceMinutes?: number | null;
   allowedLateMarksPerMonth?: number | null;
   lateMarkPenaltyMode?: 'lop' | 'lop_half_day' | null;
   isDefault: boolean;
@@ -123,6 +124,7 @@ type WorkScheduleFormState = {
   scheduleType: 'duration_based' | 'clock_based';
   lateMarkEnabled: boolean;
   lateMarkGraceMinutes: number;
+  logoutGraceMinutes: number;
   allowedLateMarksPerMonth: number;
   lateMarkPenaltyMode: 'lop' | 'lop_half_day';
   isDefault: boolean;
@@ -169,6 +171,7 @@ const DEFAULT_FORM_STATE: WorkScheduleFormState = {
   scheduleType: 'duration_based',
   lateMarkEnabled: false,
   lateMarkGraceMinutes: 30,
+  logoutGraceMinutes: 15,
   allowedLateMarksPerMonth: 3,
   lateMarkPenaltyMode: 'lop',
   isDefault: false,
@@ -484,6 +487,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
       scheduleType: schedule.scheduleType,
       lateMarkEnabled: schedule.lateMarkEnabled ?? false,
       lateMarkGraceMinutes: schedule.lateMarkGraceMinutes ?? 30,
+      logoutGraceMinutes: schedule.logoutGraceMinutes ?? 15,
       allowedLateMarksPerMonth: schedule.allowedLateMarksPerMonth ?? 3,
       lateMarkPenaltyMode: schedule.lateMarkPenaltyMode ?? 'lop',
       isDefault: schedule.isDefault,
@@ -596,6 +600,7 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
             formState.scheduleType === 'clock_based' && formState.lateMarkEnabled
               ? formState.lateMarkGraceMinutes
               : null,
+          logoutGraceMinutes: formState.logoutGraceMinutes,
           allowedLateMarksPerMonth:
             formState.scheduleType === 'clock_based' && formState.lateMarkEnabled
               ? formState.allowedLateMarksPerMonth
@@ -857,6 +862,14 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                           : 'Clock-based schedule'}{' '}
                         Effective {formatDisplayDate(schedule.effectiveFrom, '--', dateDisplaySettings)}
                       </p>
+                      <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                        <span className="status-pill-neutral">
+                          Login grace: {schedule.lateMarkEnabled ? `${String(schedule.lateMarkGraceMinutes ?? 0)} min` : 'Off'}
+                        </span>
+                        <span className="status-pill-warning">
+                          Logout grace: {String(schedule.logoutGraceMinutes ?? 15)} min
+                        </span>
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-2">
                       {!schedule.isDefault && schedule.status === 'active' ? (
@@ -1376,6 +1389,31 @@ export function WorkScheduleManager({ initialWorkSchedules }: { initialWorkSched
                         <option value="lop_half_day">Mark late day as half-day LOP</option>
                       </select>
                     </label>
+                  </div>
+
+                  <div className="mt-4 rounded-2xl border border-[color:var(--border)] bg-white p-4">
+                    <div className="grid gap-3 md:max-w-sm">
+                      <label className="grid gap-2 text-sm text-[color:var(--text-muted)]">
+                        <FormLabel>Logout grace minutes</FormLabel>
+                        <input
+                          type="number"
+                          min={0}
+                          max={1440}
+                          step={1}
+                          value={formState.logoutGraceMinutes}
+                          onChange={(event) => {
+                            setFormState((current) => ({
+                              ...current,
+                              logoutGraceMinutes: Number(event.target.value || 0)
+                            }));
+                          }}
+                          className="control-input"
+                        />
+                        <span className="text-xs font-normal">
+                          Applied when evaluating the scheduled end time.
+                        </span>
+                      </label>
+                    </div>
                   </div>
 
                   <p className="mt-4 text-sm text-[color:var(--text-muted)]">

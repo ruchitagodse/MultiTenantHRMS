@@ -31,6 +31,7 @@ export type WorkScheduleResolutionSnapshot = {
     scheduleType: 'duration_based' | 'clock_based';
     lateMarkEnabled: boolean;
     lateMarkGraceMinutes: number | null;
+    logoutGraceMinutes: number;
     allowedLateMarksPerMonth: number | null;
     lateMarkPenaltyMode: 'lop' | 'lop_half_day' | null;
     isDefault: boolean;

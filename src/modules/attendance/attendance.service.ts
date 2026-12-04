@@ -1312,6 +1312,7 @@ const buildAttendanceResolutionSnapshotFromDay = (
     scheduleType: 'duration_based',
     lateMarkEnabled: false,
     lateMarkGraceMinutes: null,
+    logoutGraceMinutes: 15,
     allowedLateMarksPerMonth: null,
     lateMarkPenaltyMode: null,
     isDefault: false,
@@ -3632,8 +3633,12 @@ const getAttendanceDayReportCode = (input: {
     return 'P';
   }
 
-  if (input.attendanceState === 'half_day' || input.attendanceState === 'short_day') {
+  if (input.attendanceState === 'half_day') {
     return 'HD';
+  }
+
+  if (input.attendanceState === 'short_day') {
+    return 'SD';
   }
 
   if (input.attendanceState === 'on_leave') {
@@ -4094,6 +4099,7 @@ export const getTenantAttendanceWorkspaceData = async (
     scheduleName: string;
     scheduleSourceLabel: string;
     scheduleStartTime: string | null;
+    scheduleEndTime: string | null;
     loginTimeLabel: string;
     logoutTimeLabel: string;
      attendanceState: TenantAttendanceStatusKey;
@@ -4110,6 +4116,8 @@ export const getTenantAttendanceWorkspaceData = async (
     loginLateMinutes: number | null;
     lateMarkEnabled: boolean;
     lateMarkGraceMinutes: number | null;
+    logoutLateMinutes: number | null;
+    logoutGraceMinutes: number | null;
     allowedLateMarksPerMonth: number | null;
     lateMarkPenaltyMode: 'lop' | 'lop_half_day' | null;
     isLateMark: boolean;
@@ -4209,6 +4217,7 @@ export const getTenantAttendanceWorkspaceData = async (
           : 0;
       const totalBreakMinutes = dayState?.totalBreakMinutes ?? 0;
       const scheduleStartTime = scheduleContext?.scheduleDay.startTime ?? null;
+      const scheduleEndTime = scheduleContext?.scheduleDay.endTime ?? null;
       const lateMarkPolicy = resolveAttendanceReportLateMarkPolicy({
         resolution: scheduleContext?.resolution ?? null,
         scheduleDay: scheduleContext?.scheduleDay ?? null
@@ -4220,6 +4229,18 @@ export const getTenantAttendanceWorkspaceData = async (
               Math.round(
                 (firstLoginAt.getTime() -
                   localDateTimeToUtc(businessDateKey, scheduleStartTime, timezone).getTime()) /
+                  60_000
+              )
+            )
+          : null;
+      const logoutGraceMinutes = scheduleContext?.resolution.workSchedule.logoutGraceMinutes ?? null;
+      const logoutLateMinutes =
+        lastLogoutAt && scheduleEndTime
+          ? Math.max(
+              0,
+              Math.round(
+                (lastLogoutAt.getTime() -
+                  localDateTimeToUtc(businessDateKey, scheduleEndTime, timezone).getTime()) /
                   60_000
               )
             )
@@ -4320,7 +4341,7 @@ export const getTenantAttendanceWorkspaceData = async (
             })
         : null;
       const baseReportCode = status.state === 'logged_in'
-        ? dayResult === 'full_day' ? 'P' : dayResult === 'half_day' || dayResult === 'short_day' ? 'HD' : ''
+        ? dayResult === 'full_day' ? 'P' : dayResult === 'half_day' ? 'HD' : dayResult === 'short_day' ? 'SD' : ''
         : getAttendanceDayReportCode({
         attendanceState: status.state,
         liveActivityDetail: liveActivity.detail,
@@ -4364,6 +4385,7 @@ export const getTenantAttendanceWorkspaceData = async (
           day?.workScheduleSourceLabel ??
           'Unresolved',
         scheduleStartTime,
+        scheduleEndTime,
         loginTimeLabel: formatTimestampTimeOnlyInTimezone(firstLoginAt, timezone),
         logoutTimeLabel: hasActiveSession
           ? 'Active'
@@ -4382,6 +4404,8 @@ export const getTenantAttendanceWorkspaceData = async (
         loginLateMinutes,
         lateMarkEnabled: lateMarkPolicy.enabled,
         lateMarkGraceMinutes: lateMarkPolicy.graceMinutes,
+        logoutLateMinutes,
+        logoutGraceMinutes,
         allowedLateMarksPerMonth: lateMarkPolicy.allowedLateMarksPerMonth,
         lateMarkPenaltyMode: lateMarkPolicy.penaltyMode,
         isLateMark,
@@ -4615,7 +4639,7 @@ const applyReportDayOverride = (
   const isShortDay = report.attendanceState === 'half_day' || report.attendanceState === 'short_day';
   const canTreatAsFullDay =
     isShortDay &&
-    report.reportCode === 'HD' &&
+    (report.reportCode === 'HD' || report.reportCode === 'SD') &&
     report.paidLeaveFraction === 0 &&
     report.lopLeaveFraction === 0 &&
     !report.active &&
@@ -4711,6 +4735,10 @@ const getAttendanceReportAttendancePayableValue = (input: string | {
     return 0.5;
   }
 
+  if (code === 'SD') {
+    return 0;
+  }
+
   return 0;
 };
 
@@ -4729,6 +4757,10 @@ const getAttendanceReportLopValue = (input: {
 
   if (input.code === 'HD') {
     return 0.5;
+  }
+
+  if (input.code === 'SD') {
+    return 1;
   }
 
   if (input.code.startsWith('HD/')) {
@@ -4969,7 +5001,12 @@ const attendanceReportLegend = [
   {
     code: 'HD',
     meaning: 'Half Day',
-    explanation: 'Half-day or short-day attendance; counts as 0.5.'
+    explanation: 'Attendance between the half-day and full-day minimums; counts as 0.5 payable day.'
+  },
+  {
+    code: 'SD',
+    meaning: 'Short Day',
+    explanation: 'Attendance above zero but below the half-day minimum; counts as 0 payable day and 1.0 LOP.'
   },
   {
     code: 'LOP',
@@ -5113,8 +5150,11 @@ export const getTenantMonthlyAttendanceReportData = async (
           breakTimeLabel: '--',
           breakMinutes: 0,
           scheduleStartTime: null,
+          scheduleEndTime: null,
           loginLateMinutes: null,
           lateMarkGraceMinutes: null,
+          logoutLateMinutes: null,
+          logoutGraceMinutes: null,
           allowedLateMarksPerMonth: null,
           lateMarkSequenceNumber: null,
           isLateLogin: false,
@@ -5168,8 +5208,11 @@ export const getTenantMonthlyAttendanceReportData = async (
         breakTimeLabel: report?.totalBreakLabel ?? '--',
         breakMinutes: report?.totalBreakMinutes ?? 0,
         scheduleStartTime: report?.scheduleStartTime ?? null,
+        scheduleEndTime: report?.scheduleEndTime ?? null,
         loginLateMinutes: report?.loginLateMinutes ?? null,
         lateMarkGraceMinutes: report?.lateMarkGraceMinutes ?? null,
+        logoutLateMinutes: report?.logoutLateMinutes ?? null,
+        logoutGraceMinutes: report?.logoutGraceMinutes ?? null,
         allowedLateMarksPerMonth: report?.allowedLateMarksPerMonth ?? null,
         lateMarkSequenceNumber,
         isLateLogin: isWorkingDayLateMark,

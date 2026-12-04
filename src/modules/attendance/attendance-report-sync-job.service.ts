@@ -62,21 +62,33 @@ const monthsToKeepCurrent = (localDateKey: string) => {
 };
 
 /** The latest scheduled-sync result for the tenant's most recent months, for the read-only status on the settings screen. */
-export const getScheduledSyncStatus = async (session: TenantScopedSession) => {
+export const getScheduledSyncStatus = async (session: TenantScopedSession, input: { page?: number; pageSize?: number; query?: string; status?: string } = {}) => {
   if (session.role !== 'tenant_admin') {
     throw new ForbiddenError('Tenant admin session required');
   }
 
-  const [periods, settings] = await Promise.all([
+  const pageSize = Math.min(Math.max(input.pageSize ?? 10, 1), 50);
+  const page = Math.max(input.page ?? 1, 1);
+  const query = input.query?.trim();
+  const status = input.status?.trim();
+  const where = {
+    tenantId: session.tenantId,
+    syncResultAt: { not: null },
+    ...(status ? { syncResultStatus: status } : {}),
+    ...(query ? { OR: [{ syncResultStatus: { contains: query, mode: 'insensitive' as const } }, { syncResultMessage: { contains: query, mode: 'insensitive' as const } }] } : {})
+  };
+  const [periods, total, settings] = await Promise.all([
     prisma.attendanceReportPeriod.findMany({
-      where: { tenantId: session.tenantId, syncResultAt: { not: null } },
+      where,
       orderBy: [{ periodYear: 'desc' }, { periodMonth: 'desc' }],
-      take: 3,
+      skip: (page - 1) * pageSize,
+      take: pageSize,
       select: {
         periodYear: true, periodMonth: true, lastSyncedAt: true,
         syncResultAt: true, syncResultStatus: true, syncResultMessage: true, syncResultSource: true
       }
     }),
+    prisma.attendanceReportPeriod.count({ where }),
     prisma.tenantSettings.findUnique({ where: { tenantId: session.tenantId }, select: { defaultTimezone: true } })
   ]);
 
@@ -89,7 +101,8 @@ export const getScheduledSyncStatus = async (session: TenantScopedSession) => {
       source: period.syncResultSource,
       attemptedAt: period.syncResultAt?.toISOString() ?? null,
       lastSyncedAt: period.lastSyncedAt?.toISOString() ?? null
-    }))
+    })),
+    pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) }
   };
 };
 

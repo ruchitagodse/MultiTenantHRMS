@@ -243,6 +243,10 @@ const getDetailCellClassName = (
     return frozen ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 text-amber-800';
   }
 
+  if (option === 'logout' && (cell.logoutLateMinutes ?? 0) > (cell.logoutGraceMinutes ?? 0)) {
+    return frozen ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 text-amber-800';
+  }
+
   if (option === 'totalWork' && cell.isTotalWorkExceeded) {
     return frozen ? 'bg-slate-100 text-slate-500' : 'bg-amber-50 text-amber-800';
   }
@@ -828,7 +832,7 @@ export function TenantAttendanceReportWorkspace({
             <StatCard
               label="Present + leaves"
               value={formatNumber(totals.presentAdjustedLeaves)}
-              hint="Present attendance plus approved paid leave days. HD counts as 0.5."
+              hint="Present attendance plus approved paid leave days. HD counts as 0.5; SD counts as 0."
               tone="success"
             />
             <StatCard
@@ -950,6 +954,11 @@ export function TenantAttendanceReportWorkspace({
               <span className="status-pill-warning">
                 Break warning above {data.warningRules.breakWarningMinutes} min
               </span>
+              <label className="inline-flex items-center gap-2 rounded-2xl border border-[color:var(--border)] bg-white px-3 py-2 font-medium text-slate-700">
+                Logout grace
+                <input type="number" min={0} max={1440} value={data.rows[0]?.cells[0]?.logoutGraceMinutes ?? 15} readOnly aria-label="Logout grace minutes" className="control-input !w-16 !py-1 text-center" />
+                min <span className="font-normal text-slate-500">(frontend draft)</span>
+              </label>
             </div>
 
             <div className={`mt-5 max-h-[calc(100vh-13rem)] overflow-auto rounded-2xl border border-[color:var(--border)] bg-white transition-opacity ${pending ? 'opacity-60' : ''}`}>
@@ -1131,6 +1140,8 @@ export function TenantAttendanceReportWorkspace({
                                   ? 'Attendance is frozen. No changes can be made.'
                                   : option.key === 'login' && cell.isLateLogin
                                   ? `${cell.isLateMarkPenalty ? 'Late mark limit crossed. ' : ''}Late by ${String(cell.loginLateMinutes ?? 0)} minutes. Grace ${String(cell.lateMarkGraceMinutes ?? 0)} minutes from scheduled start ${cell.scheduleStartTime ?? '--'}${cell.lateMarkSequenceNumber ? `. Late count ${String(cell.lateMarkSequenceNumber)}${cell.allowedLateMarksPerMonth ? ` of ${String(cell.allowedLateMarksPerMonth)}` : ''}.` : '.'}`
+                                  : option.key === 'logout' && (cell.logoutLateMinutes ?? 0) > (cell.logoutGraceMinutes ?? 0)
+                                  ? `Logout was ${String(cell.logoutLateMinutes ?? 0)} minutes after scheduled end ${cell.scheduleEndTime ?? '--'}. Grace ${String(cell.logoutGraceMinutes ?? 0)} minutes.`
                                   : option.key === 'break' && cell.isLongBreak
                                     ? `Break exceeded ${String(data.warningRules.breakWarningMinutes)} minutes.`
                                     : option.key === 'totalWork' && cell.isTotalWorkExceeded

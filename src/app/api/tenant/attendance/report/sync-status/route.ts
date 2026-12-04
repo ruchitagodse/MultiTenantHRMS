@@ -5,7 +5,11 @@ import { toErrorResponse } from '@/shared/http/error-response';
 
 export async function GET(request: NextRequest) {
   try {
-    return NextResponse.json(await getScheduledSyncStatus(assertTenantSession(await getCurrentSessionFromRequest(request))));
+    const params = request.nextUrl.searchParams;
+    return NextResponse.json(await getScheduledSyncStatus(assertTenantSession(await getCurrentSessionFromRequest(request)), {
+      page: Number(params.get('page') ?? 1), pageSize: Number(params.get('pageSize') ?? 10),
+      query: params.get('query') ?? undefined, status: params.get('status') ?? undefined
+    }));
   } catch (error) {
     return toErrorResponse(error);
   }

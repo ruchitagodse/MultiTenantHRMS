@@ -240,23 +240,38 @@ export const updateLopReportSettings = async (input: { automaticDeliveryEnabled:
   return saved;
 };
 
-export const listLopReportRuns = async (session: TenantScopedSession, month?: string) => {
+export const listLopReportRuns = async (session: TenantScopedSession, input: {
+  month?: string;
+  page?: number;
+  pageSize?: number;
+  query?: string;
+  status?: string;
+} = {}) => {
   ensureAdmin(session);
   // A run still "running" after its lease expired never finished (the request died). Show it as failed.
   await prisma.lopReportRun.updateMany({
     where: { tenantId: session.tenantId, status: 'running', leaseExpiresAt: { lt: new Date() } },
     data: { status: 'failed', errorMessage: 'The run stopped before it finished.', finishedAt: new Date(), leaseExpiresAt: null }
   });
-  const period = month ? parseMonth(month) : null;
-  return prisma.lopReportRun.findMany({
-    where: {
-      tenantId: session.tenantId,
-      ...(period ? { periodYear: period.year, periodMonth: period.monthNumber } : {})
-    },
+  const period = input.month ? parseMonth(input.month) : null;
+  const pageSize = Math.min(Math.max(input.pageSize ?? 10, 1), 50);
+  const page = Math.max(input.page ?? 1, 1);
+  const query = input.query?.trim();
+  const status = input.status?.trim();
+  const where = {
+    tenantId: session.tenantId,
+    ...(period ? { periodYear: period.year, periodMonth: period.monthNumber } : {}),
+    ...(status ? { status: status as never } : {}),
+    ...(query ? { OR: [{ status: { contains: query, mode: 'insensitive' as const } }, { triggerType: { contains: query, mode: 'insensitive' as const } }] } : {})
+  };
+  const [total, runs] = await Promise.all([prisma.lopReportRun.count({ where }), prisma.lopReportRun.findMany({
+    where,
     orderBy: { startedAt: 'desc' },
-    take: 30,
+    skip: (page - 1) * pageSize,
+    take: pageSize,
     select: { id: true, periodYear: true, periodMonth: true, triggerType: true, recipientMode: true, status: true, recipientsTotal: true, recipientsSent: true, recipientsFailed: true, recipientsSkipped: true, startedAt: true, finishedAt: true }
-  });
+  })]);
+  return { runs, pagination: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) } };
 };
 
 export const listLopReportRunRecipients = async (runId: string, session: TenantScopedSession) => {

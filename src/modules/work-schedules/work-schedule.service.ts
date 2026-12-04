@@ -97,6 +97,7 @@ const createWorkScheduleSchema = z.object({
   scheduleType: scheduleTypeSchema,
   lateMarkEnabled: z.boolean().optional(),
   lateMarkGraceMinutes: z.number().int().min(0).max(1440).optional().nullable(),
+  logoutGraceMinutes: z.number().int().min(0).max(1440).optional(),
   allowedLateMarksPerMonth: z.number().int().min(1).max(31).optional().nullable(),
   lateMarkPenaltyMode: lateMarkPenaltyModeSchema.optional().nullable(),
   isDefault: z.boolean().optional(),
@@ -631,6 +632,7 @@ export const formatWorkSchedule = (
     scheduleType: WorkScheduleType;
     lateMarkEnabled: boolean;
     lateMarkGraceMinutes: number | null;
+    logoutGraceMinutes: number;
     allowedLateMarksPerMonth: number | null;
     lateMarkPenaltyMode: WorkScheduleLateMarkPenaltyMode | null;
     isDefault: boolean;
@@ -701,6 +703,7 @@ export const formatWorkSchedule = (
     scheduleType: schedule.scheduleType,
     lateMarkEnabled: schedule.lateMarkEnabled,
     lateMarkGraceMinutes: schedule.lateMarkGraceMinutes,
+    logoutGraceMinutes: schedule.logoutGraceMinutes,
     allowedLateMarksPerMonth: schedule.allowedLateMarksPerMonth,
     lateMarkPenaltyMode: schedule.lateMarkPenaltyMode,
     isDefault: schedule.isDefault,
@@ -883,6 +886,7 @@ const createWorkScheduleBase = async (
         lateMarkGraceMinutes: normalizedLateMarkPolicy.lateMarkGraceMinutes,
         allowedLateMarksPerMonth: normalizedLateMarkPolicy.allowedLateMarksPerMonth,
         lateMarkPenaltyMode: normalizedLateMarkPolicy.lateMarkPenaltyMode,
+        logoutGraceMinutes: parsedInput.logoutGraceMinutes ?? 15,
         isDefault: parsedInput.isDefault ?? false,
         days: createScheduleDaysPayload({
           normalizedDays,
@@ -970,6 +974,7 @@ const updateWorkScheduleBase = async (
         ? existing.lateMarkPenaltyMode
         : parsedInput.lateMarkPenaltyMode
   });
+  const nextLogoutGraceMinutes = parsedInput.logoutGraceMinutes ?? existing.logoutGraceMinutes;
   const normalizedDays =
     parsedInput.days === undefined
       ? normalizeDays(
@@ -1059,6 +1064,7 @@ const updateWorkScheduleBase = async (
         lateMarkGraceMinutes: normalizedLateMarkPolicy.lateMarkGraceMinutes,
         allowedLateMarksPerMonth: normalizedLateMarkPolicy.allowedLateMarksPerMonth,
         lateMarkPenaltyMode: normalizedLateMarkPolicy.lateMarkPenaltyMode,
+        logoutGraceMinutes: nextLogoutGraceMinutes,
         isDefault: nextIsDefault,
         days: createScheduleDaysPayload({
           normalizedDays,

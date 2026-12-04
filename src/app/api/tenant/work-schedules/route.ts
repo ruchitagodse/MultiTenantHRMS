@@ -61,6 +61,7 @@ type CreateWorkScheduleBody = {
   scheduleType?: 'duration_based' | 'clock_based';
   lateMarkEnabled?: boolean;
   lateMarkGraceMinutes?: number | null;
+  logoutGraceMinutes?: number;
   allowedLateMarksPerMonth?: number | null;
   lateMarkPenaltyMode?: 'lop' | 'lop_half_day' | null;
   isDefault?: boolean;
@@ -160,6 +161,7 @@ export async function POST(request: NextRequest) {
         scheduleType: body.scheduleType ?? 'duration_based',
         lateMarkEnabled: body.lateMarkEnabled,
         lateMarkGraceMinutes: body.lateMarkGraceMinutes,
+        logoutGraceMinutes: body.logoutGraceMinutes,
         allowedLateMarksPerMonth: body.allowedLateMarksPerMonth,
         lateMarkPenaltyMode: body.lateMarkPenaltyMode,
         isDefault: body.isDefault ?? false,

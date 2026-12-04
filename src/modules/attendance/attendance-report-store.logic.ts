@@ -28,8 +28,11 @@ export type ReportCellInput = {
   scheduledWorkMinutes: number;
   exceededWorkMinutes: number;
   scheduleStartTime: string | null;
+  scheduleEndTime?: string | null;
   loginLateMinutes: number | null;
   lateMarkGraceMinutes: number | null;
+  logoutLateMinutes?: number | null;
+  logoutGraceMinutes?: number | null;
   allowedLateMarksPerMonth: number | null;
   lateMarkSequenceNumber: number | null;
   isLateLogin: boolean;
@@ -120,7 +123,7 @@ export const getAvailableAdjustments = (day: AdjustableDayFacts): AvailableAdjus
 
   const types: AdjustmentType[] = [];
 
-  if (day.calculatedCode === 'HD') {
+  if (day.calculatedCode === 'HD' || day.calculatedCode === 'SD') {
     types.push('full_day');
 
     if (day.lateMarkGraceMinutes !== null && (day.loginLateMinutes ?? 0) > day.lateMarkGraceMinutes) {
@@ -219,12 +222,15 @@ export type ReportDayRecord = {
   scheduledMinutes: number;
   exceededMinutes: number;
   scheduleStartTime: string | null;
+  scheduleEndTime: string | null;
   isServiceDay: boolean;
   isScheduledWorkingDay: boolean;
   isHoliday: boolean;
   isLateMark: boolean;
   loginLateMinutes: number | null;
   lateMarkGraceMinutes: number | null;
+  logoutLateMinutes: number | null;
+  logoutGraceMinutes: number | null;
   allowedLateMarks: number | null;
   lateMarkSequence: number | null;
   isLateMarkPenalty: boolean;
@@ -310,12 +316,15 @@ export const buildReportDayRecord = (
     scheduledMinutes: cell.scheduledWorkMinutes,
     exceededMinutes: cell.exceededWorkMinutes,
     scheduleStartTime: cell.scheduleStartTime,
+    scheduleEndTime: cell.scheduleEndTime ?? null,
     isServiceDay,
     isScheduledWorkingDay: cell.isScheduledWorkingDay,
     isHoliday: cell.isHoliday,
     isLateMark: finalCell.isLateLogin,
     loginLateMinutes: finalCell.loginLateMinutes,
     lateMarkGraceMinutes: finalCell.lateMarkGraceMinutes,
+    logoutLateMinutes: finalCell.logoutLateMinutes ?? null,
+    logoutGraceMinutes: finalCell.logoutGraceMinutes ?? null,
     allowedLateMarks: finalCell.allowedLateMarksPerMonth,
     lateMarkSequence: finalCell.lateMarkSequenceNumber,
     isLateMarkPenalty: finalCell.isLateMarkPenalty,
@@ -404,12 +413,15 @@ export const projectDayRecord = (row: ReportDayRecord | StoredDayRow) => ({
   scheduledMinutes: row.scheduledMinutes,
   exceededMinutes: row.exceededMinutes,
   scheduleStartTime: row.scheduleStartTime,
+  scheduleEndTime: row.scheduleEndTime,
   isServiceDay: row.isServiceDay,
   isScheduledWorkingDay: row.isScheduledWorkingDay,
   isHoliday: row.isHoliday,
   isLateMark: row.isLateMark,
   loginLateMinutes: row.loginLateMinutes,
   lateMarkGraceMinutes: row.lateMarkGraceMinutes,
+  logoutLateMinutes: row.logoutLateMinutes,
+  logoutGraceMinutes: row.logoutGraceMinutes,
   allowedLateMarks: row.allowedLateMarks,
   lateMarkSequence: row.lateMarkSequence,
   isLateMarkPenalty: row.isLateMarkPenalty,
@@ -504,8 +516,11 @@ export const buildCellFromStoredRow = (
     breakTimeLabel: isServiceDay ? deps.formatMinutes(breakMinutes) : '--',
     breakMinutes,
     scheduleStartTime: row.scheduleStartTime,
+  scheduleEndTime: row.scheduleEndTime,
     loginLateMinutes: row.loginLateMinutes,
     lateMarkGraceMinutes: row.lateMarkGraceMinutes,
+  logoutLateMinutes: row.logoutLateMinutes,
+  logoutGraceMinutes: row.logoutGraceMinutes,
     allowedLateMarksPerMonth: row.allowedLateMarks,
     lateMarkSequenceNumber: row.lateMarkSequence,
     isLateLogin: row.isLateMark,
