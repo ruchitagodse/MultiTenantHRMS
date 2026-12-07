@@ -6309,6 +6309,7 @@ model AttendanceSession {
   id                     String    @id @default(cuid())
   attendanceDayId        String    @map("attendance_day_id")
   loginAt                DateTime  @map("login_at")
+  lateLoginReason        String?   @map("late_login_reason") @db.VarChar(500)
   logoutAt               DateTime? @map("logout_at")
   checkoutReminderSentAt DateTime? @map("checkout_reminder_sent_at")
   createdAt              DateTime  @default(now()) @map("created_at")

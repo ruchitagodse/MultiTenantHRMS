@@ -23,6 +23,7 @@ type AttendanceViewDrawerProps = {
       totalBreakLabel: string;
       sessions: Array<{
         loginAt: string | null;
+        lateLoginReason?: string | null;
         logoutAt: string | null;
         workedLabel: string;
         breakLabel: string;
@@ -80,7 +81,7 @@ const getActivityEvents = (day: NonNullable<AttendanceViewDrawerProps['detailDat
 
   day.sessions.forEach((session, sessionIndex) => {
     if (session.loginAt) {
-      events.push({ key: `session-${sessionIndex}-login`, time: session.loginAt, title: `Clock in · Session ${sessionIndex + 1}`, detail: 'Attendance session started', tone: 'success' });
+      events.push({ key: `session-${sessionIndex}-login`, time: session.loginAt, title: `Clock in · Session ${sessionIndex + 1}`, detail: session.lateLoginReason ? `Late-login reason: ${session.lateLoginReason}` : 'Attendance session started', tone: 'success' });
     }
     session.breaks.forEach((breakRecord, breakIndex) => {
       if (breakRecord.breakStartAt) {
@@ -237,7 +238,7 @@ export function AttendanceViewDrawer({
                           <time className="min-w-[5.5rem] text-xs font-semibold text-[color:var(--text-muted)]">{formatTime(event.time, day.timezone)}</time>
                           <p className="font-semibold text-slate-900">{event.title}</p>
                         </div>
-                        <p className="mt-1 text-sm text-[color:var(--text-muted)]">{event.detail}</p>
+                        <p className="mt-1 whitespace-pre-wrap break-words text-sm text-[color:var(--text-muted)]">{event.detail}</p>
                       </div>
                     ))}
                   </div>

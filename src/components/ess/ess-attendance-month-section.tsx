@@ -19,7 +19,7 @@ type AttendanceMonthSectionProps = {
   initialCalendarMonth: Awaited<ReturnType<typeof getEssAttendanceCalendarMonthData>>;
 };
 
-type AttendanceEntry = AttendanceMonthSectionProps['data']['today'];
+type AttendanceEntry = AttendanceMonthSectionProps['initialCalendarMonth']['entries'][number];
 type CalendarMonthData = AttendanceMonthSectionProps['initialCalendarMonth'];
 type CalendarDayEntry = CalendarMonthData['calendarDays'][number];
 type CorrectionRequest = AttendanceEntry['correctionRequests'][number];

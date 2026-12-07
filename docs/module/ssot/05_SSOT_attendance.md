@@ -10,6 +10,10 @@ This module manages employee attendance days, explicit attendance login/logout a
 
 It owns:
 - explicit attendance login
+- dashboard and Attendance page show only the employee's allowed work modes: office-only and home-only modes are auto-selected; hybrid employees can choose either; attendance action responses preserve these allowed options
+- late attendance login requires a trimmed, mandatory free-text reason (up to 500 characters) when the clock-based late-mark policy is enabled and the scheduled working-day start plus grace has passed; holidays are exempt
+- the server rejects a late login without a reason before creating a session; cancelling the popup does not start attendance, and submitting it records the server submission-request time
+- `attendance_sessions.late_login_reason` stores the reason with the session and the check-in audit event includes it; HR and reporting managers can view it through existing attendance-detail permissions
 - explicit attendance logout
 - attendance day records
 - multiple attendance sessions per day

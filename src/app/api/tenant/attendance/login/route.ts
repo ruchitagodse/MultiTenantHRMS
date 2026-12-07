@@ -9,6 +9,7 @@ import {
 
 type LoginBody = {
   workMode?: string | null;
+  lateLoginReason?: unknown;
   deviceSignals?: unknown;
 };
 
@@ -25,7 +26,7 @@ export async function POST(request: NextRequest) {
         deviceSignals: body.deviceSignals
       });
 
-      const attendance = await markAttendanceLogin(session, body.workMode);
+      const attendance = await markAttendanceLogin(session, body.workMode, body.lateLoginReason);
 
       return NextResponse.json({
         attendance

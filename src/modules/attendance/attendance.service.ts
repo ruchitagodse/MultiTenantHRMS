@@ -7,6 +7,8 @@ import {
   type Prisma
 } from '@prisma/client';
 import { cache } from 'react';
+import { calculateLoginLateMinutes, validateLateLoginReason } from './late-login-policy';
+import { getAllowedAttendanceWorkModes } from '@/shared/attendance/work-mode';
 import { createEmptyAttendanceReportCell, distributeApprovedLeave, summarizeAttendanceAccounting } from './attendance-accounting';
 import type { ReportDayOverride } from './attendance-report-store.logic';
 import { HolidayType } from '@prisma/client';
@@ -98,6 +100,7 @@ type AttendanceBreakSkipLogRecord = {
 type AttendanceSessionRecord = {
   id: string;
   loginAt: Date;
+  lateLoginReason?: string | null;
   logoutAt: Date | null;
   breaks: AttendanceBreakRecord[];
   breakSkipLogs?: AttendanceBreakSkipLogRecord[];
@@ -1207,6 +1210,7 @@ const formatAttendanceDay = (
       return {
         id: session.id,
         loginAt: formatTimestamp(session.loginAt),
+        lateLoginReason: session.lateLoginReason ?? null,
         logoutAt: formatTimestamp(session.logoutAt),
         workedMinutes,
         workedLabel: formatMinutesAsHours(workedMinutes),
@@ -1287,6 +1291,16 @@ const formatAttendanceDay = (
     sessions
   };
 };
+
+const formatEmployeeAttendanceDay = (
+  day: AttendanceDayRecord | null,
+  context: AttendanceContext,
+  now: Date,
+  employeeWorkMode: EmployeeWorkMode | null
+) => ({
+  ...formatAttendanceDay(day, context.resolution, context.holiday, context.scheduleDay, now, context.businessDateKey),
+  allowedWorkModes: getAllowedAttendanceWorkModes(employeeWorkMode)
+});
 
 const buildAttendanceResolutionSnapshotFromDay = (
   employeeTenantId: string,
@@ -1935,14 +1949,7 @@ const getTodayAttendanceForEmployee = async (
     }
   });
 
-  const formattedToday = formatAttendanceDay(
-    day,
-    context.resolution,
-    context.holiday,
-    context.scheduleDay,
-    now,
-    context.businessDateKey
-  );
+  const formattedToday = formatEmployeeAttendanceDay(day, context, now, employee.workMode);
 
   return attachCorrectionRequestsToAttendanceDay(
     {
@@ -2307,17 +2314,9 @@ const formatMonthData = async (
       ) ?? null;
     const loginLateMinutes =
       firstLoginAt && scheduleContext.scheduleDay.startTime
-        ? Math.max(
-            0,
-            Math.round(
-              (firstLoginAt.getTime() -
-                localDateTimeToUtc(
-                  day.businessDateKey,
-                  scheduleContext.scheduleDay.startTime,
-                  day.timezone
-                ).getTime()) /
-                60_000
-            )
+        ? calculateLoginLateMinutes(
+            firstLoginAt,
+            localDateTimeToUtc(day.businessDateKey, scheduleContext.scheduleDay.startTime, day.timezone)
           )
         : null;
     const lateMarkPolicy = resolveAttendanceReportLateMarkPolicy({
@@ -2464,7 +2463,8 @@ const formatMonthData = async (
 
 export const markAttendanceLogin = async (
   session: TenantScopedSession,
-  requestedWorkMode?: string | null
+  requestedWorkMode?: string | null,
+  requestedLateLoginReason?: unknown
 ) => {
   const employeeSession = ensureEmployeeSession(session);
   const employee = await getEmployeeBySession(employeeSession);
@@ -2547,10 +2547,25 @@ export const markAttendanceLogin = async (
       throw new ConflictError('Attendance has already been completed for the current business date');
     }
 
+    const lateMarkPolicy = resolveAttendanceReportLateMarkPolicy({
+      resolution: context.resolution,
+      scheduleDay: context.scheduleDay
+    });
+    const lateLoginReason = validateLateLoginReason({
+      loginAt: now,
+      scheduledStartAt: context.scheduleDay.startTime
+        ? localDateTimeToUtc(context.businessDateKey, context.scheduleDay.startTime, context.resolution.workSchedule.timezone)
+        : null,
+      enabled: lateMarkPolicy.enabled && !context.holiday,
+      graceMinutes: lateMarkPolicy.graceMinutes ?? 0,
+      reason: requestedLateLoginReason
+    });
+
     const createdSession = await transaction.attendanceSession.create({
       data: {
         attendanceDayId: attendanceDay.id,
-        loginAt: now
+        loginAt: now,
+        lateLoginReason
       }
     });
 
@@ -2564,6 +2579,7 @@ export const markAttendanceLogin = async (
         businessDateKey: context.businessDateKey,
         sessionId: createdSession.id,
         loginAt: createdSession.loginAt.toISOString(),
+        lateLoginReason,
         workMode
       },
       metadata: {
@@ -2611,7 +2627,7 @@ export const markAttendanceLogin = async (
     throw new ValidationError('Attendance day could not be loaded after check-in');
   }
 
-  return formatAttendanceDay(day, context.resolution, context.holiday, context.scheduleDay, now);
+  return formatEmployeeAttendanceDay(day, context, now, employee.workMode);
 };
 
 export const updateAttendanceWorkMode = async (
@@ -2634,7 +2650,7 @@ export const updateAttendanceWorkMode = async (
   const workMode = resolveDailyAttendanceWorkMode(employee.workMode, requestedWorkMode);
 
   if (day.workMode === workMode) {
-    return formatAttendanceDay(day, context.resolution, context.holiday, context.scheduleDay, now);
+    return formatEmployeeAttendanceDay(day, context, now, employee.workMode);
   }
 
   await prisma.$transaction(async (transaction) => {
@@ -2679,13 +2695,7 @@ export const updateAttendanceWorkMode = async (
     throw new ValidationError('Attendance day could not be loaded after work mode update');
   }
 
-  return formatAttendanceDay(
-    updatedDay,
-    context.resolution,
-    context.holiday,
-    context.scheduleDay,
-    now
-  );
+  return formatEmployeeAttendanceDay(updatedDay, context, now, employee.workMode);
 };
 
 const normalizeLogoutBreaks = (
@@ -3014,7 +3024,7 @@ export const markAttendanceLogout = async (
     throw new ValidationError('Attendance day could not be loaded after check-out');
   }
 
-  return formatAttendanceDay(updatedDay, context.resolution, context.holiday, context.scheduleDay, now);
+  return formatEmployeeAttendanceDay(updatedDay, context, now, employee.workMode);
 };
 
 export const startBreak = async (session: TenantScopedSession) => {
@@ -3100,7 +3110,7 @@ export const startBreak = async (session: TenantScopedSession) => {
     throw new ValidationError('Attendance day could not be loaded after break start');
   }
 
-  return formatAttendanceDay(updatedDay, context.resolution, context.holiday, context.scheduleDay, now);
+  return formatEmployeeAttendanceDay(updatedDay, context, now, employee.workMode);
 };
 
 export const endBreak = async (session: TenantScopedSession) => {
@@ -3188,7 +3198,7 @@ export const endBreak = async (session: TenantScopedSession) => {
     throw new ValidationError('Attendance day could not be loaded after break end');
   }
 
-  return formatAttendanceDay(updatedDay, context.resolution, context.holiday, context.scheduleDay, now);
+  return formatEmployeeAttendanceDay(updatedDay, context, now, employee.workMode);
 };
 
 export const getEssAttendanceWorkspaceData = async (session: TenantScopedSession) => {
@@ -4224,13 +4234,9 @@ export const getTenantAttendanceWorkspaceData = async (
       });
       const loginLateMinutes =
         firstLoginAt && scheduleStartTime
-          ? Math.max(
-              0,
-              Math.round(
-                (firstLoginAt.getTime() -
-                  localDateTimeToUtc(businessDateKey, scheduleStartTime, timezone).getTime()) /
-                  60_000
-              )
+          ? calculateLoginLateMinutes(
+              firstLoginAt,
+              localDateTimeToUtc(businessDateKey, scheduleStartTime, timezone)
             )
           : null;
       const logoutGraceMinutes = scheduleContext?.resolution.workSchedule.logoutGraceMinutes ?? null;

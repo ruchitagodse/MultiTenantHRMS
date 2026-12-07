@@ -50,6 +50,7 @@ type AttendanceDetailResponse = {
     sessions: Array<{
       id: string;
       loginAt: string | null;
+      lateLoginReason?: string | null;
       logoutAt: string | null;
       workedLabel: string;
       breakLabel: string;
@@ -1445,6 +1446,11 @@ export function TeamAttendanceBoard({ data }: TeamAttendanceBoardProps) {
                                 </span>
                               </div>
 
+                              {session.lateLoginReason ? (
+                                <p className="mt-4 whitespace-pre-wrap break-words rounded-xl bg-amber-50 p-3 text-sm text-slate-700">
+                                  <span className="font-semibold">Late-login reason: </span>{session.lateLoginReason}
+                                </p>
+                              ) : null}
                               <div className="mt-4 grid gap-4 md:grid-cols-2">
                                 <label className="space-y-2 text-sm">
                                   <span className="font-medium text-slate-700">Login time</span>

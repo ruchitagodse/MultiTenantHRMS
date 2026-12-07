@@ -68,6 +68,7 @@ type AttendanceDetailResponse = {
     sessions: Array<{
       id: string;
       loginAt: string | null;
+      lateLoginReason?: string | null;
       logoutAt: string | null;
       workedLabel: string;
       breakLabel: string;

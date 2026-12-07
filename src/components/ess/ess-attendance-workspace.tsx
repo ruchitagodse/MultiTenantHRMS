@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { getSelectedAttendanceWorkMode } from '@/shared/attendance/work-mode';
 import { PageHeader } from '@/components/ui/workspace-primitives';
 import type { getEssAttendancePageShellData } from '@/modules/attendance';
 import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
@@ -22,9 +23,6 @@ type EssAttendanceWorkspaceProps = {
 
 type AttendanceEntry = EssAttendanceWorkspaceProps['data']['today'];
 type DailyWorkMode = 'wfh' | 'wfo';
-
-const toDailyWorkMode = (value: unknown): DailyWorkMode | null =>
-  value === 'wfh' || value === 'wfo' ? value : null;
 
 const dailyWorkModeOptions: Array<{
   value: DailyWorkMode;
@@ -462,7 +460,7 @@ function AttendanceHero({
                   Today&apos;s work mode
                 </p>
                 <div className="mt-3 grid gap-2">
-                  {dailyWorkModeOptions.map((option) => {
+                  {dailyWorkModeOptions.filter((option) => today.allowedWorkModes.includes(option.value)).map((option) => {
                     const isSelected = selectedWorkMode === option.value;
 
                     return (
@@ -552,13 +550,13 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
   const [expandedSessionBreaks, setExpandedSessionBreaks] = useState<Record<string, boolean>>({});
   const [today, setToday] = useState(data.today);
   const [selectedWorkMode, setSelectedWorkMode] = useState<DailyWorkMode | null>(
-    toDailyWorkMode(data.today.workMode)
+    getSelectedAttendanceWorkMode(data.today.allowedWorkModes, data.today.workMode)
   );
   const { employee } = data;
 
   useEffect(() => {
     setToday(sharedAttendance);
-    setSelectedWorkMode(toDailyWorkMode(sharedAttendance.workMode));
+    setSelectedWorkMode(getSelectedAttendanceWorkMode(sharedAttendance.allowedWorkModes, sharedAttendance.workMode));
   }, [sharedAttendance]);
 
   const handleCheckIn = () => {

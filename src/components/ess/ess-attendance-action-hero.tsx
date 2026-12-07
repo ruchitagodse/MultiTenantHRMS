@@ -1,6 +1,7 @@
 'use client';
 
 import Image from 'next/image';
+import { getSelectedAttendanceWorkMode } from '@/shared/attendance/work-mode';
 import { useEffect, useMemo, useState } from 'react';
 import type { getTodayAttendance } from '@/modules/attendance';
 import { useEssAttendanceStatus } from '@/components/ess/ess-attendance-status-context';
@@ -17,9 +18,6 @@ import {
 type AttendanceEntry = Awaited<ReturnType<typeof getTodayAttendance>>;
 type AttendanceSession = AttendanceEntry['sessions'][number];
 type DailyWorkMode = 'wfh' | 'wfo';
-
-const toDailyWorkMode = (value: unknown): DailyWorkMode | null =>
-  value === 'wfh' || value === 'wfo' ? value : null;
 
 const dailyWorkModeOptions: Array<{
   value: DailyWorkMode;
@@ -349,7 +347,8 @@ export function EssAttendanceActionHero({
   celebrationGreeting = null
 }: EssAttendanceActionHeroProps) {
   const { attendance: sharedAttendance } = useEssAttendanceStatus();
-  const { error, pending, runAction, statusMessage } = useEssAttendanceActionController();
+  const { error, pending, runAction, statusMessage, lateLoginReasonRequired, cancelLateLogin } = useEssAttendanceActionController();
+  const [lateLoginReason, setLateLoginReason] = useState('');
   const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
   const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
   const dateTimeHint = getDisplayDateTimeFormatLabel(dateDisplaySettings);
@@ -361,12 +360,12 @@ export function EssAttendanceActionHero({
   const [skipBreakReasonOpen, setSkipBreakReasonOpen] = useState(false);
   const [currentTime, setCurrentTime] = useState(() => new Date(initialNowIso));
   const [selectedWorkMode, setSelectedWorkMode] = useState<DailyWorkMode | null>(
-    toDailyWorkMode(initialToday.workMode)
+    getSelectedAttendanceWorkMode(initialToday.allowedWorkModes, initialToday.workMode)
   );
 
   useEffect(() => {
     setToday(sharedAttendance);
-    setSelectedWorkMode(toDailyWorkMode(sharedAttendance.workMode));
+    setSelectedWorkMode(getSelectedAttendanceWorkMode(sharedAttendance.allowedWorkModes, sharedAttendance.workMode));
   }, [sharedAttendance]);
 
   useEffect(() => {
@@ -568,7 +567,9 @@ export function EssAttendanceActionHero({
               <div>
                 <p className="text-sm font-semibold text-slate-900">Today&apos;s work mode</p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Choose where you are working before Login.
+                  {today.allowedWorkModes.length === 1
+                    ? 'Your assigned work mode.'
+                    : 'Choose where you are working before Login.'}
                 </p>
               </div>
               {!selectedWorkMode && today.state === 'not_marked' ? (
@@ -576,7 +577,7 @@ export function EssAttendanceActionHero({
               ) : null}
             </div>
             <div className="mt-3 grid gap-2">
-              {dailyWorkModeOptions.map((option) => {
+              {dailyWorkModeOptions.filter((option) => today.allowedWorkModes.includes(option.value)).map((option) => {
                 const isSelected = selectedWorkMode === option.value;
 
                 return (
@@ -620,6 +621,7 @@ export function EssAttendanceActionHero({
               <button
                 type="button"
                 onClick={() => {
+                   setLateLoginReason('');
                    runAction('/api/tenant/attendance/login', 'Logged in successfully.', {
                      body: JSON.stringify({ workMode: selectedWorkMode })
                    });
@@ -774,6 +776,35 @@ export function EssAttendanceActionHero({
           {statusMessage ? <p className="feedback-success mt-4">{statusMessage}</p> : null}
         </div>
       </div>
+
+      <ConfirmModal
+        open={lateLoginReasonRequired}
+        title="Reason for late login"
+        message="You are logging in after the grace period. Enter a reason to start attendance. HR and your reporting manager can view it."
+        confirmLabel="Submit and Login"
+        confirmDisabled={!lateLoginReason.trim() || !selectedWorkMode}
+        pending={pending}
+        onCancel={cancelLateLogin}
+        onConfirm={() => {
+          runAction('/api/tenant/attendance/login', 'Logged in successfully.', {
+            body: JSON.stringify({ workMode: selectedWorkMode, lateLoginReason })
+          });
+        }}
+      >
+        <label className="block space-y-2 text-sm">
+          <span className="font-medium text-slate-700">Reason (required)</span>
+          <textarea
+            required
+            maxLength={500}
+            rows={4}
+            value={lateLoginReason}
+            disabled={pending}
+            onChange={(event) => { setLateLoginReason(event.target.value); }}
+            className="w-full rounded-xl border border-[color:var(--border)] p-3"
+          />
+        </label>
+        {error ? <p role="alert" className="feedback-error mt-3">{error}</p> : null}
+      </ConfirmModal>
 
       <ConfirmModal
         open={checkoutWarningOpen}

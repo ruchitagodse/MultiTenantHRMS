@@ -88,6 +88,7 @@ const buildTestWorkSchedule = (): FormattedWorkSchedule =>
     fullDayMinimumMinutes: 420,
     halfDayMinimumMinutes: 240,
     scheduleType: 'clock_based',
+    logoutGraceMinutes: 15,
     lateMarkEnabled: true,
     lateMarkGraceMinutes: 15,
     allowedLateMarksPerMonth: 3,
