@@ -538,7 +538,8 @@ function AttendanceHero({
 
 export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWorkspaceProps) {
   const { attendance: sharedAttendance } = useEssAttendanceStatus();
-  const { error, pending, runAction, statusMessage } = useEssAttendanceActionController();
+  const { error, pending, runAction, statusMessage, lateLoginReasonRequired, cancelLateLogin } = useEssAttendanceActionController();
+  const [lateLoginReason, setLateLoginReason] = useState('');
   const { settings: tenantDateTimeSettings } = useTenantDateTimeFormat();
   const dateDisplaySettings: DateDisplaySettings = tenantDateTimeSettings;
   const dateTimeHint = getDisplayDateTimeFormatLabel(dateDisplaySettings);
@@ -560,6 +561,7 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
   }, [sharedAttendance]);
 
   const handleCheckIn = () => {
+    setLateLoginReason('');
     runAction('/api/tenant/attendance/login', 'Logged in successfully.', {
       body: JSON.stringify({ workMode: selectedWorkMode })
     });
@@ -699,6 +701,35 @@ export function EssAttendanceWorkspace({ data, initialNowIso }: EssAttendanceWor
       />
 
       {statusMessage ? <p className="feedback-success">{statusMessage}</p> : null}
+
+      <ConfirmModal
+        open={lateLoginReasonRequired}
+        title="Reason for late login"
+        message="You are logging in after the grace period. Enter a reason to start attendance. HR and your reporting manager can view it."
+        confirmLabel="Submit and Login"
+        confirmDisabled={!lateLoginReason.trim() || !selectedWorkMode}
+        pending={pending}
+        onCancel={cancelLateLogin}
+        onConfirm={() => {
+          runAction('/api/tenant/attendance/login', 'Logged in successfully.', {
+            body: JSON.stringify({ workMode: selectedWorkMode, lateLoginReason })
+          });
+        }}
+      >
+        <label className="block space-y-2 text-sm">
+          <span className="font-medium text-slate-700">Reason (required)</span>
+          <textarea
+            required
+            maxLength={500}
+            rows={4}
+            value={lateLoginReason}
+            disabled={pending}
+            onChange={(event) => { setLateLoginReason(event.target.value); }}
+            className="w-full rounded-xl border border-[color:var(--border)] p-3"
+          />
+        </label>
+        {error ? <p role="alert" className="feedback-error mt-3">{error}</p> : null}
+      </ConfirmModal>
 
       <ConfirmModal
         open={checkoutWarningOpen}
